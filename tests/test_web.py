@@ -1,6 +1,5 @@
 import re
 
-import pyotp
 from fastapi.testclient import TestClient
 
 from conftest import PASSWORD
@@ -13,7 +12,7 @@ CODE = tokens.make_device_code(PC)
 def web_login(world, who="super"):
     c = TestClient(world["app"], base_url="http://testserver", follow_redirects=False)
     info = world[who]
-    r = c.post("/login", data={"email": info["email"], "password": PASSWORD, "totp": pyotp.TOTP(info["secret"]).now()})
+    r = c.post("/login", data={"email": info["email"], "password": PASSWORD})
     assert r.status_code == 303, r.text
     return c
 
@@ -33,8 +32,8 @@ def test_pages_redirect_to_login_when_signed_out(world):
 
 def test_bad_login_shows_one_message(world):
     c = TestClient(world["app"], follow_redirects=False)
-    r = c.post("/login", data={"email": world["super"]["email"], "password": "wrong password!!", "totp": "000000"})
-    assert r.status_code == 401 and "Wrong email, password or code." in r.text
+    r = c.post("/login", data={"email": world["super"]["email"], "password": "wrong password!!"})
+    assert r.status_code == 401 and "Wrong email or password." in r.text
 
 
 def test_add_a_user_and_issue_a_license_through_the_pages(world):

@@ -1,5 +1,5 @@
-"""Create an admin who can log in to the portal. Super admin: no --org. Prints the TOTP secret once; add it to an
-authenticator app.   python scripts/create_admin.py admin@example.com [--org "Org name"]"""
+"""Create an admin who can log in to the portal. Super admin: no --org. Signs in with email + password.
+python scripts/create_admin.py admin@example.com [--org "Org name"]"""
 
 import getpass
 import sys
@@ -29,9 +29,7 @@ with SessionLocal() as db:
         org = db.scalar(select(Org).where(Org.name == org_name)) or Org(name=org_name)
         db.add(org)
         db.flush()
-    secret = security.new_totp_secret()
-    db.add(AdminUser(email=email, org_id=org.id if org else None, role="owner" if org else "admin", password_hash=security.hash_password(pw), totp_secret=secret))
+    db.add(AdminUser(email=email, org_id=org.id if org else None, role="owner" if org else "admin", password_hash=security.hash_password(pw),
+                     totp_secret=security.new_totp_secret(), totp_enabled=False))
     db.commit()
 print(f"Admin {email} created ({'org admin of ' + org_name if org_name else 'super admin'}).")
-print(f"TOTP secret (shown once): {secret}")
-print(f"otpauth://totp/ClearNAI:{email}?secret={secret}&issuer=ClearNAI")

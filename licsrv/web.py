@@ -11,7 +11,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-import segno
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -81,10 +80,6 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             qs = f"msg={quote(msg)}" + ("&" + qs if qs else "")
         return RedirectResponse(path + ("?" + qs if qs else ""), status_code=303)
 
-    def dev_hint() -> str:
-        """Local testing only: show the fixed code on the sign-in page (never on a secure/production host)."""
-        return settings.dev_otp if settings.dev_otp and not settings.cookie_secure else ""
-
     def login_redirect():
         return RedirectResponse("/login", status_code=303)
 
@@ -110,22 +105,22 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
     # ---- sign in ------------------------------------------------------------------------------------------
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request, msg: str = ""):
-        return templates.TemplateResponse(request, "login.html", {"error": "", "msg": msg, "dev_otp": dev_hint()})
+        return templates.TemplateResponse(request, "login.html", {"error": "", "msg": msg})
 
     @app.post("/login")
-    def login_submit(request: Request, email: str = Form(...), password: str = Form(...), totp: str = Form("")):
+    def login_submit(request: Request, email: str = Form(...), password: str = Form(...)):
         db = SessionLocal()
         try:
             admin = db.scalar(select(AdminUser).where(AdminUser.email == email.strip().lower()))
 
-            def fail(text="Wrong email, password or code.", code=401):
-                return templates.TemplateResponse(request, "login.html", {"error": text, "msg": "", "dev_otp": dev_hint()}, status_code=code)
+            def fail(text="Wrong email or password.", code=401):
+                return templates.TemplateResponse(request, "login.html", {"error": text, "msg": ""}, status_code=code)
 
             if not admin or not admin.active:
                 return fail()
             if security.is_locked(admin):
                 return fail("Too many wrong attempts. Try again later.", 429)
-            if not security.credentials_ok(admin, password, totp):
+            if not security.credentials_ok(admin, password):
                 security.register_failure(db, admin)
                 audit(db, request, admin, "login_failed")
                 return fail()
@@ -180,7 +175,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         finally:
             db.close()
 
-    # ---- two-step sign-in (optional) --------------------------------------------------------------------
+    # ---- account ----------------------------------------------------------------------------------------
     @app.get("/security", response_class=HTMLResponse)
     def security_page(request: Request, msg: str = "", error: str = ""):
         s = need(request)
@@ -188,47 +183,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             return login_redirect()
         if (r := gate(s)) is not None:
             return r
-        admin = s[1]
-        qr = ""
-        uri = f"otpauth://totp/ClearSpeak:{admin.email}?secret={admin.totp_secret}&issuer=ClearSpeak"
-        if not admin.totp_enabled:
-            qr = segno.make(uri, error="m").svg_inline(scale=5, border=2, dark="#1c2233", light="#ffffff")
-        return page(request, "security.html", {"_s": s, "msg": msg, "error": error, "qr": qr, "uri": uri})
-
-    @app.post("/security/2fa/enable")
-    def twofa_enable(request: Request, csrf: str = Form(""), code: str = Form("")):
-        s = need(request, csrf)
-        if not s:
-            return login_redirect()
-        db, admin, _ = s
-        try:
-            if not security.check_totp(admin.totp_secret, code):
-                return go("/security", error="That code is not right. Check the clock on your phone and try the next code.")
-            admin.totp_enabled = True
-            db.commit()
-            audit(db, request, admin, "2fa_enable")
-            return go("/security", "Two-step sign-in is on.")
-        finally:
-            db.close()
-
-    @app.post("/security/2fa/disable")
-    def twofa_disable(request: Request, csrf: str = Form(""), password: str = Form("")):
-        s = need(request, csrf)
-        if not s:
-            return login_redirect()
-        db, admin, _ = s
-        try:
-            if admin.org_id is None:
-                return go("/security", error="Super admins must keep two-step sign-in on.")
-            if not security.check_password(admin.password_hash, password):
-                return go("/security", error="Wrong password.")
-            admin.totp_enabled = False
-            admin.totp_secret = security.new_totp_secret()
-            db.commit()
-            audit(db, request, admin, "2fa_disable")
-            return go("/security", "Two-step sign-in is off.")
-        finally:
-            db.close()
+        return page(request, "security.html", {"_s": s, "msg": msg, "error": error})
 
     # ---- dashboard ----------------------------------------------------------------------------------------
     @app.get("/", response_class=HTMLResponse)

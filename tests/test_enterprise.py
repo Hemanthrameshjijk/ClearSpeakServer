@@ -7,7 +7,6 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-import pyotp
 import pytest
 from fastapi.testclient import TestClient
 
@@ -32,7 +31,7 @@ def csrf_of(c, path):
 def staff(world):
     c = client(world)
     info = world["super"]
-    r = c.post("/login", data={"email": info["email"], "password": PASSWORD, "totp": pyotp.TOTP(info["secret"]).now()})
+    r = c.post("/login", data={"email": info["email"], "password": PASSWORD})
     assert r.status_code == 303
     return c
 
@@ -151,18 +150,14 @@ def test_owner_manages_team_and_plain_admins_cannot_touch_billing_or_team(world)
     assert a.post("/billing/checkout", data={"csrf": csrf_of(a, "/users"), "kind": "renew", "seats": "1", "months": "1"}).status_code == 403
 
 
-def test_two_step_sign_in_is_optional_and_can_be_turned_on(world):
+def test_sign_in_is_email_and_password_only(world):
+    assert 'name="totp"' not in client(world).get("/login").text, "no authenticator code box"
     email, temp = make_org(world)
     c = owner_session(world, email, temp)
-    with SessionLocal() as db:
-        secret = db.query(AdminUser).filter_by(email=email).one().totp_secret
-    assert "<svg" in c.get("/security").text, "a QR code is shown"
-    r = c.post("/security/2fa/enable", data={"csrf": csrf_of(c, "/security"), "code": "000000"})
-    assert "not%20right" in r.headers["location"]
-    c.post("/security/2fa/enable", data={"csrf": csrf_of(c, "/security"), "code": pyotp.TOTP(secret).now()})
+    assert c.get("/security").status_code == 200
+    assert c.post("/security/2fa/enable", data={"csrf": csrf_of(c, "/security"), "code": "000000"}).status_code in (404, 405)
     fresh = client(world)
-    assert fresh.post("/login", data={"email": email, "password": "a brand new password 1"}).status_code == 401
-    assert fresh.post("/login", data={"email": email, "password": "a brand new password 1", "totp": pyotp.TOTP(secret).now()}).status_code == 303
+    assert fresh.post("/login", data={"email": email, "password": "a brand new password 1"}).status_code == 303
 
 
 # ---- payments ---------------------------------------------------------------------------------------------------
@@ -305,25 +300,6 @@ def test_staff_can_add_another_super_admin(world):
     email, otemp = make_org(world)
     o = owner_session(world, email, otemp)
     assert o.get("/staff").status_code == 403
-
-
-def test_dev_otp_works_only_when_set_and_not_on_secure_cookies(world, monkeypatch):
-    info = world["super"]
-    c = client(world)
-    assert c.post("/login", data={"email": info["email"], "password": PASSWORD, "totp": "111111"}).status_code == 401
-    monkeypatch.setattr(settings, "dev_otp", "111111")
-    assert c.post("/login", data={"email": info["email"], "password": PASSWORD, "totp": "111111"}).status_code == 303
-    monkeypatch.setattr(settings, "cookie_secure", True)
-    assert c.post("/login", data={"email": info["email"], "password": PASSWORD, "totp": "111111"}).status_code == 401
-
-
-def test_login_page_shows_the_dev_code_only_in_local_mode(world, monkeypatch):
-    c = client(world)
-    assert "Local test mode" not in c.get("/login").text
-    monkeypatch.setattr(settings, "dev_otp", "111111")
-    assert "Local test mode" in c.get("/login").text
-    monkeypatch.setattr(settings, "cookie_secure", True)
-    assert "Local test mode" not in c.get("/login").text
 
 
 def test_one_form_creates_the_person_and_the_license(world):

@@ -9,7 +9,7 @@ Admins create users and issue device-bound license tokens that the ClearNAI app 
     python scripts/newkey.py signing.key          # production signing key (encrypted); prints the public key for the app
     # .env (never commit): LICSRV_SESSION_SECRET (32+ random chars), LICSRV_KEY_PASSPHRASE, LICSRV_DATABASE_URL
     alembic upgrade head                              # create the tables
-    python scripts/create_admin.py you@example.com    # super admin; prints the TOTP secret once
+    python scripts/create_admin.py you@example.com    # super admin; signs in with email + password
     uvicorn licsrv.wsgi:app --port 8000
 
 Put a TLS reverse proxy in front (see `docker-compose.yml`). The public key from `newkey.py` goes into the app's

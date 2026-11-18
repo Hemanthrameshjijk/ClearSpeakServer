@@ -1,6 +1,5 @@
 import time
 
-import pyotp
 from fastapi.testclient import TestClient
 
 from conftest import PASSWORD, login
@@ -21,25 +20,25 @@ def mk_user(client, org_id=None, name="Asha Rao"):
     return r.json()
 
 
-def test_login_needs_the_right_password_and_totp(world):
+def test_login_needs_the_right_password(world):
     client = TestClient(world["app"])
     who = world["super"]
     for body in (
-        {"email": who["email"], "password": "wrong password!!", "totp": pyotp.TOTP(who["secret"]).now()},
-        {"email": who["email"], "password": PASSWORD, "totp": "000000"},
-        {"email": "nobody@example.com", "password": PASSWORD, "totp": "123456"},
+        {"email": who["email"], "password": "wrong password!!"},
+        {"email": "nobody@example.com", "password": PASSWORD},
     ):
         r = client.post("/v1/auth/login", json=body)
         assert r.status_code == 401
-        assert r.json()["detail"] == "Wrong email, password or code.", "the same message for every failure"
+        assert r.json()["detail"] == "Wrong email or password.", "the same message for every failure"
+    assert client.post("/v1/auth/login", json={"email": who["email"], "password": PASSWORD}).status_code == 200, "no authenticator code needed"
 
 
 def test_account_locks_after_repeated_failures(world):
     client = TestClient(world["app"])
     who = world["a"]
     for _ in range(5):
-        client.post("/v1/auth/login", json={"email": who["email"], "password": "wrong password!!", "totp": "000000"})
-    r = client.post("/v1/auth/login", json={"email": who["email"], "password": PASSWORD, "totp": pyotp.TOTP(who["secret"]).now()})
+        client.post("/v1/auth/login", json={"email": who["email"], "password": "wrong password!!"})
+    r = client.post("/v1/auth/login", json={"email": who["email"], "password": PASSWORD})
     assert r.status_code == 429
 
 

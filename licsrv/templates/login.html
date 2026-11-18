@@ -5,8 +5,5 @@
 <form method="post" action="/login">
 <div class="field"><label for="email">Work email</label><input id="email" name="email" type="email" required autofocus autocomplete="username"></div>
 <div class="field"><label for="pw">Password</label><input id="pw" name="password" type="password" required autocomplete="current-password"></div>
-<div class="field"><label for="totp">Authenticator code</label><input id="totp" name="totp" inputmode="numeric" autocomplete="one-time-code" placeholder="{{ dev_otp or '6 digits' }}">
-<div class="hint">Only if you turned on two-step sign-in.</div></div>
-{% if dev_otp %}<div class="note warn"><span>Local test mode: type <b>{{ dev_otp }}</b> as the code.</span></div>{% endif %}
 <button class="block">Sign in</button></form></div>
 <p class="muted small" style="text-align:center;margin-top:18px">Forgot your password? Ask your organisation's owner to reset it.</p>{% endblock %}

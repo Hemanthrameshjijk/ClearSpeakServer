@@ -4,11 +4,9 @@ import os
 os.environ["LICSRV_DATABASE_URL"] = "sqlite://"
 os.environ["LICSRV_SESSION_SECRET"] = "x" * 48
 os.environ["LICSRV_COOKIE_SECURE"] = "false"
-os.environ["LICSRV_DEV_OTP"] = ""  # a local .env must not change what the tests expect
 
 from datetime import datetime, timedelta, timezone  # noqa: E402
 
-import pyotp  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -52,7 +50,7 @@ def login(world, who="super"):
     """Returns a client already logged in as `who` and its CSRF header."""
     client = TestClient(world["app"], base_url="http://testserver")
     info = world[who]
-    r = client.post("/v1/auth/login", json={"email": info["email"], "password": PASSWORD, "totp": pyotp.TOTP(info["secret"]).now()})
+    r = client.post("/v1/auth/login", json={"email": info["email"], "password": PASSWORD})
     assert r.status_code == 200, r.text
     client.headers.update({"x-csrf-token": r.json()["csrf"]})
     return client

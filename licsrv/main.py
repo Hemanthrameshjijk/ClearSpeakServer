@@ -21,7 +21,6 @@ from .models import AdminUser, AuditLog, License, Org, Payment, User, new_id
 class LoginIn(BaseModel):
     email: str
     password: str
-    totp: str = ""
 
 
 class OrgIn(BaseModel):
@@ -159,7 +158,7 @@ def create_app(keys: KeyProvider, create_tables: bool = False, gateway=None) -> 
     # ---- auth ---------------------------------------------------------------------------------------------
     @app.post("/v1/auth/login")
     def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
-        generic = HTTPException(401, "Wrong email, password or code.")
+        generic = HTTPException(401, "Wrong email or password.")
         admin = db.scalar(select(AdminUser).where(AdminUser.email == body.email.strip().lower()))
         if not admin or not admin.active:
             security.check_password(security.hash_password("x" * 16), body.password)  # keep the timing alike
@@ -168,7 +167,7 @@ def create_app(keys: KeyProvider, create_tables: bool = False, gateway=None) -> 
         if security.is_locked(admin):
             audit(db, request, admin, "login_locked")
             raise HTTPException(429, "Too many wrong attempts. Try again later.")
-        if not security.credentials_ok(admin, body.password, body.totp):
+        if not security.credentials_ok(admin, body.password):
             security.register_failure(db, admin)
             audit(db, request, admin, "login_failed")
             raise generic
@@ -234,7 +233,7 @@ def create_app(keys: KeyProvider, create_tables: bool = False, gateway=None) -> 
 
     @app.get("/v1/me")
     def me(admin: AdminUser = Depends(security.current_admin), db: Session = Depends(get_db)):
-        out = {"email": admin.email, "name": admin.name, "role": admin.role if admin.org_id else "super", "totp_enabled": admin.totp_enabled}
+        out = {"email": admin.email, "name": admin.name, "role": admin.role if admin.org_id else "super"}
         if admin.org_id:
             out["org"] = _org_out(db, db.get(Org, admin.org_id))
         return out

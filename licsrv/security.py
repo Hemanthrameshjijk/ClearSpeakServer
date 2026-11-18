@@ -1,4 +1,4 @@
-"""Admin authentication: argon2 passwords, TOTP second factor, signed session cookie with a CSRF token, lockout."""
+"""Admin authentication: argon2 passwords, signed session cookie with a CSRF token, lockout."""
 
 from __future__ import annotations
 
@@ -35,20 +35,13 @@ def check_password(password_hash: str, password: str) -> bool:
 
 
 def new_totp_secret() -> str:
+    """Fills the old `totp_secret` column (it cannot be empty). Sign-in no longer uses an authenticator code."""
     return pyotp.random_base32()
 
 
-def check_totp(secret: str, code: str) -> bool:
-    if settings.dev_otp and not settings.cookie_secure and hmac.compare_digest(code.strip(), settings.dev_otp):
-        return True
-    return bool(code) and pyotp.TOTP(secret).verify(code.strip(), valid_window=1)
-
-
-def credentials_ok(admin: AdminUser, password: str, totp: str) -> bool:
-    """Password always; the authenticator code only for people who turned 2FA on."""
-    if not check_password(admin.password_hash, password):
-        return False
-    return check_totp(admin.totp_secret, totp) if admin.totp_enabled else True
+def credentials_ok(admin: AdminUser, password: str) -> bool:
+    """Sign-in is email + password only."""
+    return check_password(admin.password_hash, password)
 
 
 def _serializer() -> URLSafeTimedSerializer:
