@@ -1,6 +1,6 @@
-{% extends "base.html" %}{% block title %}Security - ClearNAI{% endblock %}
-{% block body %}<div class="card" style="max-width:560px"><h2>Account</h2>
-<p>{{ admin.name or "" }} <span class="muted">{{ admin.email }}</span> &middot; {{ "ClearNAI staff" if is_super else ("Owner" if is_owner else "Admin") }}</p>
+{% extends "base.html" %}{% block title %}Security - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Account</h1><p>Your sign-in details and two-step sign-in.</p></div></div>{% endblock %}{% block body %}<div class="card" style="max-width:560px"><h3>Signed in as</h3>
+<p>{{ admin.name or "" }} <span class="muted">{{ admin.email }}</span> &middot; {{ "ClearSpeak staff" if is_super else ("Owner" if is_owner else "Admin") }}</p>
 <p><a href="/password">Change password</a></p></div>
 <div class="card" style="max-width:560px"><h3>Two-step sign-in</h3>
 {% if msg %}<p class="ok">{{ msg }}</p>{% endif %}{% if error %}<p class="bad">{{ error }}</p>{% endif %}

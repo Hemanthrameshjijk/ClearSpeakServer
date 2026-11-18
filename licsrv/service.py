@@ -120,7 +120,7 @@ def set_entitlements(org: Org, seats: int, days_from_now: int | None, features: 
 def check_can_issue(db: Session, org: Org, features: list[str], days: int, replacing: License | None = None) -> int:
     """Raises if the organisation may not get another license; returns the days to put in the token (capped to what is paid)."""
     if org.status != "active":
-        raise HTTPException(403, "This organisation is switched off. Contact ClearNAI.")
+        raise HTTPException(403, "This organisation is switched off. Contact ClearSpeak support.")
     until = aware(org.paid_until)
     now = datetime.now(timezone.utc)
     if not until or until <= now:

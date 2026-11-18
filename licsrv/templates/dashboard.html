@@ -1,20 +1,30 @@
-{% extends "base.html" %}{% block title %}Dashboard - ClearNAI{% endblock %}{% block body %}
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Dashboard - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>{{ "ClearSpeak overview" if platform else my_org.name }}</h1>
+<p>{{ "Every organisation using ClearSpeak." if platform else "Seats, licenses and what needs attention this month." }}</p></div>
+<a class="btn" href="{{ '/orgs' if platform else '/licenses/new' }}">{{ "Manage organisations" if platform else "Issue license" }}</a></div>{% endblock %}
+{% block body %}
 {% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}
 {% if platform %}
 <div class="grid"><div class="stat"><b>{{ platform.orgs }}</b><span>organisations</span></div><div class="stat"><b>{{ platform.paid_orgs }}</b><span>with a valid subscription</span></div>
 <div class="stat"><b>{{ active }}</b><span>active licenses</span></div><div class="stat"><b>{{ platform.revenue | rupees }}</b><span>received so far</span></div></div>
-<p><a class="btn" href="/orgs">Create or manage organisations</a></p>
 {% else %}
+<div class="card"><div class="seats">
+ <div><div class="num">{{ st.used }}<small> / {{ st.seats }}</small></div><div class="muted small" style="margin-top:6px">{{ st.used }} / {{ st.seats }} seats in use</div></div>
+ {% if st.seats %}{{ m.meter(st.used, st.seats) }}{% else %}<p class="muted" style="margin:0">No seats yet. {% if is_owner %}<a href="/billing">Buy seats</a>{% else %}Ask the owner to buy seats.{% endif %}</p>{% endif %}
+</div></div>
 <div class="grid">
- <div class="stat"><b>{{ st.used }} / {{ st.seats }}</b><span>seats in use</span><div class="bar" style="margin-top:8px"><i style="width:{{ (100 * st.used / st.seats) if st.seats else 0 }}%"></i></div></div>
- <div class="stat"><b>{{ active }}</b><span>active licenses</span></div><div class="stat"><b>{{ users }}</b><span>active people</span></div>
+ <div class="stat"><b>{{ users }}</b><span>active people</span></div>
+ <div class="stat"><b>{{ st.seats - st.used if st.seats > st.used else 0 }}</b><span>seats free</span></div>
  <div class="stat"><b>{{ st.paid_until | day }}</b><span>{{ "subscription valid until" if st.valid else "subscription ended" }}</span></div></div>
-{% if st.used == 0 and users == 0 %}<div class="card"><h3>Get started</h3><ol><li>Add the people who will use ClearNAI on <a href="/users">People</a>.</li>
-<li>Ask each person to open ClearNAI &gt; Profile and copy their <b>Device Code</b>.</li><li>Choose <a href="/licenses/new">Issue license</a>, paste the code, and send them the result.</li></ol></div>{% endif %}
+{% if st.used == 0 and users == 0 %}<div class="card"><h3>Get your first agent running</h3><ol class="steps">
+<li>Add the people who will use ClearSpeak on the <a href="/users">People</a> page.</li>
+<li>Ask each person to open ClearSpeak, go to Profile and copy their <b>Device Code</b>.</li>
+<li>Choose <a href="/licenses/new">Issue license</a>, paste the code and send them the license it gives you.</li></ol></div>{% endif %}
 {% endif %}
-<div class="card"><h3>Licenses expiring in the next 30 days</h3>
-{% if soon %}<table><tr><th>User</th><th>Expires</th><th></th></tr>
-{% for l in soon %}<tr><td>{{ names.get(l.user_id, "?") }}</td><td>{{ l.expires_at | day }}</td>
-<td><form class="inline" method="post" action="/licenses/{{ l.id }}/renew"><input type="hidden" name="csrf" value="{{ csrf }}">
-<input name="days" type="number" value="90" min="1" max="400" style="width:80px"> <button>Renew</button></form></td></tr>{% endfor %}</table>
-{% else %}<p class="muted">Nothing is about to expire.</p>{% endif %}</div>{% endblock %}
+<div class="card flush"><div class="card-head"><h3>Licenses ending in the next 30 days</h3>{% if soon %}<span class="chip">{{ soon | length }}</span>{% endif %}</div>
+{% if soon %}<div class="tbl"><table class="stack"><tr><th>Person</th><th>Ends</th><th class="actions">Renew for</th></tr>
+{% for l in soon %}<tr><td class="person"><b>{{ names.get(l.user_id, "Unknown person") }}</b></td><td data-l="Ends">{{ m.expires(l.expires_at) }}</td>
+<td class="actions"><form class="inline" method="post" action="/licenses/{{ l.id }}/renew"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input name="days" type="number" value="90" min="1" max="400" style="width:84px" aria-label="Days"> <button class="alt sm">Renew</button></form></td></tr>{% endfor %}</table></div>
+{% else %}<div class="empty"><b>Nothing ends this month</b>Licenses that end within 30 days show up here so you can renew them in time.</div>{% endif %}</div>
+{% endblock %}

@@ -1,15 +1,26 @@
-{% extends "base.html" %}{% block title %}Licenses - ClearNAI{% endblock %}{% block body %}
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Licenses - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Licenses</h1><p>{% if st %}{{ st.used }} / {{ st.seats }} seats in use. {% endif %}A license works only on the PC whose Device Code it was made for.</p></div>
+<a class="btn" href="/licenses/new">Issue license</a></div>{% endblock %}
+{% block body %}
 {% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}
-<div class="card"><h3>Licenses{% if st %} <span class="chip">{{ st.used }} / {{ st.seats }} seats in use</span>{% endif %}</h3>
-<p>Show: <a href="/licenses">all</a> &middot; <a href="/licenses?status=active">active</a> &middot; <a href="/licenses?status=replaced">replaced</a> &middot; <a href="/licenses?status=revoked">revoked</a></p>
-<table><tr><th>User</th><th>Device Code</th><th>Features</th><th>Expires</th><th>Status</th><th></th></tr>
-{% for l in licenses %}<tr><td>{{ names.get(l.user_id, "?") }}</td><td><code>{{ l.device_code }}</code></td><td>{{ l.features | join(", ") }}</td>
-<td>{{ l.expires_at | day }}</td><td>{{ l.status }}{% if l.revoked_reason %} <span class="muted">({{ l.revoked_reason }})</span>{% endif %}</td>
-<td>{% if l.status == "active" %}<a href="/licenses/{{ l.id }}/file">Download</a>
-<details style="display:inline-block"><summary style="cursor:pointer;color:var(--accent)">Change</summary>
-<form method="post" action="/licenses/{{ l.id }}/change" style="margin:8px 0"><input type="hidden" name="csrf" value="{{ csrf }}">
-{% for f in features %}<label style="display:inline-block;margin-right:10px;color:inherit"><input type="checkbox" name="features" value="{{ f }}" {{ "checked" if f in l.features }}> {{ f }}</label>{% endfor %}
-<br><label>Days from today</label><input name="days" type="number" value="90" min="1" max="400" style="width:80px"> <button class="alt">Make new license</button></form></details>
-<form class="inline" method="post" action="/licenses/{{ l.id }}/renew"><input type="hidden" name="csrf" value="{{ csrf }}"><input name="days" type="number" value="90" min="1" max="400" style="width:70px"> <button class="alt">Renew</button></form>
-<form class="inline" method="post" action="/licenses/{{ l.id }}/revoke" onsubmit="return confirm('Revoke this license?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input name="reason" placeholder="reason" style="width:110px"> <button class="bad">Revoke</button></form>{% endif %}</td></tr>{% endfor %}
-</table></div>{% endblock %}
+<div class="card flush"><div class="card-head">
+<nav class="seg" aria-label="Filter licenses">{% for key, label in [("", "All"), ("active", "Active"), ("replaced", "Replaced"), ("revoked", "Revoked")] %}<a href="/licenses{{ '?status=' ~ key if key }}" class="{{ 'on' if status == key }}"{{ ' aria-current="page"' if status == key }}>{{ label }}</a>{% endfor %}</nav>
+<span class="muted small">{{ licenses | length }} shown</span></div>
+{% if licenses %}<div class="tbl"><table class="stack"><tr><th>Person</th><th>Device Code</th><th>Ends</th><th>Status</th><th class="actions"><span class="sr">Actions</span></th></tr>
+{% for l in licenses %}<tr>
+<td class="person"><b>{{ names.get(l.user_id, "Unknown person") }}</b>{{ m.feature_chips(l.features, true) }}</td>
+<td data-l="Device Code"><span class="code">{{ l.device_code }}</span></td>
+<td data-l="Ends">{{ m.expires(l.expires_at) if l.status == "active" else (l.expires_at | day) }}</td>
+<td data-l="Status">{{ m.status(l) }}{% if l.revoked_reason %}<div class="muted small" style="margin-top:4px">{{ l.revoked_reason }}</div>{% endif %}</td>
+<td class="actions">{% if l.status == "active" %}<a class="btn alt sm" href="/licenses/{{ l.id }}/file">Download</a>
+<details class="menu"><summary>Manage</summary><div class="menu-panel">
+ <form method="post" action="/licenses/{{ l.id }}/renew"><input type="hidden" name="csrf" value="{{ csrf }}"><h4>Renew on the same PC</h4>
+  <div class="row"><input name="days" type="number" value="90" min="1" max="400" style="width:90px" aria-label="Days from today"><span class="muted small">days from today</span><button class="sm">Renew</button></div></form>
+ <form method="post" action="/licenses/{{ l.id }}/change"><input type="hidden" name="csrf" value="{{ csrf }}"><h4>Change features</h4>
+  {% for f in features %}<label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--text)"><input type="checkbox" name="features" value="{{ f }}" {{ "checked" if f in l.features }}> {{ f | feature }}</label>{% endfor %}
+  <div class="row" style="margin-top:8px"><input name="days" type="number" value="90" min="1" max="400" style="width:90px" aria-label="Days from today"><span class="muted small">days</span><button class="alt sm">Make new license</button></div></form>
+ <form method="post" action="/licenses/{{ l.id }}/revoke" onsubmit="return confirm('Revoke this license? The seat is freed now.')"><input type="hidden" name="csrf" value="{{ csrf }}"><h4>Revoke</h4>
+  <div class="row"><input name="reason" placeholder="Reason, e.g. left the company" style="flex:1;min-width:0"><button class="bad sm">Revoke</button></div></form>
+</div></details>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<div class="empty"><b>{{ "No " ~ status ~ " licenses" if status else "No licenses yet" }}</b>{% if not status %}<a href="/licenses/new">Issue the first license</a> with a Device Code from someone's PC.{% endif %}</div>{% endif %}
+</div>{% endblock %}

@@ -1,9 +1,12 @@
-{% extends "base.html" %}{% block title %}Sign in - ClearNAI{% endblock %}
-{% block body %}<div class="center"><a class="brand" href="/"><span class="logo"><svg width="20" height="20" viewBox="0 0 32 32"><path d="M4 16h3m3-7v14m5-11v8m5-13v18m5-10h3" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/></svg></span>ClearNAI</a>
-<div class="card"><h2>Sign in</h2><p class="muted" style="margin-top:0">Manage your team's ClearNAI licenses.</p>
-{% if msg %}<p class="ok">{{ msg }}</p>{% endif %}{% if error %}<p class="bad">{{ error }}</p>{% endif %}
-<form method="post" action="/login"><p><label>Email</label><input name="email" type="email" required autofocus style="width:100%" autocomplete="username"></p>
-<p><label>Password</label><input name="password" type="password" required style="width:100%" autocomplete="current-password"></p>
-<p><label>Authenticator code <span class="muted">(only if you turned two-step sign-in on)</span></label><input name="totp" inputmode="numeric" autocomplete="one-time-code" style="width:100%" placeholder="{{ dev_otp or '6 digits' }}"></p>
-{% if dev_otp %}<p class="note warn" style="margin:0 0 12px">Local test mode: type <b>{{ dev_otp }}</b> as the code.</p>{% endif %}
-<button style="width:100%">Sign in</button></form></div></div>{% endblock %}
+{% extends "base.html" %}{% block title %}Sign in - ClearSpeak{% endblock %}
+{% block solo %}<div class="card" style="padding:28px">
+<h1 style="font-size:22px;margin-bottom:4px">Sign in</h1><p class="muted">Manage your team's ClearSpeak licenses.</p>
+{% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+<form method="post" action="/login">
+<div class="field"><label for="email">Work email</label><input id="email" name="email" type="email" required autofocus autocomplete="username"></div>
+<div class="field"><label for="pw">Password</label><input id="pw" name="password" type="password" required autocomplete="current-password"></div>
+<div class="field"><label for="totp">Authenticator code</label><input id="totp" name="totp" inputmode="numeric" autocomplete="one-time-code" placeholder="{{ dev_otp or '6 digits' }}">
+<div class="hint">Only if you turned on two-step sign-in.</div></div>
+{% if dev_otp %}<div class="note warn"><span>Local test mode: type <b>{{ dev_otp }}</b> as the code.</span></div>{% endif %}
+<button class="block">Sign in</button></form></div>
+<p class="muted small" style="text-align:center;margin-top:18px">Forgot your password? Ask your organisation's owner to reset it.</p>{% endblock %}

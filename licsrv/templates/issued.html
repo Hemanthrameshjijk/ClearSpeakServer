@@ -1,6 +1,14 @@
-{% extends "base.html" %}{% block body %}
-<div class="card"><h2>{{ "License changed" if changed else "License issued" }} for {{ user.name }}</h2>
-<p>Valid until <b>{{ lic.expires_at.strftime("%Y-%m-%d") }}</b> &middot; features: {{ lic.features | join(", ") }} &middot; only for the PC with Device Code <code>{{ lic.device_code }}</code>.</p>
-<p>Send the text below to the user (or the file). They paste it on ClearNAI's Profile page (or the sign-in page) and it replaces the old license. {% if changed %}The old license is now marked replaced.{% endif %}</p>
-<textarea readonly onclick="this.select()">{{ lic.token }}</textarea>
-<p><a href="/licenses/{{ lic.id }}/file">Download as .lic file</a> &middot; <a href="/licenses">Back to licenses</a></p></div>{% endblock %}
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}License ready - ClearSpeak{% endblock %}
+{% block body %}
+{%- set got = ((lic.expires_at - lic.issued_at).total_seconds() / 86400) | round | int -%}
+<div class="card" style="max-width:820px">
+<div class="note ok"><span><b>{{ "License changed" if changed else "License issued" }} for {{ user.name }}</b>{% if changed %}. The old license is now marked replaced.{% endif %}</span></div>
+{% if requested_days and got < requested_days %}<div class="note warn"><span>You asked for {{ requested_days }} days. This license runs {{ got }} days because the subscription ends on {{ lic.expires_at | day }}. Renew the subscription to issue longer licenses.</span></div>{% endif %}
+<dl class="facts"><dt>Person</dt><dd>{{ user.name }}{{ " (" ~ user.employee_id ~ ")" if user.employee_id }}</dd>
+<dt>Works until</dt><dd>{{ lic.expires_at | day }}</dd>
+<dt>Features</dt><dd>{{ m.feature_chips(lic.features) }}</dd>
+<dt>Only on PC</dt><dd><span class="code">{{ lic.device_code }}</span></dd></dl>
+<label for="tok">License</label>
+<textarea id="tok" class="token" readonly rows="7" onclick="this.select()">{{ lic.token }}</textarea>
+<div class="row" style="margin-top:12px"><button type="button" data-copy="#tok">Copy license</button><a class="btn alt" href="/licenses/{{ lic.id }}/file">Download .lic file</a><a class="btn alt" href="/licenses">Back to licenses</a></div>
+<p class="muted small" style="margin:16px 0 0">Send this to {{ user.name }}. They paste it on ClearSpeak's Profile page (or the sign-in page), and it replaces any older license on that PC.</p></div>{% endblock %}

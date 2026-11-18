@@ -1,12 +1,19 @@
-{% extends "base.html" %}{% block title %}People - ClearNAI{% endblock %}{% block body %}
+{% extends "base.html" %}{% block title %}People - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>People</h1><p>Agents who use ClearSpeak on their PC. They don't sign in to this website.</p></div></div>{% endblock %}
+{% block body %}
 {% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}
-<div class="card"><h3>Add a person</h3><p class="muted" style="margin-top:0">People who will use ClearNAI on their PC. They do not sign in to this website.</p>
+<div class="card"><h3>Add a person</h3>
 <form method="post" action="/users" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
-{% if is_super %}<div><label>Organisation</label><select name="org_id">{% for o in orgs %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>{% endif %}
-<div><label>Name</label><input name="name" required></div><div><label>Email</label><input name="email" type="email"></div>
-<div><label>Employee ID</label><input name="employee_id"></div><button>Add</button></form></div>
-<div class="card"><h3>People</h3><table><tr><th>Name</th><th>Email</th><th>Employee ID</th><th>Status</th><th></th></tr>
-{% for u in users %}<tr><td>{{ u.name }}</td><td>{{ u.email }}</td><td>{{ u.employee_id }}</td><td>{{ "active" if u.active else "off" }}</td>
-<td>{% if u.active %}<a href="/licenses/new?user_id={{ u.id }}">Issue license</a>
-<form class="inline" method="post" action="/users/{{ u.id }}/deactivate" onsubmit="return confirm('Switch this person off and revoke their licenses?')">
-<input type="hidden" name="csrf" value="{{ csrf }}"> <button class="alt">Switch off</button></form>{% endif %}</td></tr>{% endfor %}</table></div>{% endblock %}
+{% if is_super %}<div><label for="o">Organisation</label><select id="o" name="org_id">{% for o in orgs %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>{% endif %}
+<div style="flex:2 1 180px"><label for="n">Name</label><input id="n" name="name" required style="width:100%"></div>
+<div style="flex:2 1 200px"><label for="e">Email</label><input id="e" name="email" type="email" style="width:100%"></div>
+<div style="flex:1 1 120px"><label for="i">Employee ID</label><input id="i" name="employee_id" style="width:100%"></div><button>Add person</button></form></div>
+<div class="card flush"><div class="card-head"><h3>Everyone <span class="chip">{{ users | length }}</span></h3>
+{% if users | length > 6 %}<input type="search" placeholder="Search name, email or ID" aria-label="Search people" style="width:260px" oninput="var q=this.value.toLowerCase();document.querySelectorAll('#people tr[data-q]').forEach(function(r){r.hidden=r.dataset.q.indexOf(q)<0})">{% endif %}</div>
+{% if users %}<div class="tbl"><table id="people" class="stack"><tr><th>Person</th><th>Employee ID</th><th>Status</th><th class="actions"><span class="sr">Actions</span></th></tr>
+{% for u in users %}<tr data-q="{{ (u.name ~ ' ' ~ u.email ~ ' ' ~ u.employee_id) | lower }}"><td class="person"><b>{{ u.name }}</b><span>{{ u.email or "No email" }}</span></td><td data-l="Employee ID">{{ u.employee_id or "—" }}</td>
+<td data-l="Status">{% if u.active %}<span class="tag ok">Active</span>{% else %}<span class="tag">Switched off</span>{% endif %}</td>
+<td class="actions">{% if u.active %}<a class="btn alt sm" href="/licenses/new?user_id={{ u.id }}">Issue license</a>
+<form class="inline" method="post" action="/users/{{ u.id }}/deactivate" onsubmit="return confirm('Switch {{ u.name | e }} off and revoke their licenses?')">
+<input type="hidden" name="csrf" value="{{ csrf }}"> <button class="ghost sm">Switch off</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<div class="empty"><b>No people yet</b>Add each agent above, then issue them a license.</div>{% endif %}</div>{% endblock %}

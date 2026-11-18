@@ -14,6 +14,7 @@ from urllib.parse import quote
 import segno
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 
@@ -25,11 +26,22 @@ from .models import AdminUser, AuditLog, License, Org, Payment, User
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.filters["rupees"] = lambda paise: f"₹{paise / 100:,.2f}"
 templates.env.filters["day"] = lambda d: d.strftime("%d %b %Y") if d else "-"
+# What the features are called in the app and on these pages. The short codes stay in tokens and the database.
+FEATURE_NAMES = {"nc": "Noise cancellation", "bvc": "Background voice cancellation", "accent": "Accent conversion"}
+FEATURE_HINTS = {"nc": "Removes fans, traffic, typing and other background noise.",
+                 "bvc": "Removes other people talking nearby on the floor.",
+                 "accent": "Converts the agent's speech to a US English accent."}
+templates.env.filters["feature"] = lambda f: FEATURE_NAMES.get(f, f)
+templates.env.filters["feature_short"] = lambda f: {"nc": "Noise", "bvc": "Background voices", "accent": "Accent"}.get(f, f)
+templates.env.globals["feature_hint"] = lambda f: FEATURE_HINTS.get(f, "")
+templates.env.filters["days_left"] = lambda d: (d if d.tzinfo else d.replace(tzinfo=timezone.utc)) - datetime.now(timezone.utc)
+STATIC = Path(__file__).parent / "static"
 
 
 def register(app: FastAPI, issue, supersede, get_gateway) -> None:
     """`issue(db, request, admin, user, device_code, features, days)` and
     `supersede(db, request, admin, old, device_code, days, action)` are the functions the JSON API uses."""
+    app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
     def session(request: Request):
         """(db, admin, csrf) for a signed-in browser, or None. The caller closes db."""
@@ -118,7 +130,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
                 audit(db, request, admin, "login_failed")
                 return fail()
             if admin.org_id and db.get(Org, admin.org_id).status != "active":
-                return fail("This organisation is switched off. Contact ClearNAI.", 403)
+                return fail("This organisation is switched off. Contact ClearSpeak support.", 403)
             admin.failed_logins = 0
             db.commit()
             cookie, _ = security.make_session(admin.id)
@@ -178,7 +190,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             return r
         admin = s[1]
         qr = ""
-        uri = f"otpauth://totp/ClearNAI:{admin.email}?secret={admin.totp_secret}&issuer=ClearNAI"
+        uri = f"otpauth://totp/ClearSpeak:{admin.email}?secret={admin.totp_secret}&issuer=ClearSpeak"
         if not admin.totp_enabled:
             qr = segno.make(uri, error="m").svg_inline(scale=5, border=2, dark="#1c2233", light="#ffffff")
         return page(request, "security.html", {"_s": s, "msg": msg, "error": error, "qr": qr, "uri": uri})
@@ -245,7 +257,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
     # ---- organisations (super admin) ----------------------------------------------------------------------
     def only_super(s):
         if s[1].org_id is not None:
-            deny(s[0], "Only ClearNAI staff can manage organisations.")
+            deny(s[0], "Only ClearSpeak staff can manage organisations.")
 
     @app.get("/orgs", response_class=HTMLResponse)
     def orgs_page(request: Request, msg: str = "", error: str = ""):
@@ -664,7 +676,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             db.rollback()
             db.close()
             return go("/licenses/new", error=str(e.detail), user_id=user_id)
-        return page(request, "issued.html", {"_s": s, "lic": lic, "user": user})
+        return page(request, "issued.html", {"_s": s, "lic": lic, "user": user, "requested_days": days})
 
     @app.get("/licenses/{license_id}/file", response_class=PlainTextResponse)
     def license_file(license_id: str, request: Request):
@@ -747,7 +759,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             return r
         db, admin, _ = s
         if admin.org_id is not None and admin.role != "owner":
-            deny(db, "Only the owner or ClearNAI staff can read the audit log.")
+            deny(db, "Only the owner or ClearSpeak staff can read the audit log.")
         q = select(AuditLog) if admin.org_id is None else select(AuditLog).where(AuditLog.org_id == admin.org_id)
         rows = db.scalars(q.order_by(AuditLog.id.desc()).limit(300)).all()
         ids = {r.admin_id for r in rows if r.admin_id}

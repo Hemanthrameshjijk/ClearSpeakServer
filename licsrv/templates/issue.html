@@ -1,14 +1,21 @@
-{% extends "base.html" %}{% block title %}Issue license - ClearNAI{% endblock %}{% block body %}
-<div class="card" style="max-width:720px"><h2>Issue a license</h2>
-<p class="muted" style="margin-top:0">When someone installs ClearNAI it shows a <b>Device Code</b>. They send it to you. Enter it here with their details and the features they get, then send back the license. They paste it into ClearNAI to sign in.</p>
-{% if error %}<div class="note bad">{{ error }}</div>{% endif %}
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Issue license - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Issue a license</h1><p>The person sends you the Device Code that ClearSpeak shows on their PC. You send back the license.</p></div></div>{% endblock %}
+{% block body %}
+<div class="card" style="max-width:780px">
+{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
 <form method="post" action="/licenses/new"><input type="hidden" name="csrf" value="{{ csrf }}">
-<p><label>Device Code (shown in ClearNAI on their PC)</label><input name="device_code" required style="width:100%" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autofocus></p>
-<p><label>Person</label><select name="user_id" id="who" onchange="document.getElementById('newp').style.display=this.value?'none':'block'">
-<option value="" {{ "selected" if not user_id }}>+ New person (fill in below)</option>{% for u in users %}<option value="{{ u.id }}" {{ "selected" if u.id == user_id }}>{{ u.name }}{{ " - " ~ u.email if u.email }}</option>{% endfor %}</select></p>
-<div id="newp" class="row" style="display:{{ 'none' if user_id else 'block' }};margin-bottom:12px">
-{% if is_super %}<p><label>Organisation</label><select name="org_id">{% for o in orgs %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></p>{% endif %}
-<div class="row"><div><label>Name</label><input name="new_name"></div><div><label>Email</label><input name="new_email" type="email"></div><div><label>Employee ID</label><input name="new_employee_id"></div></div></div>
-<p><label>Features</label>{% for f in features %}<label style="display:inline-block;margin-right:14px;color:inherit"><input type="checkbox" name="features" value="{{ f }}" checked> {{ f }}</label>{% endfor %}</p>
-<p><label>Valid for (days, {{ min_days }} to {{ max_days }})</label><input name="days" type="number" value="90" min="{{ min_days }}" max="{{ max_days }}"></p>
-<button>Create person and issue license</button></form></div>{% endblock %}
+<div class="field"><label for="dc">Device Code</label>
+<input id="dc" name="device_code" required autofocus class="mono" style="font-size:16px;letter-spacing:.04em" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false">
+<div class="hint">In ClearSpeak: Profile, then Device Code. Dashes and spaces are fine.</div></div>
+<div class="field"><label for="who">Person</label><select id="who" name="user_id" onchange="document.getElementById('newp').hidden=!!this.value">
+<option value="" {{ "selected" if not user_id }}>New person (fill in below)</option>{% for u in users %}<option value="{{ u.id }}" {{ "selected" if u.id == user_id }}>{{ u.name }}{{ " (" ~ u.employee_id ~ ")" if u.employee_id }}{{ " - " ~ u.email if u.email }}</option>{% endfor %}</select></div>
+<fieldset id="newp" {{ "hidden" if user_id }} style="border:1px solid var(--line);border-radius:10px;padding:14px 14px 0;margin:0 0 16px;background:var(--soft)">
+<legend class="small" style="padding:0 6px;font-weight:600;color:var(--muted-strong)">New person</legend>
+{% if is_super %}<div class="field"><label for="org">Organisation</label><select id="org" name="org_id">{% for o in orgs %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>{% endif %}
+<div class="row" style="margin-bottom:14px"><div style="flex:2 1 200px"><label for="nn">Name</label><input id="nn" name="new_name" style="width:100%"></div>
+<div style="flex:2 1 200px"><label for="ne">Email</label><input id="ne" name="new_email" type="email" style="width:100%"></div>
+<div style="flex:1 1 120px"><label for="ni">Employee ID</label><input id="ni" name="new_employee_id" style="width:100%"></div></div></fieldset>
+<div class="field"><label>Features</label>{{ m.feature_options(features, features) }}</div>
+<div class="field"><label for="days">Valid for (days)</label>{{ m.days_field("days", 90, min_days, max_days) }}
+{% if st and st.paid_until %}<div class="hint">A license never runs past your subscription end ({{ st.paid_until | day }}); longer requests are shortened to that date.</div>{% endif %}</div>
+<button>Issue license</button></form></div>{% endblock %}

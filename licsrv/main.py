@@ -106,7 +106,7 @@ def _license_out(lic: License, with_token: bool = False) -> dict:
 
 
 def create_app(keys: KeyProvider, create_tables: bool = False, gateway=None) -> FastAPI:
-    app = FastAPI(title="ClearNAI license server", docs_url=None, redoc_url=None)
+    app = FastAPI(title="ClearSpeak license server", docs_url=None, redoc_url=None)
     app.state.keys = keys
     app.state.gateway = gateway
     if create_tables:

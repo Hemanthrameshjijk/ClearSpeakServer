@@ -1,0 +1,30 @@
+{# Shared pieces. Import with: {% import "_macros.html" as m with context %} #}
+{% macro meter(used, seats) -%}
+{%- set n = seats if seats <= 40 else 40 -%}
+{%- set filled = used if seats <= 40 else ((used * 40 / seats) | round(0, 'ceil') | int) -%}
+<div class="meter{{ ' full' if seats and used >= seats }}" role="img" aria-label="{{ used }} of {{ seats }} seats in use">
+{%- for i in range(n) %}<i class="{{ 'f' if i < filled }}" style="height:{{ [38, 62, 100, 70, 52, 30][i % 6] }}%"></i>{% endfor -%}
+</div>
+{%- endmacro %}
+{% macro status(l) -%}
+{%- if l.status == "active" -%}
+ {%- set left = (l.expires_at | days_left).days -%}
+ {%- if left < 0 %}<span class="tag bad">Expired</span>{% elif left <= 14 %}<span class="tag warn">Expires soon</span>{% else %}<span class="tag ok">Active</span>{% endif -%}
+{%- elif l.status == "revoked" %}<span class="tag bad">Revoked</span>
+{%- elif l.status == "replaced" %}<span class="tag">Replaced</span>
+{%- else %}<span class="tag">{{ l.status }}</span>{% endif -%}
+{%- endmacro %}
+{% macro expires(d) -%}
+{%- set left = (d | days_left).days -%}
+<span style="white-space:nowrap">{{ d | day }}</span><br><span class="muted small">{% if left < 0 %}ended {{ -left }} days ago{% elif left == 0 %}today{% else %}in {{ left }} day{{ "s" if left != 1 }}{% endif %}</span>
+{%- endmacro %}
+{% macro feature_chips(feats, short=false) -%}
+<div class="feats">{% for f in feats %}<span class="chip feat" title="{{ f | feature }}">{{ (f | feature_short) if short else (f | feature) }}</span>{% endfor %}</div>
+{%- endmacro %}
+{% macro feature_options(features, checked) -%}
+<div class="opts">{% for f in features %}<label class="opt"><input type="checkbox" name="features" value="{{ f }}" {{ "checked" if f in checked }}><span class="t"><b>{{ f | feature }}</b><small>{{ feature_hint(f) }}</small></span></label>{% endfor %}</div>
+{%- endmacro %}
+{% macro days_field(id, value=90, min=1, max=400) -%}
+<input id="{{ id }}" name="days" type="number" value="{{ value }}" min="{{ min }}" max="{{ max }}" style="width:110px">
+<div class="quick">{% for d in [30, 90, 180, 365] if d <= max %}<button type="button" data-set="#{{ id }}" data-value="{{ d }}">{{ d }} days</button>{% endfor %}</div>
+{%- endmacro %}

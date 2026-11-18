@@ -1,47 +1,239 @@
+{%- set path = request.url.path -%}
+{%- macro navlink(href, label, icon) -%}
+{%- if href == "/" -%}{%- set on = request.url.path == "/" -%}
+{%- elif href == "/licenses" -%}{%- set on = request.url.path.startswith("/licenses") and request.url.path != "/licenses/new" -%}
+{%- else -%}{%- set on = request.url.path.startswith(href) -%}{%- endif -%}
+<a class="nav-item{{ ' on' if on }}" href="{{ href }}"{{ ' aria-current="page"' if on }}><svg viewBox="0 0 24 24" aria-hidden="true">{{ icon | safe }}</svg><span>{{ label }}</span></a>
+{%- endmacro -%}
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% block title %}ClearNAI{% endblock %}</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233a5bd9'/%3E%3Cpath d='M6 16h3m3-6v12m4-9v6m4-10v14m4-9h3' stroke='white' stroke-width='2.4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
+<title>{% block title %}ClearSpeak{% endblock %}</title>
+<link rel="icon" href="/static/brand/favicon.ico" sizes="any"><link rel="icon" href="/static/brand/mark-64.png" type="image/png"><link rel="apple-touch-icon" href="/static/brand/mark-180.png">
 <style>
- :root{--bg:#f4f6fb;--card:#fff;--ink:#1c2233;--muted:#66708a;--line:#e0e5f0;--accent:#3a5bd9;--accent2:#7a4dd8;--bad:#c0392b;--ok:#1e8e5a;--warn:#b7791f;--warnbg:#fff7e6}
- @media (prefers-color-scheme: dark){:root{--bg:#10131c;--card:#181d2b;--ink:#e8ebf5;--muted:#95a0bd;--line:#2a3150;--accent:#7b93ff;--accent2:#a98bff;--bad:#ff7b6b;--ok:#4ad08f;--warn:#f0b64a;--warnbg:#2b2413}}
- *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Segoe UI",sans-serif}
- a{color:var(--accent)} h2{margin:0 0 6px} h3{margin:0 0 10px}
- .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;color:var(--ink);text-decoration:none}
- .logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center}
- nav{display:flex;gap:4px;align-items:center;flex-wrap:wrap;padding:10px 24px;background:var(--card);border-bottom:1px solid var(--line)}
- nav a.l{color:var(--ink);text-decoration:none;padding:6px 11px;border-radius:8px} nav a.l:hover{background:var(--bg)} nav .brand{margin-right:14px} nav .sp{flex:1}
- .chip{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--bg);border:1px solid var(--line);color:var(--muted)}
- main{max-width:1040px;margin:24px auto;padding:0 16px}
- .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:18px}
- .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:18px}
- .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px} .stat b{display:block;font-size:26px;line-height:1.2} .stat span{color:var(--muted);font-size:13px}
- table{width:100%;border-collapse:collapse} th,td{text-align:left;padding:9px 6px;border-bottom:1px solid var(--line);vertical-align:top} th{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
- input,select{padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit;max-width:100%} input:focus,select:focus{outline:2px solid var(--accent);outline-offset:0}
- button,.btn{padding:9px 16px;border:0;border-radius:9px;background:var(--accent);color:#fff;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
- button.alt,.btn.alt{background:transparent;color:var(--ink);border:1px solid var(--line)} button.bad{background:var(--bad)}
- .muted{color:var(--muted)} .bad{color:var(--bad)} .ok{color:var(--ok)} code,textarea{font-family:ui-monospace,Consolas,monospace}
- textarea{width:100%;min-height:120px;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
- form.inline{display:inline} .row{display:flex;gap:12px;flex-wrap:wrap;align-items:end} label{display:block;font-size:13px;color:var(--muted);margin-bottom:3px}
- .note{padding:11px 14px;border-radius:10px;margin-bottom:16px;border:1px solid var(--line);background:var(--card)}
- .note.ok{border-color:var(--ok)} .note.bad{border-color:var(--bad)} .note.warn{border-color:var(--warn);background:var(--warnbg);color:var(--ink)}
- .tag{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line)} .tag.ok{color:var(--ok);border-color:var(--ok)} .tag.bad{color:var(--bad);border-color:var(--bad)}
- .bar{height:8px;background:var(--bg);border-radius:99px;overflow:hidden;border:1px solid var(--line)} .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2))}
- .center{max-width:410px;margin:56px auto} .center .brand{justify-content:center;margin-bottom:16px;font-size:21px}
- footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
+/* Tokens are the desktop app's (app/src/gui/style.rs), so the portal and the app look like one product. */
+:root{
+ --page:#F3F6FB;--surface:#FFFFFF;--soft:#F7F9FD;--line:#DFE5EF;--line-strong:#CBD4E2;
+ --text:#17213D;--muted:#70809D;--muted-strong:#53617C;--primary:#2563EB;--primary-soft:#EAF1FF;--on-primary:#FFFFFF;
+ --ok-bg:#E5F6EE;--ok:#1A6A44;--warn-bg:#FFF4DC;--warn:#6E4300;--off-bg:#ECEFF4;--off:#4A5368;--bad-bg:#FDECEA;--bad:#A1231B;--danger:#B64B59;
+ --brand-a:#1EC8FF;--brand-b:#0A5FE6;--shadow:0 4px 14px rgba(26,43,77,.05);--focus:0 0 0 3px rgba(37,99,235,.28);
+ color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+ --page:#161A22;--surface:#20252F;--soft:#272D38;--line:#363E4C;--line-strong:#4B5667;
+ --text:#F2F5FB;--muted:#A1ADBF;--muted-strong:#C3CCDA;--primary:#6175FF;--primary-soft:#2A3355;--on-primary:#FFFFFF;
+ --ok-bg:#0E3324;--ok:#6FDCA5;--warn-bg:#33260A;--warn:#F5C76A;--off-bg:#1E2936;--off:#B3BFCD;--bad-bg:#3D1517;--bad:#FF8F85;--danger:#E5707E;
+ --shadow:none;--focus:0 0 0 3px rgba(97,117,255,.4);color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--text);font:15px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
+a{color:var(--primary);text-underline-offset:2px}
+h1{font-size:24px;line-height:1.25;font-weight:650;margin:0;letter-spacing:-.01em}
+h2{font-size:19px;line-height:1.3;font-weight:650;margin:0 0 6px}
+h3{font-size:16px;line-height:1.35;font-weight:650;margin:0 0 12px}
+p{margin:0 0 12px} .muted{color:var(--muted)} small,.small{font-size:13px}
+code,.mono,textarea.token{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:13.5px}
+:focus-visible{outline:none;box-shadow:var(--focus)}
+
+/* ---- shell ---- */
+.shell{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh;background:linear-gradient(to right,var(--surface) 247px,var(--line) 247px,var(--line) 248px,transparent 248px)}
+.side{background:var(--surface);border-right:1px solid var(--line);padding:22px 14px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+.side .wordmark{display:block;padding:0 10px 22px}
+.wordmark img{height:40px;width:auto;display:block}
+.wordmark .dark{display:none}
+@media (prefers-color-scheme:dark){.wordmark .light{display:none}.wordmark .dark{display:block}}
+.nav-group{font-size:12px;color:var(--muted);padding:16px 12px 6px}
+.nav-item{display:flex;align-items:center;gap:11px;padding:8px 12px;border-radius:10px;color:var(--muted-strong);text-decoration:none;font-weight:500}
+.nav-item svg{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav-item:hover{background:var(--soft);color:var(--text)}
+.nav-item.on{background:var(--primary-soft);color:var(--primary)}
+.side-foot{margin-top:auto;border-top:1px solid var(--line);padding:14px 6px 0;display:flex;flex-direction:column;gap:10px}
+.who{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--text);padding:4px 6px;border-radius:10px}
+.who:hover{background:var(--soft)}
+.avatar{width:34px;height:34px;border-radius:50%;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center;font-weight:650;font-size:14px;flex:none}
+.who .meta{min-width:0} .who .meta b{display:block;font-weight:600;font-size:14px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .who .meta span{display:block;font-size:12.5px;color:var(--muted);line-height:1.3}
+.content{padding:30px 36px 48px;max-width:1180px;width:100%}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+.page-head p{margin:4px 0 0;color:var(--muted)}
+footer{color:var(--muted);font-size:12.5px;padding:24px 0 0}
+
+/* ---- surfaces ---- */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:22px;margin-bottom:18px;box-shadow:var(--shadow)}
+.card.narrow{max-width:620px} .card.flush{padding:0} .card.flush>.card-head{padding:18px 22px 0}
+.card-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.card-head h3{margin:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:18px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;box-shadow:var(--shadow)}
+.stat b{display:block;font-size:26px;line-height:1.2;font-weight:650;letter-spacing:-.01em} .stat span{color:var(--muted);font-size:13.5px}
+
+/* seat meter: one bar per seat (grouped when there are many), in the shape of the logo's sound bars */
+.seats{display:grid;grid-template-columns:auto 1fr;gap:6px 28px;align-items:center}
+.seats .num{font-size:40px;font-weight:650;line-height:1;letter-spacing:-.02em}
+.seats .num small{font-size:18px;color:var(--muted);font-weight:500}
+.meter{display:flex;align-items:center;gap:3px;height:56px;min-width:0;overflow:hidden}
+.meter i{flex:1 1 0;max-width:9px;min-width:3px;border-radius:99px;background:var(--line)}
+.meter i.f{background:linear-gradient(180deg,var(--brand-a),var(--brand-b))}
+.meter.full i.f{background:linear-gradient(180deg,#F5B85A,#D9822B)}
+
+/* ---- tables ---- */
+.tbl{-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:12.5px;color:var(--muted);font-weight:600;background:var(--soft);border-bottom-color:var(--line)}
+.card.flush th:first-child,.card.flush td:first-child{padding-left:22px}
+.card.flush th:last-child,.card.flush td:last-child{padding-right:22px}
+tr:last-child td{border-bottom:0}
+td.actions,th.actions{text-align:right;white-space:nowrap}
+.person b{display:block;font-weight:600} .person span{font-size:13px;color:var(--muted)}
+.code{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:13px;color:var(--muted-strong);letter-spacing:.02em;max-width:24ch;display:inline-block;line-height:1.5}
+
+/* ---- chips ---- */
+.tag,.chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--off-bg);color:var(--off);white-space:nowrap;line-height:1.5}
+.tag::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.tag.ok{background:var(--ok-bg);color:var(--ok)} .tag.warn{background:var(--warn-bg);color:var(--warn)} .tag.bad{background:var(--bad-bg);color:var(--bad)}
+.chip{font-weight:500} .chip.feat{background:var(--primary-soft);color:var(--primary)}
+.feats{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px}
+
+/* ---- forms ---- */
+label{display:block;font-size:13px;font-weight:600;color:var(--muted-strong);margin-bottom:5px}
+.hint{font-size:12.5px;color:var(--muted);margin-top:5px;font-weight:400}
+input,select,textarea{padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text);font:inherit;max-width:100%;min-height:40px}
+input:hover,select:hover,textarea:hover{border-color:var(--line-strong)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary);box-shadow:var(--focus)}
+input[type=checkbox]{min-height:0;width:16px;height:16px;padding:0;flex:none;accent-color:var(--primary)}
+textarea{width:100%;min-height:120px}
+textarea.token{background:var(--soft);word-break:break-all;line-height:1.5;resize:vertical}
+.field{margin-bottom:16px} .field input:not([type=checkbox]):not([type=number]),.field select{width:100%}
+.row{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end} .row>div{min-width:0}
+form.inline{display:inline}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 16px;border:1px solid transparent;border-radius:10px;background:var(--primary);color:var(--on-primary);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap}
+button:hover,.btn:hover{filter:brightness(1.06)}
+button.alt,.btn.alt{background:var(--surface);color:var(--text);border-color:var(--line)}
+button.alt:hover,.btn.alt:hover{border-color:var(--line-strong);filter:none;background:var(--soft)}
+button.bad,.btn.bad{background:var(--danger);color:#fff}
+button.ghost{background:transparent;color:var(--primary);border-color:transparent;padding:6px 10px;min-height:34px}
+button.sm,.btn.sm{min-height:34px;padding:5px 12px;font-size:14px}
+button.block{width:100%}
+/* selectable option cards (features) */
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer;color:var(--text);font-weight:400;margin:0;background:var(--surface)}
+.opt:hover{border-color:var(--line-strong)}
+.opt:has(input:checked){border-color:var(--primary);background:var(--primary-soft)}
+.opt input{margin-top:3px} .opt .t b{display:block;font-weight:600;font-size:14px;line-height:1.35} .opt .t small{display:block;font-size:12.5px;color:var(--muted);line-height:1.4;margin-top:2px}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.quick button{min-height:30px;padding:3px 11px;font-size:13px;font-weight:500;background:var(--soft);color:var(--muted-strong);border-color:var(--line)}
+/* segmented filter */
+.seg{display:inline-flex;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+.seg a{padding:5px 12px;border-radius:8px;color:var(--muted-strong);text-decoration:none;font-size:14px;font-weight:500}
+.seg a.on{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+/* row menu */
+details.menu{display:inline-block;position:relative;text-align:left}
+details.menu>summary{list-style:none;cursor:pointer} details.menu>summary::-webkit-details-marker{display:none}
+details.menu>summary{display:inline-flex;align-items:center;min-height:34px;padding:5px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-weight:600;font-size:14px;color:var(--text)}
+details.menu[open]>summary{border-color:var(--primary)}
+.menu-panel{position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:300px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:0 12px 32px rgba(15,25,50,.16);white-space:normal}
+.menu-panel form{display:block;padding:12px 0;border-bottom:1px solid var(--line)} .menu-panel form:first-child{padding-top:0} .menu-panel form:last-child{border-bottom:0;padding-bottom:0}
+.menu-panel h4{margin:0 0 8px;font-size:13.5px;font-weight:650}
+.menu-panel .row{gap:8px}
+/* notes */
+.note{display:flex;gap:10px;padding:12px 14px;border-radius:10px;margin-bottom:16px;background:var(--off-bg);color:var(--text)}
+.note.ok{background:var(--ok-bg)} .note.warn{background:var(--warn-bg)} .note.bad{background:var(--bad-bg)}
+.note b{font-weight:650} .note a{color:inherit;font-weight:600}
+p.ok{color:var(--ok)} p.bad{color:var(--bad)} .ok{color:var(--ok)}
+dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0 0 18px} dl.facts dt{color:var(--muted);font-size:14px} dl.facts dd{margin:0;font-weight:500} dl.facts .code{max-width:none}
+.steps{margin:0;padding-left:20px} .steps li{margin-bottom:6px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.empty{text-align:center;padding:36px 20px;color:var(--muted)} .empty b{display:block;color:var(--text);font-size:16px;margin-bottom:4px}
+
+/* ---- sign-in pages ---- */
+.solo{min-height:100vh;display:grid;place-items:center;padding:24px}
+.solo-box{width:100%;max-width:420px}
+.solo .wordmark{display:flex;justify-content:center;margin-bottom:28px} .solo .wordmark img{height:auto;width:min(330px,86vw)}
+@media (prefers-color-scheme:dark){.solo .wordmark .light{display:none}.solo .wordmark .dark{display:block}}
+
+/* ---- small screens ---- */
+@media (max-width:900px){
+ .shell{grid-template-columns:1fr;background:none}
+ .side{position:sticky;top:0;z-index:30;height:auto;flex-direction:row;align-items:center;gap:4px;padding:10px 12px;border-right:0;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+ .side::-webkit-scrollbar{display:none}
+ .side .wordmark{padding:0 8px 0 2px;flex:none} .side .wordmark img{display:none!important} .side .wordmark::before{content:"";display:block;width:32px;height:32px;background:url(/static/brand/mark-64.png) center/contain no-repeat}
+ .nav-group{display:none} .nav-item{flex:none;padding:7px 10px} .nav-item span{font-size:14px}
+ .side-foot{margin:0;border:0;padding:0;flex-direction:row;flex:none}
+ .who .meta{display:none}
+ .content{padding:20px 14px 40px}
+ .card{padding:16px} .card.flush>.card-head{padding:14px 16px 0}
+ .card.flush th:first-child,.card.flush td:first-child{padding-left:16px}
+ .seats{grid-template-columns:1fr} .meter{height:44px}
+ .tbl{overflow-x:auto}
+ table.stack,table.stack tbody,table.stack tr,table.stack td{display:block;width:100%}
+ table.stack tr:first-child{display:none}
+ table.stack tr{padding:14px 16px;border-bottom:1px solid var(--line)} table.stack tr:last-child{border-bottom:0}
+ .card.flush table.stack td,.card.flush table.stack td:first-child,.card.flush table.stack td:last-child{border:0;padding:3px 0}
+ table.stack td.actions{text-align:left;padding-top:10px;white-space:normal}
+ table.stack td[data-l]::before{content:attr(data-l);display:inline-block;min-width:96px;color:var(--muted);font-size:13px}
+ table.stack td[data-l] br{display:none} table.stack td[data-l] br+span{margin-left:8px}
+ table.stack td.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start}
+ .menu-panel{position:static;width:280px;margin-top:8px;box-shadow:none}
+ details.menu{display:inline-block} details.menu[open]{flex-basis:100%}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media print{.side,footer,button,.btn{display:none!important}.shell{display:block}.card{box-shadow:none}}
 </style></head><body>
-{% if admin %}<nav><a class="brand" href="/"><span class="logo"><svg width="18" height="18" viewBox="0 0 32 32"><path d="M4 16h3m3-7v14m5-11v8m5-13v18m5-10h3" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/></svg></span>ClearNAI</a>
-<a class="l" href="/">Dashboard</a>
-{% if is_super %}<a class="l" href="/orgs">Organisations</a><a class="l" href="/staff">Staff</a>{% endif %}
-{% if is_owner %}<a class="l" href="/team">Team</a><a class="l" href="/billing">Billing</a>{% endif %}
-<a class="l" href="/users">People</a><a class="l" href="/licenses">Licenses</a><a class="l" href="/licenses/new">Issue license</a>
-{% if is_super or is_owner %}<a class="l" href="/audit">Audit</a>{% endif %}
-<span class="sp"></span>{% if my_org %}<span class="chip">{{ my_org.name }}</span> {% endif %}<a class="l" href="/security" title="Two-step sign-in">{{ admin.name or admin.email }}</a>
-<form class="inline" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt">Sign out</button></form></nav>{% endif %}
-<main>
-{% if admin and my_org and not admin.must_change_password %}
- {% if my_org.status != "active" %}<div class="note bad">This organisation is switched off. Contact ClearNAI.</div>
- {% elif not st.valid %}<div class="note warn"><b>The subscription has ended.</b> New licenses cannot be issued. {% if is_owner %}<a href="/billing">Renew now</a>{% else %}Ask the owner to renew.{% endif %}</div>
- {% elif st.days_left <= 14 %}<div class="note warn">The subscription ends in <b>{{ st.days_left }} days</b>. {% if is_owner %}<a href="/billing">Renew now</a>{% endif %}</div>{% endif %}
+{%- set ico = {
+ "home": '<path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/>',
+ "orgs": '<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M3 21h18M8 8h3M8 12h3M8 16h3"/>',
+ "staff": '<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+ "people": '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.3-5.5 6.5-5.5s5.9 2.1 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.7 2.6 3 5.2"/>',
+ "key": '<circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16.5 6.5l2.5 2.5M14 9l2 2"/>',
+ "plus": '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',
+ "team": '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.7-3.6 3.5-5.8 7-5.8s6.3 2.2 7 5.8"/>',
+ "billing": '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/>',
+ "audit": '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".9"/><circle cx="4" cy="12" r=".9"/><circle cx="4" cy="18" r=".9"/>',
+ "out": '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/>'
+} -%}
+{% if admin %}
+<div class="shell">
+<nav class="side" aria-label="Main">
+ <a class="wordmark" href="/" aria-label="ClearSpeak by CitrusIQ, dashboard"><img class="light" src="/static/brand/wordmark-light.png" alt="ClearSpeak by CitrusIQ"><img class="dark" src="/static/brand/wordmark-dark.png" alt=""></a>
+ {{ navlink("/", "Dashboard", ico.home) }}
+ {% if is_super %}<div class="nav-group">ClearSpeak</div>{{ navlink("/orgs", "Organisations", ico.orgs) }}{{ navlink("/staff", "Staff", ico.staff) }}{% endif %}
+ <div class="nav-group">Licenses</div>
+ {{ navlink("/users", "People", ico.people) }}
+ {{ navlink("/licenses", "Licenses", ico.key) }}
+ {{ navlink("/licenses/new", "Issue license", ico.plus) }}
+ {% if is_owner or is_super %}<div class="nav-group">{{ "Organisation" if is_owner else "Records" }}</div>{% endif %}
+ {% if is_owner %}{{ navlink("/team", "Team", ico.team) }}{{ navlink("/billing", "Billing", ico.billing) }}{% endif %}
+ {% if is_super or is_owner %}{{ navlink("/audit", "Audit log", ico.audit) }}{% endif %}
+ <div class="side-foot">
+  <a class="who" href="/security" title="Account and two-step sign-in"><span class="avatar">{{ (admin.name or admin.email)[:1] | upper }}</span>
+   <span class="meta"><b>{{ admin.name or admin.email }}</b><span>{{ my_org.name if my_org else "ClearSpeak staff" }}</span></span></a>
+  <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost" title="Sign out"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ ico.out | safe }}</svg>Sign out</button></form>
+ </div>
+</nav>
+<main class="content">
+{% if my_org and not admin.must_change_password %}
+ {% if my_org.status != "active" %}<div class="note bad">This organisation is switched off. Contact ClearSpeak support.</div>
+ {% elif not st.valid %}<div class="note warn"><span><b>The subscription has ended.</b> New licenses cannot be issued. {% if is_owner %}<a href="/billing">Renew on the Billing page</a>{% else %}Ask the owner to renew.{% endif %}</span></div>
+ {% elif st.days_left <= 14 %}<div class="note warn"><span>The subscription ends in <b>{{ st.days_left }} days</b>. {% if is_owner %}<a href="/billing">Renew now</a>{% else %}Ask the owner to renew.{% endif %}</span></div>{% endif %}
 {% endif %}
-{% block body %}{% endblock %}</main><footer>ClearNAI &middot; licenses are checked on each PC, offline</footer></body></html>
+{% block head %}{% endblock %}
+{% block body %}{% endblock %}
+<footer>ClearSpeak by CitrusIQ. Each PC checks its license offline.</footer>
+</main></div>
+{% else %}
+<main class="solo"><div class="solo-box">
+ <a class="wordmark full" href="/" aria-label="ClearSpeak by CitrusIQ. Clear calls, better conversations."><img class="light" src="/static/brand/logo-full-light.png" alt="ClearSpeak by CitrusIQ. Clear Calls, Better Conversations"><img class="dark" src="/static/brand/logo-full-dark.png" alt=""></a>
+ {% block solo %}{% endblock %}
+</div></main>
+{% endif %}
+<script>
+/* Copy buttons: <button data-copy="#id"> copies that element's text or value. */
+document.addEventListener("click",function(e){var b=e.target.closest("[data-copy]");if(!b)return;var el=document.querySelector(b.dataset.copy);if(!el)return;
+ navigator.clipboard.writeText(el.value!==undefined?el.value:el.textContent.trim()).then(function(){var t=b.textContent;b.textContent="Copied";setTimeout(function(){b.textContent=t},1600)});});
+/* Quick-pick buttons: <button data-set="#id" data-value="90"> */
+document.addEventListener("click",function(e){var b=e.target.closest("[data-set]");if(!b)return;e.preventDefault();var el=document.querySelector(b.dataset.set);if(el){el.value=b.dataset.value;el.dispatchEvent(new Event("input",{bubbles:true}))}});
+/* Only one row menu open at a time; Escape closes it. */
+document.addEventListener("toggle",function(e){if(e.target.matches&&e.target.matches("details.menu")&&e.target.open)document.querySelectorAll("details.menu[open]").forEach(function(d){if(d!==e.target)d.open=false})},true);
+document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.menu[open]").forEach(function(d){d.open=false})});
+</script>
+</body></html>
