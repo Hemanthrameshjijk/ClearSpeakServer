@@ -49,7 +49,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             return None
         db = SessionLocal()
         admin = db.get(AdminUser, data["a"])
-        if not admin or not admin.active:
+        if not security.session_valid(admin, data):
             db.close()
             return None
         return db, admin, data["c"]
@@ -116,11 +116,16 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             def fail(text="Wrong email or password.", code=401):
                 return templates.TemplateResponse(request, "login.html", {"error": text, "msg": ""}, status_code=code)
 
+            ip = security.client_ip(request)
+            if security.ip_blocked(ip):
+                return fail("Too many wrong attempts from this network. Try again in 15 minutes.", 429)
             if not admin or not admin.active:
+                security.ip_failed(ip)
                 return fail()
             if security.is_locked(admin):
                 return fail("Too many wrong attempts. Try again later.", 429)
             if not security.credentials_ok(admin, password):
+                security.ip_failed(ip)
                 security.register_failure(db, admin)
                 audit(db, request, admin, "login_failed")
                 return fail()
@@ -128,7 +133,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
                 return fail("This organisation is switched off. Contact ClearSpeak support.", 403)
             admin.failed_logins = 0
             db.commit()
-            cookie, _ = security.make_session(admin.id)
+            cookie, _ = security.make_session(admin)
             resp = RedirectResponse("/password" if admin.must_change_password else "/", status_code=303)
             resp.set_cookie(security.COOKIE, cookie, httponly=True, samesite="strict", secure=settings.cookie_secure, max_age=settings.session_hours * 3600)
             audit(db, request, admin, "login")
@@ -140,7 +145,13 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
     def logout(request: Request, csrf: str = Form("")):
         s = need(request, csrf)
         if s:
-            s[0].close()
+            db, admin, _ = s
+            try:
+                security.end_sessions(admin)  # a copied cookie stops working too
+                db.commit()
+                audit(db, request, admin, "logout")
+            finally:
+                db.close()
         resp = login_redirect()
         resp.delete_cookie(security.COOKIE)
         return resp
@@ -169,9 +180,13 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
                 return go("/password", error="Choose a password you have not used before.")
             admin.password_hash = security.hash_password(new)
             admin.must_change_password = False
+            security.end_sessions(admin)  # signed out everywhere else
             db.commit()
             audit(db, request, admin, "password_change")
-            return go("/", "Password changed.")
+            resp = go("/", "Password changed. Other devices are signed out.")
+            cookie, _ = security.make_session(admin)  # this browser stays signed in
+            resp.set_cookie(security.COOKIE, cookie, httponly=True, samesite="strict", secure=settings.cookie_secure, max_age=settings.session_hours * 3600)
+            return resp
         finally:
             db.close()
 
@@ -348,6 +363,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             if not t or t.org_id is not None or t.id == admin.id:
                 return go("/staff", error="You cannot switch yourself off.")
             t.active = not t.active
+            security.end_sessions(t)
             db.commit()
             audit(db, request, admin, "staff_toggle", "admin", t.id, active=t.active)
             return go("/staff", "Updated.")
@@ -442,6 +458,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             if target.id == admin.id or target.role == "owner":
                 return go("/team", error="The owner cannot be switched off here.", org_id=target.org_id if admin.org_id is None else "")
             target.active = not target.active
+            security.end_sessions(target)
             db.commit()
             audit(db, request, admin, "admin_toggle", "admin", target.id, org_id=target.org_id, active=target.active)
             return go("/team", "Updated.", org_id=target.org_id if admin.org_id is None else "")
@@ -574,7 +591,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
 
     # ---- licenses -----------------------------------------------------------------------------------------
     @app.get("/licenses", response_class=HTMLResponse)
-    def licenses_page(request: Request, status: str = "", msg: str = ""):
+    def licenses_page(request: Request, status: str = "", msg: str = "", error: str = ""):
         s = need(request)
         if not s:
             return login_redirect()
@@ -589,7 +606,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         allowed = tokens.FEATURES
         if admin.org_id:
             allowed = [f for f in tokens.FEATURES if f in (db.get(Org, admin.org_id).features or [])]
-        return page(request, "licenses.html", {"_s": s, "licenses": rows, "names": names, "status": status, "msg": msg, "features": allowed})
+        return page(request, "licenses.html", {"_s": s, "licenses": rows, "names": names, "status": status, "msg": msg, "error": error, "features": allowed})
 
     @app.get("/licenses/new", response_class=HTMLResponse)
     def license_new(request: Request, user_id: str = "", error: str = ""):
@@ -693,6 +710,25 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             db.close()
             return go("/licenses", str(e.detail))
         return page(request, "issued.html", {"_s": s, "lic": new, "user": db.get(User, new.user_id), "changed": True})
+
+    @app.post("/licenses/{license_id}/replace-device", response_class=HTMLResponse)
+    def license_replace_device(license_id: str, request: Request, csrf: str = Form(""), device_code: str = Form("")):
+        """The person moved to another PC: a license for the new Device Code replaces the old one, with the days it had left."""
+        s = need(request, csrf)
+        if not s:
+            return login_redirect()
+        db, admin, _ = s
+        old = db.get(License, license_id)
+        try:
+            if not old:
+                raise HTTPException(404, "No such license.")
+            security.scope_org(admin, old.org_id)
+            remaining = max(1, int((service.aware(old.expires_at) - datetime.now(timezone.utc)).total_seconds() // 86400))
+            new = supersede(db, request, admin, old, device_code, remaining, "license_replace_device")
+        except HTTPException as e:
+            db.close()
+            return go("/licenses", error=str(e.detail))
+        return page(request, "issued.html", {"_s": s, "lic": new, "user": db.get(User, new.user_id), "moved": True})
 
     @app.post("/licenses/{license_id}/revoke")
     def license_revoke(license_id: str, request: Request, csrf: str = Form(""), reason: str = Form("")):

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hmac
 import secrets
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pyotp
@@ -50,10 +52,19 @@ def _serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(settings.session_secret, salt="licsrv-session")
 
 
-def make_session(admin_id: str) -> tuple[str, str]:
-    """(cookie value, csrf token)."""
+def make_session(admin: AdminUser) -> tuple[str, str]:
+    """(cookie value, csrf token). The cookie carries the admin's session counter, so raising it ends this session."""
     csrf = secrets.token_urlsafe(24)
-    return _serializer().dumps({"a": admin_id, "c": csrf}), csrf
+    return _serializer().dumps({"a": admin.id, "c": csrf, "e": admin.session_epoch or 0}), csrf
+
+
+def session_valid(admin: AdminUser | None, data: dict) -> bool:
+    return bool(admin and admin.active and data.get("e", 0) == (admin.session_epoch or 0))
+
+
+def end_sessions(admin: AdminUser) -> None:
+    """Every cookie issued so far stops working (the caller commits)."""
+    admin.session_epoch = (admin.session_epoch or 0) + 1
 
 
 def read_session(cookie: str | None) -> dict | None:
@@ -63,6 +74,38 @@ def read_session(cookie: str | None) -> dict | None:
         return _serializer().loads(cookie, max_age=settings.session_hours * 3600)
     except (BadSignature, SignatureExpired):
         return None
+
+
+# ---- sign-in attempts per network address (in memory; one server process) ----------------------------------
+_ip_failures: dict[str, list[float]] = {}
+_ip_lock = threading.Lock()
+
+
+def _recent(ip: str) -> list[float]:
+    cutoff = time.monotonic() - settings.login_ip_window_minutes * 60
+    hits = [t for t in _ip_failures.get(ip, []) if t > cutoff]
+    if hits:
+        _ip_failures[ip] = hits
+    else:
+        _ip_failures.pop(ip, None)
+    return hits
+
+
+def ip_blocked(ip: str) -> bool:
+    with _ip_lock:
+        return len(_recent(ip)) >= settings.max_failed_logins_per_ip
+
+
+def ip_failed(ip: str) -> None:
+    with _ip_lock:
+        _recent(ip)
+        _ip_failures.setdefault(ip, []).append(time.monotonic())
+        if len(_ip_failures) > 50_000:  # keep memory bounded under a spray from many addresses
+            _ip_failures.pop(next(iter(_ip_failures)))
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
 
 
 def is_locked(admin: AdminUser) -> bool:
@@ -86,7 +129,7 @@ def current_admin(request: Request, db: Session = Depends(get_db)) -> AdminUser:
     if not data:
         raise HTTPException(401, "Sign in first.")
     admin = db.get(AdminUser, data["a"])
-    if not admin or not admin.active:
+    if not session_valid(admin, data):
         raise HTTPException(401, "Sign in first.")
     if admin.must_change_password:
         raise HTTPException(403, "Change your password first (sign in on the website).")

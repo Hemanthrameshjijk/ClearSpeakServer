@@ -2,7 +2,7 @@
 {% block head %}<div class="page-head"><div><h1>Licenses</h1><p>{% if st %}{{ st.used }} / {{ st.seats }} seats in use. {% endif %}A license works only on the PC whose Device Code it was made for.</p></div>
 <a class="btn" href="/licenses/new">Issue license</a></div>{% endblock %}
 {% block body %}
-{% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
 <div class="card flush"><div class="card-head">
 <nav class="seg" aria-label="Filter licenses">{% for key, label in [("", "All"), ("active", "Active"), ("replaced", "Replaced"), ("revoked", "Revoked")] %}<a href="/licenses{{ '?status=' ~ key if key }}" class="{{ 'on' if status == key }}"{{ ' aria-current="page"' if status == key }}>{{ label }}</a>{% endfor %}</nav>
 <span class="muted small">{{ licenses | length }} shown</span></div>
@@ -19,6 +19,9 @@
  <form method="post" action="/licenses/{{ l.id }}/change"><input type="hidden" name="csrf" value="{{ csrf }}"><h4>Change features</h4>
   {% for f in features %}<label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--text)"><input type="checkbox" name="features" value="{{ f }}" {{ "checked" if f in l.features }}> {{ f | feature }}</label>{% endfor %}
   <div class="row" style="margin-top:8px"><input name="days" type="number" value="90" min="1" max="400" style="width:90px" aria-label="Days from today"><span class="muted small">days</span><button class="alt sm">Make new license</button></div></form>
+ <form method="post" action="/licenses/{{ l.id }}/replace-device"><input type="hidden" name="csrf" value="{{ csrf }}"><h4>Moved to a new PC</h4>
+  <p class="muted small" style="margin:0 0 8px">Paste the Device Code from the new PC. The old PC stops being licensed; the days left carry over.</p>
+  <div class="row"><input name="device_code" required placeholder="XXXX-XXXX-XXXX-..." autocomplete="off" spellcheck="false" style="flex:1;min-width:0;font-family:'Cascadia Mono',Consolas,monospace" aria-label="New Device Code"><button class="alt sm">Move</button></div></form>
  <form method="post" action="/licenses/{{ l.id }}/revoke" onsubmit="return confirm('Revoke this license? The seat is freed now.')"><input type="hidden" name="csrf" value="{{ csrf }}"><h4>Revoke</h4>
   <div class="row"><input name="reason" placeholder="Reason, e.g. left the company" style="flex:1;min-width:0"><button class="bad sm">Revoke</button></div></form>
 </div></details>{% endif %}</td></tr>{% endfor %}</table></div>

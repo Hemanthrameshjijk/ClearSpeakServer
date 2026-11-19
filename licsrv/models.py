@@ -27,6 +27,9 @@ class Org(Base):
     paid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     features: Mapped[list] = mapped_column(JSON, default=list)  # what this organisation may put in a license
     seat_price_paise: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None = the server default
+    # A renewal with fewer seats takes effect when the period already paid for ends, not at once.
+    pending_seats: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pending_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AdminUser(Base):
@@ -44,6 +47,8 @@ class AdminUser(Base):
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
+    # Part of every session cookie. Raising it (sign-out, password change or reset, switched off) ends all old sessions.
+    session_epoch: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 

@@ -1,3 +1,4 @@
+import math
 """The company flow: ClearNAI staff make an organisation and its owner; the owner adds admins and people, pays for seats,
 and issues licenses within the seats and validity they have."""
 
@@ -170,7 +171,9 @@ def test_mock_payment_renews_and_is_not_applied_twice(world):
     c = owner_session(world, email, temp)
     r = c.post("/billing/checkout", data={"csrf": csrf_of(c, "/billing"), "kind": "renew", "seats": "4", "months": "3"})
     assert r.status_code == 200 and "Pay" in r.text
-    assert f"{4 * 3 * settings.seat_price_paise / 100:,.2f}" in r.text
+    # 4 seats for 3 months, plus the 2 extra seats for the 5 days left now (they start at once)
+    expected = 4 * 3 * settings.seat_price_paise + math.ceil(2 * settings.seat_price_paise * 5 / 30)
+    assert f"{expected / 100:,.2f}" in r.text, "extra seats are paid for the days left in the current period"
     form = pay_form(r.text)
     csrf = csrf_of(c, "/billing")
     assert c.post("/billing/verify", data={"csrf": csrf, **form, "signature": "0" * 64}).headers["location"].startswith("/billing?error")
@@ -354,3 +357,69 @@ def test_add_panels_reopen_with_the_error_and_what_was_typed(world):
     assert 'data-autoopen="1"' in r.text and "Enter a name." in r.text and 'value="E-7"' in r.text
     r = o.post("/users", data={"csrf": csrf_of(o, "/users"), "name": "Asha Rao"}, follow_redirects=True)
     assert "Asha Rao added" in r.text and 'data-autoopen=""' in r.text
+
+
+def test_a_renewal_with_fewer_seats_starts_when_the_paid_period_ends(world):
+    email, temp = make_org(world, seats="5", days="20")
+    c = owner_session(world, email, temp)
+    r = c.post("/billing/checkout", data={"csrf": csrf_of(c, "/billing"), "kind": "renew", "seats": "2", "months": "1"})
+    assert f"{2 * settings.seat_price_paise / 100:,.2f}" in r.text, "no top-up when going down"
+    c.post("/billing/verify", data={"csrf": csrf_of(c, "/billing"), **pay_form(r.text)})
+    with SessionLocal() as db:
+        org = db.query(Org).filter_by(name="Acme").one()
+        assert org.seats == 5 and org.pending_seats == 2, "the 5 seats already paid for stay until the period ends"
+        org.pending_from = datetime.now(timezone.utc) - timedelta(minutes=1)  # the period has ended
+        db.commit()
+    assert "changes this to" not in c.get("/billing").text
+    with SessionLocal() as db:
+        from licsrv import service
+        org = db.query(Org).filter_by(name="Acme").one()
+        assert service.seats_now(org) == 2
+
+
+def test_signing_out_ends_the_session_everywhere(world):
+    s = staff(world)
+    stolen = s.cookies.get("licsrv_session")
+    s.post("/logout", data={"csrf": csrf_of(s, "/orgs")})
+    other = client(world)
+    other.cookies.set("licsrv_session", stolen)
+    assert other.get("/orgs").status_code == 303, "a copied cookie stops working after sign-out"
+
+
+def test_a_password_change_signs_out_other_devices_but_not_this_one(world):
+    email, temp = make_org(world)
+    c = owner_session(world, email, temp)
+    laptop = client(world)
+    assert laptop.post("/login", data={"email": email, "password": "a brand new password 1"}).status_code == 303
+    r = c.post("/password", data={"csrf": csrf_of(c, "/users"), "current": "a brand new password 1", "new": "another new password 2", "again": "another new password 2"})
+    assert "Other%20devices" in r.headers["location"]
+    assert c.get("/users").status_code == 200, "this browser stays signed in"
+    assert laptop.get("/users").status_code == 303, "the other device is signed out"
+
+
+def test_too_many_wrong_sign_ins_from_one_network_are_blocked(world, monkeypatch):
+    monkeypatch.setattr(settings, "max_failed_logins_per_ip", 3)
+    c = client(world)
+    for i in range(3):
+        c.post("/login", data={"email": f"nobody{i}@example.com", "password": "wrong password!!"})
+    r = c.post("/login", data={"email": world["super"]["email"], "password": PASSWORD})
+    assert r.status_code == 429 and "this network" in r.text, "even the right password waits once the network is blocked"
+
+
+def test_pages_send_security_headers(world):
+    h = client(world).get("/login").headers
+    assert "frame-ancestors 'none'" in h["content-security-policy"] and h["x-frame-options"] == "DENY" and h["x-content-type-options"] == "nosniff"
+
+
+def test_moving_a_license_to_a_new_pc_from_the_page(world):
+    email, temp = make_org(world, seats="1")
+    c = owner_session(world, email, temp)
+    c.post("/licenses/new", data={"csrf": csrf_of(c, "/licenses/new"), "user_id": "", "new_name": "Asha", "device_code": CODE, "features": ["nc"], "days": "30"})
+    new_pc = tokens.make_device_code({**PC, "guid": "eeeeeeee-0000-0000-0000-000000000001", "bios": "SN-NEW", "cpu": "CPU-NEW"})
+    lic_id = re.search(r"/licenses/([0-9a-f-]{36})/replace-device", c.get("/licenses").text).group(1)
+    r = c.post(f"/licenses/{lic_id}/replace-device", data={"csrf": csrf_of(c, "/licenses"), "device_code": new_pc})
+    assert r.status_code == 200 and "moved to a new PC" in r.text
+    page = c.get("/licenses").text
+    assert "Replaced" in page or "replaced" in page
+    r = c.post(f"/licenses/{lic_id}/replace-device", data={"csrf": csrf_of(c, "/licenses"), "device_code": new_pc})
+    assert "error=" in r.headers["location"], "an old license cannot be moved again"

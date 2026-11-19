@@ -5,9 +5,10 @@
 {% if mock %}<div class="note warn"><span><b>Test mode.</b> Payments here are simulated and no money moves.</span></div>{% endif %}
 <div class="card"><div class="seats">
  <div><div class="num">{{ st.used }}<small> / {{ st.seats }}</small></div><div class="muted small" style="margin-top:6px">seats in use, {{ "valid until" if st.valid else "ended on" }} {{ st.paid_until | day }}</div></div>
- {% if st.seats %}{{ m.meter(st.used, st.seats) }}{% endif %}</div></div>
+ {% if st.seats %}{{ m.meter(st.used, st.seats) }}{% endif %}</div>
+ {% if st.pending_seats is not none %}<div class="note" style="margin:14px 0 0"><span>Your renewal changes this to <b>{{ st.pending_seats }} seats</b> on {{ st.pending_from | day }}.</span></div>{% endif %}</div>
 <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start">
-<div class="card" style="margin:0"><h3>Renew or change your plan</h3><p class="muted small">Pay for seats for a number of months. The months are added after your current end date.</p>
+<div class="card" style="margin:0"><h3>Renew or change your plan</h3><p class="muted small">Pay for seats for a number of months. The months are added after your current end date.{% if st.valid %} More seats than now start today, so the days left in this period are added to the price (shown before you pay). Fewer seats start on {{ st.paid_until | day }}.{% endif %}</p>
 <form method="post" action="/billing/checkout" oninput="t.value=((seats.value||0)*(months.value||0)*{{ st.price_paise }}/100).toLocaleString('en-IN',{style:'currency',currency:'INR'})">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="renew">
 <div class="row" style="margin-bottom:14px"><div><label for="seats">Seats</label><input name="seats" id="seats" type="number" min="1" value="{{ [st.seats, 1] | max }}" style="width:110px"></div>

@@ -28,6 +28,7 @@ def world(provider):
     """Fresh database with two organisations, a super admin and an admin for each organisation."""
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
+    security._ip_failures.clear()  # the per-network sign-in counter lives in memory
     out = {}
     with SessionLocal() as db:
         far = datetime.now(timezone.utc) + timedelta(days=400)

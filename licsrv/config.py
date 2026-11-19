@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     session_hours: int = 8
     cookie_secure: bool = True  # set false only for local http testing
     max_failed_logins: int = 5
+    # Per network address: this many wrong sign-ins within the window blocks that address for the window.
+    max_failed_logins_per_ip: int = 20
+    login_ip_window_minutes: int = 15
     lockout_minutes: int = 15
     min_days: int = 1
     max_days: int = 400

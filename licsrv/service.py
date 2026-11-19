@@ -30,12 +30,29 @@ def seats_used(db: Session, org_id: str) -> int:
     return db.scalar(select(func.count()).select_from(License).where(License.org_id == org_id, License.status == "active")) or 0
 
 
+def apply_pending(org: Org) -> None:
+    """A renewal with fewer seats starts when the earlier paid period ends; apply it once that time has come (the caller commits)."""
+    when = aware(org.pending_from)
+    if org.pending_seats is not None and when and when <= datetime.now(timezone.utc):
+        org.seats, org.pending_seats, org.pending_from = org.pending_seats, None, None
+
+
+def seats_now(org: Org) -> int:
+    """Seats in force right now, counting a pending change whose time has come (without writing anything)."""
+    when = aware(org.pending_from)
+    if org.pending_seats is not None and when and when <= datetime.now(timezone.utc):
+        return org.pending_seats
+    return org.seats
+
+
 def org_state(db: Session, org: Org) -> dict:
     """What the dashboard and the billing page show."""
     until = aware(org.paid_until)
     now = datetime.now(timezone.utc)
+    pending = org.pending_seats is not None and aware(org.pending_from) and aware(org.pending_from) > now
     return {
-        "seats": org.seats, "used": seats_used(db, org.id), "paid_until": until,
+        "seats": seats_now(org), "used": seats_used(db, org.id), "paid_until": until,
+        "pending_seats": org.pending_seats if pending else None, "pending_from": aware(org.pending_from) if pending else None,
         "valid": bool(org.status == "active" and until and until > now),
         "days_left": max(0, (until - now).days) if until else 0,
         "price_paise": org.seat_price_paise or settings.seat_price_paise,
@@ -98,6 +115,7 @@ def reset_password(db: Session, target: AdminUser) -> str:
     target.password_hash = security.hash_password(temp)
     target.must_change_password = True
     target.failed_logins, target.locked_until = 0, None
+    security.end_sessions(target)
     db.commit()
     return temp
 
@@ -106,6 +124,7 @@ def set_entitlements(org: Org, seats: int, days_from_now: int | None, features: 
     if not 0 <= seats <= settings.max_seats:
         raise HTTPException(422, "Seats are out of range.")
     org.seats = seats
+    org.pending_seats, org.pending_from = None, None
     if days_from_now is not None:
         if not 0 <= days_from_now <= 3650:
             raise HTTPException(422, "Days are out of range.")
@@ -130,8 +149,9 @@ def check_can_issue(db: Session, org: Org, features: list[str], days: int, repla
     if bad:
         raise HTTPException(403, f"Your plan does not include: {', '.join(bad)}.")
     used = seats_used(db, org.id) - (1 if replacing is not None and replacing.status == "active" else 0)
-    if used >= org.seats:
-        raise HTTPException(402, f"All {org.seats} seats are in use. Add seats on the Billing page or revoke a license.")
+    seats = seats_now(org)
+    if used >= seats:
+        raise HTTPException(402, f"All {seats} seats are in use. Add seats on the Billing page or revoke a license.")
     return max(1, min(days, int((until - now).total_seconds() // 86400)))
 
 

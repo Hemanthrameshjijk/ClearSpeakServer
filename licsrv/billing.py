@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .models import AdminUser, Org, Payment
-from .service import aware, seats_used
+from .service import apply_pending, aware, seats_now, seats_used
 
 
 class GatewayError(Exception):
@@ -95,13 +95,20 @@ def quote(db: Session, org: Org, kind: str, seats: int, months: int) -> tuple[in
         used = seats_used(db, org.id)
         if seats < used:
             raise HTTPException(409, f"{used} licenses are active. Revoke some first, or choose at least {used} seats.")
-        return seats * months * per, seats, months
+        amount = seats * months * per
+        # More seats while the current period still runs: they start now, so the days left are charged too.
+        until, now = aware(org.paid_until), datetime.now(timezone.utc)
+        extra = seats - seats_now(org)
+        if until and until > now and extra > 0:
+            days_left = max(1, math.ceil((until - now).total_seconds() / 86400))
+            amount += math.ceil(extra * per * days_left / 30)
+        return amount, seats, months
     if kind == "add_seats":
         until = aware(org.paid_until)
         now = datetime.now(timezone.utc)
         if not until or until <= now:
             raise HTTPException(409, "The subscription has ended. Renew it first.")
-        if not 1 <= seats <= settings.max_seats - org.seats:
+        if not 1 <= seats <= settings.max_seats - seats_now(org):
             raise HTTPException(422, "That many extra seats is not allowed.")
         days_left = max(1, math.ceil((until - now).total_seconds() / 86400))
         return math.ceil(seats * per * days_left / 30), seats, 0
@@ -130,10 +137,14 @@ def fulfil(db: Session, payment_id: str, provider_payment_id: str) -> bool:
         return False
     org = db.scalar(select(Org).where(Org.id == p.org_id).with_for_update())
     now = datetime.now(timezone.utc)
+    apply_pending(org)
     if p.kind == "renew":
         base = max(now, aware(org.paid_until) or now)
         org.paid_until = base + timedelta(days=30 * p.months)
-        org.seats = p.seats
+        if p.seats >= org.seats or base <= now:
+            org.seats, org.pending_seats, org.pending_from = p.seats, None, None  # more seats (paid for the days left too), or a fresh start
+        else:
+            org.pending_seats, org.pending_from = p.seats, base  # fewer seats: from the end of the period already paid for
     else:
         org.seats += p.seats
     p.status, p.provider_payment_id, p.paid_at = "paid", provider_payment_id, now

@@ -7,6 +7,12 @@ from .main import create_app
 if not settings.key_passphrase:
     raise RuntimeError("LICSRV_KEY_PASSPHRASE is not set")
 
+if settings.payment_provider == "mock" and settings.cookie_secure:
+    raise RuntimeError(
+        "LICSRV_PAYMENT_PROVIDER is 'mock' (fake payments) on a production setup (LICSRV_COOKIE_SECURE is on). "
+        "Set LICSRV_PAYMENT_PROVIDER=razorpay with the Razorpay keys. Mock payments are only for local testing."
+    )
+
 # Tables come from `alembic upgrade head` (run before start; the Dockerfile does it), not from create_all.
 _keys = load_encrypted_key(settings.signing_key_file, settings.key_passphrase)
 _pub = _keys.public_key().hex()

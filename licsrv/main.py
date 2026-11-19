@@ -104,12 +104,34 @@ def _license_out(lic: License, with_token: bool = False) -> dict:
     return out
 
 
+# Pages use small inline scripts and styles; Razorpay's checkout needs its script, frames and API.
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data: https:; connect-src 'self' https://*.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; "
+       "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+
+
 def create_app(keys: KeyProvider, create_tables: bool = False, gateway=None) -> FastAPI:
     app = FastAPI(title="ClearSpeak license server", docs_url=None, redoc_url=None)
     app.state.keys = keys
     app.state.gateway = gateway
     if create_tables:
         Base.metadata.create_all(engine)
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        """Browser protections on every response: no framing (clickjacking), no MIME sniffing, a strict content policy."""
+        resp = await call_next(request)
+        h = resp.headers
+        h.setdefault("Content-Security-Policy", CSP)
+        h.setdefault("X-Content-Type-Options", "nosniff")
+        h.setdefault("X-Frame-Options", "DENY")
+        h.setdefault("Referrer-Policy", "same-origin")
+        h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(self \"https://checkout.razorpay.com\")")
+        if settings.cookie_secure:
+            h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        if request.url.path not in ("/login",) and not request.url.path.startswith("/static/"):
+            h.setdefault("Cache-Control", "no-store")  # pages with customer data and tokens are not kept in caches
+        return resp
 
     def get_gateway():
         if app.state.gateway is None:
@@ -159,8 +181,12 @@ def create_app(keys: KeyProvider, create_tables: bool = False, gateway=None) -> 
     @app.post("/v1/auth/login")
     def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
         generic = HTTPException(401, "Wrong email or password.")
+        ip = security.client_ip(request)
+        if security.ip_blocked(ip):
+            raise HTTPException(429, "Too many wrong attempts from this network. Try again later.")
         admin = db.scalar(select(AdminUser).where(AdminUser.email == body.email.strip().lower()))
         if not admin or not admin.active:
+            security.ip_failed(ip)
             security.check_password(security.hash_password("x" * 16), body.password)  # keep the timing alike
             audit(db, request, None, "login_failed", detail={"email": body.email[:100]})
             raise generic
@@ -168,12 +194,13 @@ def create_app(keys: KeyProvider, create_tables: bool = False, gateway=None) -> 
             audit(db, request, admin, "login_locked")
             raise HTTPException(429, "Too many wrong attempts. Try again later.")
         if not security.credentials_ok(admin, body.password):
+            security.ip_failed(ip)
             security.register_failure(db, admin)
             audit(db, request, admin, "login_failed")
             raise generic
         admin.failed_logins = 0
         db.commit()
-        cookie, csrf = security.make_session(admin.id)
+        cookie, csrf = security.make_session(admin)
         response.set_cookie(security.COOKIE, cookie, httponly=True, samesite="strict", secure=settings.cookie_secure,
                             max_age=settings.session_hours * 3600)
         audit(db, request, admin, "login")
@@ -181,7 +208,9 @@ def create_app(keys: KeyProvider, create_tables: bool = False, gateway=None) -> 
                 "must_change_password": admin.must_change_password}
 
     @app.post("/v1/auth/logout")
-    def logout(response: Response, admin: AdminUser = Depends(security.current_admin)):
+    def logout(response: Response, admin: AdminUser = Depends(security.current_admin), db: Session = Depends(get_db)):
+        security.end_sessions(admin)
+        db.commit()
         response.delete_cookie(security.COOKIE)
         return {"ok": True}
 
