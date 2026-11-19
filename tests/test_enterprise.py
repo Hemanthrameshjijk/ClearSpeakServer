@@ -338,3 +338,19 @@ def test_license_carries_the_persons_email_and_organisation_name(world):
     token = re.search(r"(CLNAI1\.[A-Za-z0-9_.-]+)", r.text).group(1)
     p = tokens.verify_token(token, world["provider"].public_key(), tokens.parse_device_code(CODE), int(datetime.now(timezone.utc).timestamp()))
     assert (p.name, p.email, p.orgname) == ("Eva", "eva@acme.example", "Acme")
+
+
+def test_add_panels_reopen_with_the_error_and_what_was_typed(world):
+    s = staff(world)
+    r = s.post("/staff", data={"csrf": csrf_of(s, "/staff"), "name": "Dup", "email": world["super"]["email"]}, follow_redirects=True)
+    assert 'id="add-staff"' in r.text and 'data-autoopen="1"' in r.text and "already has a sign-in" in r.text
+    assert 'value="Dup"' in r.text, "the name typed is kept"
+    assert 'data-autoopen=""' in s.get("/staff").text, "the panel stays closed on a normal visit"
+    email, temp = make_org(world)
+    o = owner_session(world, email, temp)
+    r = o.post("/team", data={"csrf": csrf_of(o, "/team"), "org_id": "", "name": "Ann", "email": "not-an-email"}, follow_redirects=True)
+    assert 'id="add-admin"' in r.text and 'data-autoopen="1"' in r.text and 'value="Ann"' in r.text
+    r = o.post("/users", data={"csrf": csrf_of(o, "/users"), "name": "  ", "employee_id": "E-7"}, follow_redirects=True)
+    assert 'data-autoopen="1"' in r.text and "Enter a name." in r.text and 'value="E-7"' in r.text
+    r = o.post("/users", data={"csrf": csrf_of(o, "/users"), "name": "Asha Rao"}, follow_redirects=True)
+    assert "Asha Rao added" in r.text and 'data-autoopen=""' in r.text

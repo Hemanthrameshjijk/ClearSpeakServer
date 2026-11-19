@@ -1,8 +1,8 @@
 {# Shared pieces. Import with: {% import "_macros.html" as m with context %} #}
-{% macro meter(used, seats) -%}
+{% macro meter(used, seats, cls="") -%}
 {%- set n = seats if seats <= 40 else 40 -%}
 {%- set filled = used if seats <= 40 else ((used * 40 / seats) | round(0, 'ceil') | int) -%}
-<div class="meter{{ ' full' if seats and used >= seats }}" role="img" aria-label="{{ used }} of {{ seats }} seats in use">
+<div class="meter{{ ' ' ~ cls if cls }}{{ ' full' if seats and used >= seats }}" role="img" aria-label="{{ used }} of {{ seats }} seats in use">
 {%- for i in range(n) %}<i class="{{ 'f' if i < filled }}" style="height:{{ [38, 62, 100, 70, 52, 30][i % 6] }}%"></i>{% endfor -%}
 </div>
 {%- endmacro %}
@@ -27,4 +27,20 @@
 {% macro days_field(id, value=90, min=1, max=400) -%}
 <input id="{{ id }}" name="days" type="number" value="{{ value }}" min="{{ min }}" max="{{ max }}" style="width:110px">
 <div class="quick">{% for d in [30, 90, 180, 365] if d <= max %}<button type="button" data-set="#{{ id }}" data-value="{{ d }}">{{ d }} days</button>{% endfor %}</div>
+{%- endmacro %}
+{# A side panel with one form. Open it with <button data-open="#id">. Usage:
+   {% call m.drawer("add", "Add a person", "Lead text", "/users", "Add person", open=add_open, error=error) %} ...fields... {% endcall %} #}
+{% macro drawer(id, title, lead, action, submit, open=false, error="", busy="Saving...") -%}
+<dialog class="drawer" id="{{ id }}" aria-labelledby="{{ id }}-title" data-autoopen="{{ '1' if open else '' }}">
+<form method="post" action="{{ action }}">
+ <input type="hidden" name="csrf" value="{{ csrf }}">
+ <div class="drawer-head"><div><h2 id="{{ id }}-title">{{ title }}</h2>{% if lead %}<p>{{ lead }}</p>{% endif %}</div>
+  <button type="button" class="x" data-close aria-label="Close">&times;</button></div>
+ <div class="drawer-body">
+  {% if open and error %}<div class="note bad" role="alert"><span>{{ error }}</span></div>{% endif %}
+  {{ caller() }}
+ </div>
+ <div class="drawer-foot"><span class="grow"></span><button type="button" class="alt" data-close>Cancel</button><button type="submit" data-busy="{{ busy }}">{{ submit }}</button></div>
+</form>
+</dialog>
 {%- endmacro %}

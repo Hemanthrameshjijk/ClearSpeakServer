@@ -1,9 +1,20 @@
-{% extends "base.html" %}{% block title %}Team - ClearSpeak{% endblock %}{% block head %}<div class="page-head"><div><h1>Team</h1><p>People who can sign in to this portal for your organisation.</p></div></div>{% endblock %}{% block body %}
-{% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad">{{ error }}</div>{% endif %}
-<div class="card"><h3>Add an admin</h3><p class="muted" style="margin-top:0">Admins can add people and issue licenses for {{ org.name }}. Only the owner can manage billing and the team.</p>
-<form method="post" action="/team" class="row"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="org_id" value="{{ org.id }}">
-<div><label>Name</label><input name="name" required></div><div><label>Email</label><input name="email" type="email" required></div><button>Add admin</button></form></div>
-<div class="card"><h3>People who can sign in</h3><div class="tbl"><table><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr>
-{% for a in team %}<tr><td>{{ a.name }}</td><td>{{ a.email }}</td><td>{{ a.role }}</td><td>{{ "active" if a.active else "off" }}{{ " (temporary password)" if a.must_change_password }}</td><td>
-{% if a.id != admin.id %}<form class="inline" method="post" action="/team/{{ a.id }}/reset" onsubmit="return confirm('Make a new temporary password?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt">Reset password</button></form>
-{% if a.role != "owner" %}<form class="inline" method="post" action="/team/{{ a.id }}/toggle"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt">{{ "Switch off" if a.active else "Switch on" }}</button></form>{% endif %}{% endif %}</td></tr>{% endfor %}</table></div></div>{% endblock %}
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Team - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Team</h1><p>People who can sign in to this portal for {{ org.name }}.</p></div>
+<button type="button" data-open="#add-admin"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add admin</button></div>{% endblock %}
+{% block body %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error and not add_open %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+<div class="card flush"><div class="card-head"><h3>Can sign in <span class="chip">{{ team | length }}</span></h3></div>
+<div class="tbl"><table class="stack"><tr><th>Person</th><th>Role</th><th>Status</th><th class="actions"><span class="sr">Actions</span></th></tr>
+{% for a in team %}<tr><td><div class="org-cell"><span class="avatar">{{ (a.name or a.email)[:1] | upper }}</span><div class="person"><b>{{ a.name or a.email }}{% if a.id == admin.id %} <span class="chip">You</span>{% endif %}</b><span>{{ a.email }}</span></div></div></td>
+<td data-l="Role">{% if a.role == "owner" %}<span class="chip feat">Owner</span>{% else %}<span class="chip">Admin</span>{% endif %}</td>
+<td data-l="Status">{% if not a.active %}<span class="tag">Switched off</span>{% elif a.must_change_password %}<span class="tag warn">Not signed in yet</span>{% else %}<span class="tag ok">Active</span>{% endif %}</td>
+<td class="actions">{% if a.id != admin.id %}<form class="inline" method="post" action="/team/{{ a.id }}/reset" onsubmit="return confirm('Make a new temporary password for {{ a.email | e }}? Their old password stops working.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt sm">Reset password</button></form>
+{% if a.role != "owner" %}<form class="inline" method="post" action="/team/{{ a.id }}/toggle"{% if a.active %} onsubmit="return confirm('Switch off {{ a.email | e }}? They can no longer sign in.')"{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost sm">{{ "Switch off" if a.active else "Switch on" }}</button></form>{% endif %}{% endif %}</td></tr>{% endfor %}</table></div></div>
+
+{% call m.drawer("add-admin", "Add an admin", "Admins add people and issue licenses for " ~ org.name ~ ". Only the owner manages billing and the team.", "/team", "Add admin", open=add_open, error=error, busy="Adding...") %}
+ <input type="hidden" name="org_id" value="{{ org.id }}">
+ <div class="field"><label for="t-name">Name<span class="req">*</span></label><input id="t-name" name="name" required maxlength="200" value="{{ fv.name or '' }}" placeholder="Full name" autocomplete="off"><div class="err">Enter a name.</div></div>
+ <div class="field"><label for="t-email">Work email<span class="req">*</span></label><input id="t-email" name="email" type="email" required value="{{ fv.email or '' }}" placeholder="name@company.com" autocomplete="off"><div class="err">Enter a valid email address.</div></div>
+ <div class="note"><span>You get a <b>temporary password</b> to send them. They choose their own at the first sign-in.</span></div>
+{% endcall %}
+{% endblock %}

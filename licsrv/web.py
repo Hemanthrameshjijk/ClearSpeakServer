@@ -214,19 +214,23 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         if s[1].org_id is not None:
             deny(s[0], "Only ClearSpeak staff can manage organisations.")
 
+    def orgs_view(request: Request, s, msg: str = "", error: str = "", form: dict | None = None, step: int = 0, status: int = 200):
+        db = s[0]
+        rows = db.scalars(select(Org).order_by(Org.name)).all()
+        info = {o.id: service.org_state(db, o) for o in rows}
+        owners = {o.id: db.scalar(select(AdminUser).where(AdminUser.org_id == o.id, AdminUser.role == "owner")) for o in rows}
+        return page(request, "orgs.html", {"_s": s, "orgs": rows, "info": info, "owners": owners, "msg": msg, "error": error, "features": tokens.FEATURES,
+                                           "form": form, "step": step, "price_paise": settings.seat_price_paise, "max_seats": settings.max_seats}, status)
+
     @app.get("/orgs", response_class=HTMLResponse)
-    def orgs_page(request: Request, msg: str = "", error: str = ""):
+    def orgs_page(request: Request, msg: str = ""):
         s = need(request)
         if not s:
             return login_redirect()
         if (r := gate(s)) is not None:
             return r
         only_super(s)
-        db = s[0]
-        rows = db.scalars(select(Org).order_by(Org.name)).all()
-        info = {o.id: service.org_state(db, o) for o in rows}
-        owners = {o.id: db.scalar(select(AdminUser).where(AdminUser.org_id == o.id, AdminUser.role == "owner")) for o in rows}
-        return page(request, "orgs.html", {"_s": s, "orgs": rows, "info": info, "owners": owners, "msg": msg, "error": error, "features": tokens.FEATURES})
+        return orgs_view(request, s, msg)
 
     @app.post("/orgs", response_class=HTMLResponse)
     def orgs_create(request: Request, csrf: str = Form(""), name: str = Form(...), owner_name: str = Form(...), owner_email: str = Form(...),
@@ -239,8 +243,12 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         try:
             org, owner, temp = service.create_org_with_owner(db, name, owner_name, owner_email, seats, days, features)
         except HTTPException as e:
-            db.close()
-            return go("/orgs", error=str(e.detail))
+            db.rollback()
+            text = str(e.detail)
+            # Reopen the side panel on the step the problem is in, with what was typed.
+            step = 0 if "organisation" in text.lower() else 1 if ("email" in text.lower() or "owner" in text.lower() or "sign-in" in text) else 2
+            form = {"name": name, "owner_name": owner_name, "owner_email": owner_email, "seats": seats, "days": days, "features": features}
+            return orgs_view(request, s, error=text, form=form, step=step, status=e.status_code)
         audit(db, request, admin, "org_create", "org", org.id, org_id=org.id, owner=owner.email, seats=seats, days=days)
         return page(request, "credentials.html", {"_s": s, "who": owner, "org": org, "temp": temp, "back": "/orgs", "login_url": settings.public_url + "/login"})
 
@@ -303,7 +311,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
 
     # ---- ClearNAI staff (super admins) -----------------------------------------------------------------
     @app.get("/staff", response_class=HTMLResponse)
-    def staff_page(request: Request, msg: str = "", error: str = ""):
+    def staff_page(request: Request, msg: str = "", error: str = "", add: str = "", name: str = "", email: str = ""):
         s = need(request)
         if not s:
             return login_redirect()
@@ -311,7 +319,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             return r
         only_super(s)
         rows = s[0].scalars(select(AdminUser).where(AdminUser.org_id.is_(None)).order_by(AdminUser.email)).all()
-        return page(request, "staff.html", {"_s": s, "staff": rows, "msg": msg, "error": error})
+        return page(request, "staff.html", {"_s": s, "staff": rows, "msg": msg, "error": error, "add_open": add == "1", "fv": {"name": name, "email": email}})
 
     @app.post("/staff", response_class=HTMLResponse)
     def staff_add(request: Request, csrf: str = Form(""), name: str = Form(...), email: str = Form(...)):
@@ -324,7 +332,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             a, temp = service.create_staff(db, name, email)
         except HTTPException as e:
             db.close()
-            return go("/staff", error=str(e.detail))
+            return go("/staff", error=str(e.detail), add="1", name=name, email=email)
         audit(db, request, admin, "staff_create", "admin", a.id, email=a.email)
         return page(request, "credentials.html", {"_s": s, "who": a, "org": None, "temp": temp, "back": "/staff", "login_url": settings.public_url + "/login"})
 
@@ -373,7 +381,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         return org
 
     @app.get("/team", response_class=HTMLResponse)
-    def team_page(request: Request, org_id: str = "", msg: str = "", error: str = ""):
+    def team_page(request: Request, org_id: str = "", msg: str = "", error: str = "", add: str = "", name: str = "", email: str = ""):
         s = need(request)
         if not s:
             return login_redirect()
@@ -381,7 +389,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             return r
         org = team_org(s, org_id)
         rows = s[0].scalars(select(AdminUser).where(AdminUser.org_id == org.id).order_by(AdminUser.role.desc(), AdminUser.email)).all()
-        return page(request, "team.html", {"_s": s, "org": org, "team": rows, "msg": msg, "error": error})
+        return page(request, "team.html", {"_s": s, "org": org, "team": rows, "msg": msg, "error": error, "add_open": add == "1", "fv": {"name": name, "email": email}})
 
     @app.post("/team", response_class=HTMLResponse)
     def team_add(request: Request, csrf: str = Form(""), org_id: str = Form(""), name: str = Form(...), email: str = Form(...)):
@@ -394,7 +402,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             a, temp = service.create_org_admin(db, org, name, email)
         except HTTPException as e:
             db.close()
-            return go("/team", error=str(e.detail), org_id=org_id)
+            return go("/team", error=str(e.detail), org_id=org_id, add="1", name=name, email=email)
         audit(db, request, admin, "admin_create", "admin", a.id, org_id=org.id, email=a.email)
         return page(request, "credentials.html", {"_s": s, "who": a, "org": org, "temp": temp, "back": "/team" + (f"?org_id={org.id}" if admin.org_id is None else ""),
                                                   "login_url": settings.public_url + "/login"})
@@ -508,7 +516,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
 
     # ---- users --------------------------------------------------------------------------------------------
     @app.get("/users", response_class=HTMLResponse)
-    def users_page(request: Request, msg: str = ""):
+    def users_page(request: Request, msg: str = "", error: str = "", add: str = "", name: str = "", email: str = "", employee_id: str = "", org_id: str = ""):
         s = need(request)
         if not s:
             return login_redirect()
@@ -517,7 +525,8 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         db, admin, _ = s
         rows = db.scalars(scoped(select(User), admin, User.org_id).order_by(User.name)).all()
         orgs = db.scalars(scoped(select(Org), admin, Org.id).order_by(Org.name)).all()
-        return page(request, "users.html", {"_s": s, "users": rows, "orgs": orgs, "msg": msg})
+        return page(request, "users.html", {"_s": s, "users": rows, "orgs": orgs, "org_names": {o.id: o.name for o in orgs}, "msg": msg, "error": error,
+                                            "add_open": add == "1", "fv": {"name": name, "email": email, "employee_id": employee_id, "org_id": org_id}})
 
     @app.post("/users")
     def users_create(request: Request, csrf: str = Form(""), name: str = Form(...), email: str = Form(""), employee_id: str = Form(""), org_id: str = Form("")):
@@ -527,16 +536,17 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         db, admin, _ = s
         try:
             oid = admin.org_id or org_id
+            back = {"add": "1", "name": name, "email": email, "employee_id": employee_id, "org_id": org_id}
             if not oid or not db.get(Org, oid):
-                return go("/users", "Choose an organisation.")
+                return go("/users", error="Choose an organisation.", **back)
             security.scope_org(admin, oid)
             if not name.strip():
-                return go("/users", "Enter a name.")
+                return go("/users", error="Enter a name.", **back)
             u = User(org_id=oid, name=name.strip(), email=email.strip().lower(), employee_id=employee_id.strip())
             db.add(u)
             db.commit()
             audit(db, request, admin, "user_create", "user", u.id)
-            return go("/users", "User added.")
+            return go("/users", f"{u.name} added. Next, issue them a license.")
         finally:
             db.close()
 

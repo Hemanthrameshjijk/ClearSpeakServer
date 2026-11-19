@@ -25,6 +25,7 @@
  --shadow:none;--focus:0 0 0 3px rgba(97,117,255,.4);color-scheme:dark;
 }}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--page);color:var(--text);font:15px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
 a{color:var(--primary);text-underline-offset:2px}
@@ -145,6 +146,61 @@ dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .empty{text-align:center;padding:36px 20px;color:var(--muted)} .empty b{display:block;color:var(--text);font-size:16px;margin-bottom:4px}
 
+/* ---- side panel (drawer) for create / add forms ---- */
+dialog.drawer{position:fixed;inset:0 0 0 auto;margin:0;width:100%;max-width:600px;height:100dvh;max-height:none;border:0;border-left:1px solid var(--line);padding:0;background:var(--surface);color:var(--text);box-shadow:-16px 0 48px rgba(15,25,50,.18)}
+dialog.drawer[open]{display:flex;flex-direction:column;animation:drawer-in .22s ease-out}
+dialog.drawer::backdrop{background:rgba(12,18,34,.46)}
+@keyframes drawer-in{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}
+dialog.drawer>form{display:flex;flex-direction:column;height:100%;min-height:0}
+.drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px 16px;border-bottom:1px solid var(--line)}
+.drawer-head h2{margin:0} .drawer-head p{margin:3px 0 0;color:var(--muted);font-size:14px}
+.x{background:transparent;color:var(--muted);border:0;min-height:36px;width:36px;padding:0;border-radius:9px;font-size:22px;line-height:1}
+.x:hover{background:var(--soft);color:var(--text);filter:none}
+.drawer-body{flex:1;overflow:auto;padding:22px 24px}
+.drawer-foot{display:flex;align-items:center;gap:10px;padding:14px 24px;border-top:1px solid var(--line);background:var(--soft)}
+.drawer-foot .grow{flex:1;color:var(--muted);font-size:13px}
+/* step indicator */
+.stepper{display:flex;gap:6px;list-style:none;margin:16px 0 0;padding:0}
+.stepper li{flex:1;min-width:0}
+.stepper button{width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-height:0;padding:0;background:none;border:0;color:var(--muted);font-weight:500;font-size:12.5px;cursor:default;text-align:left;white-space:nowrap}
+.stepper button::before{content:"";display:block;width:100%;height:4px;border-radius:99px;background:var(--line)}
+.stepper li.done button{color:var(--muted-strong);cursor:pointer} .stepper li.done button::before{background:var(--brand-b)}
+.stepper li.on button{color:var(--primary);font-weight:650} .stepper li.on button::before{background:linear-gradient(90deg,var(--brand-a),var(--brand-b))}
+.stepper button:hover{filter:none}
+fieldset.step{border:0;margin:0;padding:0;min-width:0} fieldset.step[hidden]{display:none}
+.step-title{font-size:16px;font-weight:650;margin:0 0 4px} .step-lead{color:var(--muted);margin:0 0 20px;font-size:14px}
+.field .req{color:var(--danger);margin-left:2px}
+.field input:user-invalid{border-color:var(--danger)}
+.field .err{display:none;color:var(--bad);font-size:12.5px;margin-top:5px} .field input:user-invalid~.err{display:block}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.summary{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-top:6px}
+.summary h4{margin:0 0 10px;font-size:13px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.review{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:14px}
+.review-sec{padding:14px 16px;border-bottom:1px solid var(--line)} .review-sec:last-child{border-bottom:0}
+.review-sec header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.review-sec header b{font-size:13px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.review-sec header button{min-height:28px;padding:2px 10px;font-size:13px}
+.review dl.facts{margin:0}
+.price{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:4px}
+.price b{font-size:22px;font-weight:650}
+/* list toolbar */
+.toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:16px 22px;border-bottom:1px solid var(--line)}
+.search{position:relative;flex:1;min-width:200px;max-width:340px}
+.search input{width:100%;padding-left:36px}
+.search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:17px;height:17px;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round}
+.org-cell{display:flex;align-items:center;gap:12px;min-width:0}
+.org-badge{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;font-weight:700;color:#fff;background:linear-gradient(135deg,var(--brand-a),var(--brand-b));flex:none}
+.org-cell a{font-weight:600;text-decoration:none;color:var(--text)} .org-cell a:hover{color:var(--primary)}
+.meter.mini{height:22px;gap:2px;width:110px;flex:none} .meter.mini i{max-width:5px;min-width:2px}
+.seat-cell{display:flex;align-items:center;gap:12px} .seat-cell span{white-space:nowrap;font-weight:600;font-size:14px}
+/* success page */
+.done-hero{display:flex;gap:16px;align-items:flex-start;margin-bottom:18px}
+.done-hero .tick{width:46px;height:46px;border-radius:50%;background:var(--ok-bg);color:var(--ok);display:grid;place-items:center;flex:none}
+.done-hero .tick svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.secret{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--soft);border:1px dashed var(--line-strong);border-radius:10px;padding:10px 14px}
+.secret code{font-size:18px;letter-spacing:.03em;word-break:break-all}
+@media (max-width:900px){.two{grid-template-columns:1fr} .drawer-head,.drawer-body,.drawer-foot{padding-left:16px;padding-right:16px} .toolbar{padding:14px 16px} .stepper button{font-size:0} .stepper button::before{font-size:12px}}
+
 /* ---- sign-in pages ---- */
 .solo{min-height:100vh;display:grid;place-items:center;padding:24px}
 .solo-box{width:100%;max-width:420px}
@@ -235,5 +291,79 @@ document.addEventListener("click",function(e){var b=e.target.closest("[data-set]
 /* Only one row menu open at a time; Escape closes it. */
 document.addEventListener("toggle",function(e){if(e.target.matches&&e.target.matches("details.menu")&&e.target.open)document.querySelectorAll("details.menu[open]").forEach(function(d){if(d!==e.target)d.open=false})},true);
 document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.menu[open]").forEach(function(d){d.open=false})});
+
+/* Side panels: <button data-open="#dlg"> opens a <dialog class="drawer">; [data-close] closes it.
+   Closing a form that has unsaved typing asks first. */
+(function(){
+ function dirty(d){var f=d.querySelector("form");return f&&f.dataset.dirty==="1"}
+ function close(d){if(dirty(d)&&!confirm("Close without saving? What you typed will be lost."))return;d.close()}
+ function open(d){var sc=d.querySelector(".drawer-body fieldset.step:not([hidden])")||d.querySelector(".drawer-body");
+  var f=sc&&sc.querySelector("input:not([type=hidden]):not([type=checkbox]),select,textarea");
+  d.querySelectorAll("[autofocus]").forEach(function(x){x.removeAttribute("autofocus")});if(f)f.setAttribute("autofocus","");d.showModal();if(f)f.focus()}
+ window.openDrawer=open;
+ document.addEventListener("click",function(e){
+  var o=e.target.closest("[data-open]");if(o){var d=document.querySelector(o.dataset.open);if(d){e.preventDefault();open(d)}return}
+  var c=e.target.closest("[data-close]");if(c){e.preventDefault();close(c.closest("dialog"))}
+ });
+ document.addEventListener("input",function(e){var f=e.target.form;if(f&&f.closest("dialog.drawer"))f.dataset.dirty="1"});
+ document.addEventListener("submit",function(e){var f=e.target;if(!f.closest||!f.closest("dialog.drawer")||f.classList.contains("wizard"))return;
+  if(!f.checkValidity()){e.preventDefault();f.reportValidity();return}f.dataset.dirty="";var b=f.querySelector("[type=submit][data-busy]");if(b){setTimeout(function(){b.disabled=true;b.textContent=b.dataset.busy},0)}});
+ document.querySelectorAll("dialog.drawer").forEach(function(d){
+  d.addEventListener("cancel",function(e){e.preventDefault();close(d)});
+  d.addEventListener("click",function(e){if(e.target===d)close(d)}); /* click on the dimmed area */
+ });
+})();
+
+/* Step-by-step forms: <form class="wizard"> with <fieldset class="step"> sections and an <ol class="stepper">.
+   "Next" checks only the current step; the last step shows a review filled from [data-out] / [data-out-list]. */
+document.querySelectorAll("form.wizard").forEach(function(f){
+ var steps=[].slice.call(f.querySelectorAll("fieldset.step")),dots=[].slice.call(f.querySelectorAll(".stepper li"));
+ var back=f.querySelector("[data-back]"),next=f.querySelector("[data-next]"),submit=f.querySelector("[data-submit]"),count=f.querySelector("[data-count]");
+ var at=0,reached=0;
+ function fill(){
+  f.querySelectorAll("[data-out]").forEach(function(o){var el=f.elements[o.dataset.out];var v=el?String(el.value).trim():"";o.textContent=v||o.dataset.empty||"-"});
+  f.querySelectorAll("[data-out-list]").forEach(function(o){var names=[].slice.call(f.querySelectorAll('input[name="'+o.dataset.outList+'"]:checked')).map(function(i){return i.dataset.label||i.value});o.textContent=names.join(", ")||"None"});
+  f.dispatchEvent(new Event("wizard:fill"));
+ }
+ function show(i){
+  at=i;reached=Math.max(reached,i);
+  steps.forEach(function(s,k){s.hidden=k!==i});
+  dots.forEach(function(d,k){d.classList.toggle("on",k===i);d.classList.toggle("done",k<i||(k<=reached&&k!==i));var b=d.querySelector("button");if(b)b.setAttribute("aria-current",k===i?"step":"false")});
+  back.hidden=i===0;next.hidden=i===steps.length-1;submit.hidden=i!==steps.length-1;
+  if(count)count.textContent="Step "+(i+1)+" of "+steps.length;
+  if(i===steps.length-1)fill();
+  var first=steps[i].querySelector("input:not([type=hidden]):not([type=checkbox]),select");if(first&&i<steps.length-1)first.focus();
+  var body=f.querySelector(".drawer-body");if(body)body.scrollTop=0;
+ }
+ function valid(i){
+  var bad=[].slice.call(steps[i].querySelectorAll("input,select,textarea")).filter(function(el){return !el.checkValidity()});
+  var group=steps[i].querySelector("[data-need-one]");
+  if(group&&!group.querySelector("input:checked")){var m=group.querySelector(".err");if(m)m.style.display="block";return false}
+  if(bad.length){bad[0].reportValidity();return false}
+  return true;
+ }
+ next.addEventListener("click",function(e){e.preventDefault();if(valid(at))show(at+1)});
+ back.addEventListener("click",function(e){e.preventDefault();show(at-1)});
+ dots.forEach(function(d,k){var b=d.querySelector("button");if(b)b.addEventListener("click",function(e){e.preventDefault();if(k<=reached&&(k<at||valid(at)))show(k)})});
+ f.querySelectorAll("[data-goto]").forEach(function(b){b.addEventListener("click",function(e){e.preventDefault();show(+b.dataset.goto)})});
+ f.addEventListener("keydown",function(e){if(e.key==="Enter"&&e.target.tagName==="INPUT"&&at<steps.length-1){e.preventDefault();next.click()}});
+ f.addEventListener("change",function(e){var g=e.target.closest("[data-need-one]");if(g){var m=g.querySelector(".err");if(m)m.style.display=""}});
+ f.addEventListener("submit",function(e){if(at!==steps.length-1){e.preventDefault();return}f.dataset.dirty="";submit.disabled=true;submit.textContent=submit.dataset.busy||"Saving..."});
+ show(Math.min(+(f.dataset.start||0),steps.length-1));
+ if(+(f.dataset.start||0)>0)reached=steps.length-1;
+});
+
+/* A side panel the server asked to reopen (for example after an error). */
+document.querySelectorAll('dialog.drawer[data-autoopen="1"]').forEach(function(d){window.openDrawer(d)});
+
+/* Live list filter: <input data-filter="#tbody"> matches rows' data-q; <nav class="seg" data-filter-state="#tbody"> filters on data-state. */
+(function(){
+ function apply(t){var q=(document.querySelector('[data-filter="'+t+'"]')||{}).value||"";q=q.trim().toLowerCase();
+  var on=document.querySelector('[data-filter-state="'+t+'"] a.on'),st=on?on.dataset.state:"all",shown=0;
+  document.querySelectorAll(t+" tr[data-q]").forEach(function(r){var ok=(!q||r.dataset.q.indexOf(q)>=0)&&(st==="all"||r.dataset.state===st);r.hidden=!ok;if(ok)shown++});
+  var none=document.querySelector(t+"-none");if(none)none.hidden=shown>0;}
+ document.querySelectorAll("[data-filter]").forEach(function(i){i.addEventListener("input",function(){apply(i.dataset.filter)})});
+ document.querySelectorAll("[data-filter-state]").forEach(function(n){n.addEventListener("click",function(e){var a=e.target.closest("a[data-state]");if(!a)return;e.preventDefault();n.querySelectorAll("a").forEach(function(x){x.classList.toggle("on",x===a)});apply(n.dataset.filterState)})});
+})();
 </script>
 </body></html>

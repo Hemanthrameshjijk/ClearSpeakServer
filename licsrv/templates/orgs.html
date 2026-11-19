@@ -1,16 +1,127 @@
-{% extends "base.html" %}{% block title %}Organisations - ClearSpeak{% endblock %}{% block head %}<div class="page-head"><div><h1>Organisations</h1><p>Companies using ClearSpeak, their seats and subscriptions.</p></div></div>{% endblock %}{% block body %}
-{% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad">{{ error }}</div>{% endif %}
-<div class="card"><h3>New organisation</h3><p class="muted" style="margin-top:0">Creates the company and its <b>owner</b>. The owner then adds admins, people and licenses. You get a temporary password to hand over.</p>
-<form method="post" action="/orgs"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="row">
-<div><label>Organisation name</label><input name="name" required minlength="2"></div>
-<div><label>Owner's name</label><input name="owner_name" required></div>
-<div><label>Owner's email</label><input name="owner_email" type="email" required></div></div>
-<div class="row" style="margin-top:12px"><div><label>Seats (free to start)</label><input name="seats" type="number" min="0" value="5" style="width:110px"></div>
-<div><label>Free days (0 = must pay first)</label><input name="days" type="number" min="0" value="14" style="width:130px"></div>
-<div><label>Features</label>{% for f in features %}<label style="display:inline-block;margin-right:12px;color:inherit"><input type="checkbox" name="features" value="{{ f }}" checked> {{ f | feature }}</label>{% endfor %}</div>
-<button>Create organisation</button></div></form></div>
-<div class="card"><h3>Organisations</h3><div class="tbl"><table><tr><th>Name</th><th>Owner</th><th>Seats</th><th>Valid until</th><th>Status</th><th></th></tr>
-{% for o in orgs %}{% set i = info[o.id] %}<tr><td><a href="/orgs/{{ o.id }}">{{ o.name }}</a></td><td>{{ owners[o.id].email if owners[o.id] else "-" }}</td>
-<td>{{ i.used }} / {{ i.seats }}</td><td>{{ i.paid_until | day }}</td>
-<td>{% if o.status != "active" %}<span class="tag bad">Switched off</span>{% elif i.valid %}<span class="tag ok">Active</span>{% else %}<span class="tag bad">Expired</span>{% endif %}</td>
-<td><a href="/orgs/{{ o.id }}">Manage</a></td></tr>{% endfor %}</table></div></div>{% endblock %}
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Organisations - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Organisations</h1><p>Companies using ClearSpeak, their seats and subscriptions.</p></div>
+<button type="button" data-open="#new-org"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New organisation</button></div>{% endblock %}
+{% block body %}{% set fv = form or {} %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}
+
+{%- set ns = namespace(active=0, soon=0, ended=0, off=0, used=0, seats=0) -%}
+{%- for o in orgs -%}{%- set i = info[o.id] -%}{%- set ns.used = ns.used + i.used -%}{%- set ns.seats = ns.seats + i.seats -%}
+{%- if o.status != "active" -%}{%- set ns.off = ns.off + 1 -%}{%- elif not i.valid -%}{%- set ns.ended = ns.ended + 1 -%}{%- elif i.days_left <= 14 -%}{%- set ns.soon = ns.soon + 1 -%}{%- else -%}{%- set ns.active = ns.active + 1 -%}{%- endif -%}
+{%- endfor %}
+<div class="grid">
+ <div class="stat"><b>{{ orgs | length }}</b><span>organisations</span></div>
+ <div class="stat"><b>{{ ns.active + ns.soon }}</b><span>with a running subscription</span></div>
+ <div class="stat"><b>{{ ns.soon }}</b><span>end within 14 days</span></div>
+ <div class="stat"><b>{{ ns.used }} <small class="muted" style="font-size:16px">/ {{ ns.seats }}</small></b><span>seats in use, all organisations</span></div>
+</div>
+
+<div class="card flush">
+{% if orgs %}
+ <div class="toolbar">
+  <label class="search"><span class="sr">Search organisations</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg>
+   <input type="search" placeholder="Search by name or owner" data-filter="#org-rows" autocomplete="off"></label>
+  <nav class="seg" data-filter-state="#org-rows" aria-label="Filter by status">
+   <a href="#" class="on" data-state="all">All</a><a href="#" data-state="active">Active</a><a href="#" data-state="soon">Ending soon</a><a href="#" data-state="ended">Ended</a><a href="#" data-state="off">Switched off</a></nav>
+ </div>
+ <div class="tbl"><table class="stack"><tbody id="org-rows">
+  <tr><th>Organisation</th><th>Seats in use</th><th>Subscription</th><th>Status</th><th class="actions"><span class="sr">Actions</span></th></tr>
+  {% for o in orgs %}{% set i = info[o.id] %}{% set ow = owners[o.id] %}
+  {% set state = "off" if o.status != "active" else ("ended" if not i.valid else ("soon" if i.days_left <= 14 else "active")) %}
+  <tr data-q="{{ (o.name ~ ' ' ~ (ow.email if ow else '') ~ ' ' ~ (ow.name if ow else '')) | lower }}" data-state="{{ state }}">
+   <td><div class="org-cell"><span class="org-badge" aria-hidden="true">{{ o.name[:1] | upper }}</span>
+    <div class="person"><a href="/orgs/{{ o.id }}"><b>{{ o.name }}</b></a><span>{{ (ow.name ~ " · " ~ ow.email) if ow else "No owner" }}</span></div></div></td>
+   <td data-l="Seats"><div class="seat-cell"><span>{{ i.used }} / {{ i.seats }}</span>{{ m.meter(i.used, i.seats, "mini") }}</div></td>
+   <td data-l="Ends">{% if i.paid_until %}{{ m.expires(i.paid_until) }}{% else %}<span class="muted">Not paid yet</span>{% endif %}</td>
+   <td data-l="Status">{% if state == "off" %}<span class="tag bad">Switched off</span>{% elif state == "ended" %}<span class="tag bad">Ended</span>{% elif state == "soon" %}<span class="tag warn">Ending soon</span>{% else %}<span class="tag ok">Active</span>{% endif %}</td>
+   <td class="actions"><a class="btn alt sm" href="/orgs/{{ o.id }}">Manage</a></td>
+  </tr>{% endfor %}
+ </tbody></table></div>
+ <div class="empty" id="org-rows-none" hidden><b>No organisations match</b>Try another name, or choose All.</div>
+{% else %}
+ <div class="empty"><b>No organisations yet</b><p>Create the first company. You choose its owner, seats and free trial, and get a sign-in to hand over.</p>
+  <button type="button" data-open="#new-org">New organisation</button></div>
+{% endif %}
+</div>
+
+{# ---------- New organisation: side panel, four steps ---------- #}
+<dialog class="drawer" id="new-org" aria-labelledby="new-org-title" data-autoopen="{{ '1' if error else '' }}">
+<form method="post" action="/orgs" class="wizard" data-start="{{ step or 0 }}" novalidate>
+ <input type="hidden" name="csrf" value="{{ csrf }}">
+ <div class="drawer-head"><div style="flex:1;min-width:0"><h2 id="new-org-title">New organisation</h2><p>Set up a company, its owner and its plan.</p>
+  <ol class="stepper">
+   <li><button type="button">Company</button></li><li><button type="button">Owner</button></li><li><button type="button">Plan</button></li><li><button type="button">Review</button></li>
+  </ol></div>
+  <button type="button" class="x" data-close aria-label="Close">&times;</button></div>
+
+ <div class="drawer-body">
+  {% if error %}<div class="note bad" role="alert"><span>{{ error }}</span></div>{% endif %}
+
+  <fieldset class="step"><legend class="sr">Company</legend>
+   <p class="step-title">Which company is this?</p><p class="step-lead">The name the owner and their agents will see in the portal.</p>
+   <div class="field"><label for="o-name">Organisation name<span class="req">*</span></label>
+    <input id="o-name" name="name" required minlength="2" maxlength="200" value="{{ fv.name or '' }}" placeholder="For example, Acme Contact Centre" autocomplete="organization">
+    <div class="err">Enter at least 2 letters.</div></div>
+  </fieldset>
+
+  <fieldset class="step" hidden><legend class="sr">Owner</legend>
+   <p class="step-title">Who runs it?</p><p class="step-lead">The owner manages people, licenses, admins and billing for this company.</p>
+   <div class="two">
+    <div class="field"><label for="o-owner">Owner's name<span class="req">*</span></label>
+     <input id="o-owner" name="owner_name" required maxlength="200" value="{{ fv.owner_name or '' }}" placeholder="Full name" autocomplete="off"><div class="err">Enter the owner's name.</div></div>
+    <div class="field"><label for="o-email">Owner's work email<span class="req">*</span></label>
+     <input id="o-email" name="owner_email" type="email" required value="{{ fv.owner_email or '' }}" placeholder="name@company.com" autocomplete="off"><div class="err">Enter a valid email address.</div></div>
+   </div>
+   <div class="note"><span>After you create the organisation you get a <b>temporary password</b> to send to the owner. They choose their own password when they first sign in.</span></div>
+  </fieldset>
+
+  <fieldset class="step" hidden><legend class="sr">Plan</legend>
+   <p class="step-title">What do they get?</p><p class="step-lead">You can change all of this later on the organisation's page.</p>
+   <div class="two">
+    <div class="field"><label for="o-seats">Seats</label>
+     <input id="o-seats" name="seats" type="number" min="0" max="{{ max_seats }}" required value="{{ fv.get('seats', 5) }}" style="width:120px">
+     <div class="hint">One seat is one PC with an active license.</div>
+     <div class="quick">{% for n in [5, 25, 100, 250] %}<button type="button" data-set="#o-seats" data-value="{{ n }}">{{ n }}</button>{% endfor %}</div></div>
+    <div class="field"><label for="o-days">Free trial</label>
+     <input id="o-days" name="days" type="number" min="0" max="3650" required value="{{ fv.get('days', 14) }}" style="width:120px">
+     <div class="hint">Days. 0 means they must pay before issuing licenses.</div>
+     <div class="quick">{% for n in [0, 14, 30, 90] %}<button type="button" data-set="#o-days" data-value="{{ n }}">{{ "Pay first" if n == 0 else n ~ " days" }}</button>{% endfor %}</div></div>
+   </div>
+   <div class="field" data-need-one><label>Features</label>
+    <div class="opts">{% for f in features %}<label class="opt"><input type="checkbox" name="features" value="{{ f }}" data-label="{{ f | feature }}" {{ "checked" if not fv.features or f in fv.features }}><span class="t"><b>{{ f | feature }}</b><small>{{ feature_hint(f) }}</small></span></label>{% endfor %}</div>
+    <div class="err">Choose at least one feature.</div></div>
+   <div class="summary"><h4>After the trial</h4>
+    <div class="price"><span class="muted">{{ price_paise | rupees }} per seat per month &times; <span id="o-seat-n">5</span> seats</span><b id="o-total">-</b></div></div>
+  </fieldset>
+
+  <fieldset class="step" hidden><legend class="sr">Review</legend>
+   <p class="step-title">Check and create</p><p class="step-lead">Nothing is created until you press the button below.</p>
+   <div class="review">
+    <section class="review-sec"><header><b>Company</b><button type="button" class="alt" data-goto="0">Edit</button></header>
+     <dl class="facts"><dt>Name</dt><dd data-out="name"></dd></dl></section>
+    <section class="review-sec"><header><b>Owner</b><button type="button" class="alt" data-goto="1">Edit</button></header>
+     <dl class="facts"><dt>Name</dt><dd data-out="owner_name"></dd><dt>Email</dt><dd data-out="owner_email"></dd></dl></section>
+    <section class="review-sec"><header><b>Plan</b><button type="button" class="alt" data-goto="2">Edit</button></header>
+     <dl class="facts"><dt>Seats</dt><dd data-out="seats"></dd><dt>Free trial</dt><dd id="o-trial-out"></dd><dt>Features</dt><dd data-out-list="features"></dd><dt>Price after trial</dt><dd id="o-total-out"></dd></dl></section>
+   </div>
+  </fieldset>
+ </div>
+
+ <div class="drawer-foot">
+  <span class="grow" data-count></span>
+  <button type="button" class="alt" data-back hidden>Back</button>
+  <button type="button" data-next>Next</button>
+  <button type="submit" data-submit data-busy="Creating..." hidden>Create organisation</button>
+ </div>
+</form>
+</dialog>
+<script>
+(function(){
+ var f=document.querySelector("#new-org form"),seats=f.elements.seats,days=f.elements.days,price={{ price_paise }};
+ function money(p){return (p/100).toLocaleString("en-IN",{style:"currency",currency:"INR"})}
+ function upd(){var n=Math.max(0,+seats.value||0),d=Math.max(0,+days.value||0),t=money(n*price)+" / month";
+  document.getElementById("o-seat-n").textContent=n;document.getElementById("o-total").textContent=t;
+  document.getElementById("o-total-out").textContent=t;document.getElementById("o-trial-out").textContent=d?d+" days":"None (pay first)";}
+ f.addEventListener("input",upd);f.addEventListener("wizard:fill",upd);upd();
+})();
+</script>
+{% endblock %}

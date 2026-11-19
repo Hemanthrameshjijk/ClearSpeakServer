@@ -125,7 +125,11 @@ def test_super_admin_manages_organisations_from_the_page(world):
     assert r.status_code == 200 and "Temporary password" in r.text
     assert "New Org &lt;x&gt;" in c.get("/orgs").text
     r = c.post("/orgs", data={**form, "owner_email": "other@new.example"})
-    assert r.status_code == 303 and "exists" in r.headers["location"]
+    assert r.status_code == 409 and "exists" in r.text, "the error is shown in the side panel"
+    assert 'data-autoopen="1"' in r.text and 'data-start="0"' in r.text, "the panel reopens on the Company step"
+    assert 'value="other@new.example"' in r.text, "what was typed is kept"
+    r = c.post("/orgs", data={**form, "name": "Third Org", "owner_email": "olive@new.example"})
+    assert r.status_code == 409 and 'data-start="1"' in r.text, "an email problem reopens the Owner step"
     assert c.post("/orgs", data={**form, "csrf": "wrong"}).status_code == 403
     admin_a = web_login(world, "a")
     assert admin_a.get("/orgs").status_code == 403

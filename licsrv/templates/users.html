@@ -1,19 +1,38 @@
-{% extends "base.html" %}{% block title %}People - ClearSpeak{% endblock %}
-{% block head %}<div class="page-head"><div><h1>People</h1><p>Agents who use ClearSpeak on their PC. They don't sign in to this website.</p></div></div>{% endblock %}
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}People - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>People</h1><p>Agents who use ClearSpeak on their PC. They don't sign in to this website.</p></div>
+<button type="button" data-open="#add-person"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add person</button></div>{% endblock %}
 {% block body %}
-{% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}
-<div class="card"><h3>Add a person</h3>
-<form method="post" action="/users" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
-{% if is_super %}<div><label for="o">Organisation</label><select id="o" name="org_id">{% for o in orgs %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>{% endif %}
-<div style="flex:2 1 180px"><label for="n">Name</label><input id="n" name="name" required style="width:100%"></div>
-<div style="flex:2 1 200px"><label for="e">Email</label><input id="e" name="email" type="email" style="width:100%"></div>
-<div style="flex:1 1 120px"><label for="i">Employee ID</label><input id="i" name="employee_id" style="width:100%"></div><button>Add person</button></form></div>
-<div class="card flush"><div class="card-head"><h3>Everyone <span class="chip">{{ users | length }}</span></h3>
-{% if users | length > 6 %}<input type="search" placeholder="Search name, email or ID" aria-label="Search people" style="width:260px" oninput="var q=this.value.toLowerCase();document.querySelectorAll('#people tr[data-q]').forEach(function(r){r.hidden=r.dataset.q.indexOf(q)<0})">{% endif %}</div>
-{% if users %}<div class="tbl"><table id="people" class="stack"><tr><th>Person</th><th>Employee ID</th><th>Status</th><th class="actions"><span class="sr">Actions</span></th></tr>
-{% for u in users %}<tr data-q="{{ (u.name ~ ' ' ~ u.email ~ ' ' ~ u.employee_id) | lower }}"><td class="person"><b>{{ u.name }}</b><span>{{ u.email or "No email" }}</span></td><td data-l="Employee ID">{{ u.employee_id or "—" }}</td>
-<td data-l="Status">{% if u.active %}<span class="tag ok">Active</span>{% else %}<span class="tag">Switched off</span>{% endif %}</td>
-<td class="actions">{% if u.active %}<a class="btn alt sm" href="/licenses/new?user_id={{ u.id }}">Issue license</a>
-<form class="inline" method="post" action="/users/{{ u.id }}/deactivate" onsubmit="return confirm('Switch {{ u.name | e }} off and revoke their licenses?')">
-<input type="hidden" name="csrf" value="{{ csrf }}"> <button class="ghost sm">Switch off</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
-{% else %}<div class="empty"><b>No people yet</b>Add each agent above, then issue them a license.</div>{% endif %}</div>{% endblock %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}
+<div class="card flush">
+{% if users %}
+ <div class="toolbar">
+  <label class="search"><span class="sr">Search people</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg>
+   <input type="search" placeholder="Search name, email or employee ID" data-filter="#people" autocomplete="off"></label>
+  <nav class="seg" data-filter-state="#people" aria-label="Filter by status"><a href="#" class="on" data-state="all">All <span class="muted">{{ users | length }}</span></a><a href="#" data-state="active">Active</a><a href="#" data-state="off">Switched off</a></nav>
+ </div>
+ <div class="tbl"><table class="stack"><tbody id="people"><tr><th>Person</th>{% if is_super %}<th>Organisation</th>{% endif %}<th>Employee ID</th><th>Status</th><th class="actions"><span class="sr">Actions</span></th></tr>
+ {% for u in users %}<tr data-q="{{ (u.name ~ ' ' ~ u.email ~ ' ' ~ u.employee_id) | lower }}" data-state="{{ 'active' if u.active else 'off' }}">
+  <td><div class="org-cell"><span class="avatar">{{ u.name[:1] | upper }}</span><div class="person"><b>{{ u.name }}</b><span>{{ u.email or "No email" }}</span></div></div></td>
+  {% if is_super %}<td data-l="Organisation">{{ org_names.get(u.org_id, "-") }}</td>{% endif %}
+  <td data-l="Employee ID">{{ u.employee_id or "—" }}</td>
+  <td data-l="Status">{% if u.active %}<span class="tag ok">Active</span>{% else %}<span class="tag">Switched off</span>{% endif %}</td>
+  <td class="actions">{% if u.active %}<a class="btn alt sm" href="/licenses/new?user_id={{ u.id }}">Issue license</a>
+   <form class="inline" method="post" action="/users/{{ u.id }}/deactivate" onsubmit="return confirm('Switch {{ u.name | e }} off and revoke their licenses?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost sm">Switch off</button></form>{% endif %}</td></tr>{% endfor %}
+ </tbody></table></div>
+ <div class="empty" id="people-none" hidden><b>No one matches</b>Try another name, email or ID.</div>
+{% else %}
+ <div class="empty"><b>No people yet</b><p>Add each agent who will use ClearSpeak, then issue them a license for their PC.</p><button type="button" data-open="#add-person">Add person</button></div>
+{% endif %}
+</div>
+
+{% call m.drawer("add-person", "Add a person", "An agent who will use ClearSpeak on their PC.", "/users", "Add person", open=add_open, error=error, busy="Adding...") %}
+ {% if is_super %}<div class="field"><label for="p-org">Organisation<span class="req">*</span></label><select id="p-org" name="org_id" required>
+  <option value="">Choose an organisation</option>{% for o in orgs %}<option value="{{ o.id }}" {{ "selected" if fv.org_id == o.id }}>{{ o.name }}</option>{% endfor %}</select></div>{% endif %}
+ <div class="field"><label for="p-name">Full name<span class="req">*</span></label><input id="p-name" name="name" required maxlength="200" value="{{ fv.name or '' }}" placeholder="As it should appear on the license" autocomplete="off"><div class="err">Enter a name.</div></div>
+ <div class="two">
+  <div class="field"><label for="p-email">Email</label><input id="p-email" name="email" type="email" value="{{ fv.email or '' }}" placeholder="Optional" autocomplete="off"><div class="err">Enter a valid email address, or leave it empty.</div></div>
+  <div class="field"><label for="p-emp">Employee ID</label><input id="p-emp" name="employee_id" maxlength="100" value="{{ fv.employee_id or '' }}" placeholder="Optional" autocomplete="off"></div>
+ </div>
+ <div class="note"><span>Next, issue them a license from <b>Issue license</b>. You need the Device Code shown in the ClearSpeak app on their PC.</span></div>
+{% endcall %}
+{% endblock %}
