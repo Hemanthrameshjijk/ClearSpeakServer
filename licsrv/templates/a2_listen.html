@@ -1,0 +1,36 @@
+{% extends "base.html" %}{% block title %}Listening - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Listening to {{ person }}</h1><p>Live, about a second behind. Left = the agent as the caller hears them, right = the caller. Nothing is recorded. The agent sees "Supervisor listening" unless the policy turns that off.</p></div></div>{% endblock %}
+{% block body %}
+<div class="card" style="max-width:640px">
+<p id="st" class="muted">Waiting for the PC to start sending (it checks in every 30 seconds)...</p>
+<div class="row"><button type="button" id="go">Start sound</button>
+<form method="post" action="/listen/{{ sess.id }}/stop"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="bad">Stop listening</button></form></div>
+<p class="muted small" style="margin-top:12px">Your browser needs a click before it may play sound: press <b>Start sound</b>.</p></div>
+<script>
+(function () {
+  var RATE = 16000, seq = 0, ctx = null, when = 0, st = document.getElementById('st'), ended = false;
+  document.getElementById('go').onclick = function () {
+    if (!ctx) { ctx = new (window.AudioContext || window.webkitAudioContext)(); }
+    ctx.resume(); this.disabled = true;
+  };
+  function play(buf) {
+    if (!ctx || buf.byteLength < 4) return;
+    var pcm = new Int16Array(buf), frames = pcm.length / 2, ab = ctx.createBuffer(2, frames, RATE);
+    var l = ab.getChannelData(0), r = ab.getChannelData(1);
+    for (var i = 0; i < frames; i++) { l[i] = pcm[2 * i] / 32768; r[i] = pcm[2 * i + 1] / 32768; }
+    var src = ctx.createBufferSource(); src.buffer = ab; src.connect(ctx.destination);
+    var now = ctx.currentTime; if (when < now + 0.2) when = now + 0.4;
+    src.start(when); when += ab.duration;
+  }
+  function poll() {
+    if (ended) return;
+    fetch('/listen/{{ sess.id }}/audio?after=' + seq, {credentials: 'same-origin'}).then(function (r) {
+      if (!r.ok) { st.textContent = 'This session has ended.'; ended = true; return null; }
+      var s = parseInt(r.headers.get('X-Seq') || '0', 10);
+      if (r.headers.get('X-Ended') === '1') { st.textContent = 'This session has ended.'; ended = true; }
+      return r.arrayBuffer().then(function (b) { if (b.byteLength) { seq = s; st.textContent = 'Listening.'; play(b); } });
+    }).catch(function () {}).then(function () { setTimeout(poll, 400); });
+  }
+  poll();
+})();
+</script>{% endblock %}

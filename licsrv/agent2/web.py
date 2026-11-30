@@ -1,0 +1,763 @@
+"""Admin Panel pages built on Agent API v2: Teams and roles, Policies, Downloads (enrol tokens), Live agents and commands,
+Listen, Logs, Reports, Recordings and Updates. For an organisation's sign-ins (not ClearSpeak staff)."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import re
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from sqlalchemy import select
+
+from .. import service, tokens
+from ..config import settings
+from ..models import AdminUser, Device, Org, User
+from . import api, policy as pol, roles
+from .models import (AdminScope, AgentCommand, AgentEvent, AgentFile, AgentLive, EnrollToken, ListenSession, Policy, Release, Team,
+                     Transcript, UserTeam)
+
+
+def _aware(d):
+    return d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def _csv(rows: list[list], name: str) -> Response:
+    buf = io.StringIO()
+    csv.writer(buf).writerows(rows)
+    return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _day(text: str, default: datetime) -> datetime:
+    try:
+        return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return default
+
+
+def register(app: FastAPI, h) -> None:
+    roles.install(app)
+    h.templates.env.filters["ms_utc"] = lambda ms: datetime.fromtimestamp((ms or 0) / 1000, timezone.utc).strftime("%d %b %Y, %H:%M:%S")
+    h.templates.env.filters["mmss"] = lambda s: f"{int(s or 0) // 60}:{int(s or 0) % 60:02d}"
+
+    def org_session(request: Request, csrf: str | None = None, manage: bool = False):
+        """(db, admin, csrf) for an organisation's sign-in, or a response to return."""
+        s = h.need(request, csrf)
+        if not s:
+            return None, h.login_redirect()
+        if (r := h.gate(s)) is not None:
+            return None, r
+        if s[1].org_id is None:
+            h.deny(s[0], "These pages are for an organisation's admins. ClearSpeak staff: sign in as the organisation's admin.")
+        if manage and not roles.can_manage(s[1]):
+            h.deny(s[0], "Only the owner or an admin can do that.")
+        return s, None
+
+    def names(db, org_id):
+        return {u.id: u.name for u in db.scalars(select(User).where(User.org_id == org_id))}
+
+    def teams_of(db, org_id):
+        return db.scalars(select(Team).where(Team.org_id == org_id).order_by(Team.name)).all()
+
+    def user_team_map(db, org_id):
+        rows = db.execute(select(UserTeam.user_id, UserTeam.team_id).join(User, User.id == UserTeam.user_id).where(User.org_id == org_id))
+        return {u: t for u, t in rows}
+
+    # ---- teams and roles ----------------------------------------------------------------------------------------
+    @app.get("/teams", response_class=HTMLResponse)
+    def teams_page(request: Request, msg: str = "", error: str = ""):
+        s, r = org_session(request, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        org_id = admin.org_id
+        people = db.scalars(select(User).where(User.org_id == org_id, User.active.is_(True)).order_by(User.name)).all()
+        staff = db.scalars(select(AdminUser).where(AdminUser.org_id == org_id).order_by(AdminUser.role, AdminUser.email)).all()
+        scopes = {a.id: roles.scope_of(db, a) for a in staff}
+        counts = defaultdict(int)
+        for t in user_team_map(db, org_id).values():
+            counts[t] += 1
+        return h.page(request, "a2_teams.html", {"_s": s, "teams": teams_of(db, org_id), "people": people, "member": user_team_map(db, org_id),
+                                                 "staff": staff, "scopes": scopes, "counts": counts, "role_names": roles.ROLE_NAMES,
+                                                 "rights": roles.RIGHTS, "msg": msg, "error": error})
+
+    @app.post("/teams")
+    def teams_add(request: Request, csrf: str = Form(""), name: str = Form(...)):
+        s, r = org_session(request, csrf, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            name = " ".join(name.split())[:120]
+            if not name or db.scalar(select(Team).where(Team.org_id == admin.org_id, Team.name == name)):
+                return h.go("/teams", error="Enter a team name that is not used yet.")
+            db.add(Team(org_id=admin.org_id, name=name))
+            db.commit()
+            h.audit(db, request, admin, "team_create", "team", name)
+            return h.go("/teams", "Team added.")
+        finally:
+            db.close()
+
+    @app.post("/teams/{team_id}/delete")
+    def teams_delete(team_id: str, request: Request, csrf: str = Form("")):
+        s, r = org_session(request, csrf, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            t = db.get(Team, team_id)
+            if not t or t.org_id != admin.org_id:
+                return h.go("/teams", error="No such team.")
+            for m in db.scalars(select(UserTeam).where(UserTeam.team_id == t.id)):
+                db.delete(m)
+            for p in db.scalars(select(Policy).where(Policy.scope == "team", Policy.scope_id == t.id)):
+                db.delete(p)
+            db.delete(t)
+            db.commit()
+            h.audit(db, request, admin, "team_delete", "team", team_id)
+            return h.go("/teams", "Team removed. Its people are now in no team.")
+        finally:
+            db.close()
+
+    @app.post("/teams/assign")
+    def teams_assign(request: Request, csrf: str = Form(""), user_id: str = Form(...), team_id: str = Form("")):
+        s, r = org_session(request, csrf, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            user = db.get(User, user_id)
+            team = db.get(Team, team_id) if team_id else None
+            if not user or user.org_id != admin.org_id or (team_id and (not team or team.org_id != admin.org_id)):
+                return h.go("/teams", error="No such person or team.")
+            row = db.get(UserTeam, user.id)
+            if team is None and row:
+                db.delete(row)
+            elif team is not None:
+                if row:
+                    row.team_id = team.id
+                else:
+                    db.add(UserTeam(user_id=user.id, team_id=team.id))
+            db.commit()
+            h.audit(db, request, admin, "team_assign", "user", user.id, team_id=team_id)
+            return h.go("/teams", f"{user.name} moved.")
+        finally:
+            db.close()
+
+    @app.post("/teams/staff", response_class=HTMLResponse)
+    def staff_add(request: Request, csrf: str = Form(""), name: str = Form(...), email: str = Form(...), role: str = Form("supervisor"),
+                  team_ids: list[str] = Form(default=[]), rights: list[str] = Form(default=[])):
+        s, r = org_session(request, csrf, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        if role not in ("admin", "supervisor", "auditor"):
+            db.close()
+            return h.go("/teams", error="Pick a role.")
+        if role == "admin" and admin.role != "owner":
+            db.close()
+            return h.go("/teams", error="Only the owner can add admins.")
+        try:
+            org = db.get(Org, admin.org_id)
+            a, temp = service.create_org_admin(db, org, name, email)
+            a.role = role
+            valid_teams = {t.id for t in teams_of(db, admin.org_id)}
+            db.add(AdminScope(admin_id=a.id, team_ids=[t for t in team_ids if t in valid_teams], rights=[x for x in rights if x in roles.RIGHTS]))
+            db.commit()
+        except HTTPException as e:
+            db.rollback()
+            db.close()
+            return h.go("/teams", error=str(e.detail))
+        h.audit(db, request, admin, "staff_add", "admin", a.id, role=role)
+        return h.page(request, "credentials.html", {"_s": s, "who": a, "org": org, "temp": temp, "back": "/teams", "login_url": settings.public_url + "/login"})
+
+    @app.post("/teams/staff/{admin_id}")
+    def staff_scope(admin_id: str, request: Request, csrf: str = Form(""), role: str = Form(""), team_ids: list[str] = Form(default=[]),
+                    rights: list[str] = Form(default=[])):
+        s, r = org_session(request, csrf, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            a = db.get(AdminUser, admin_id)
+            if not a or a.org_id != admin.org_id or a.role == "owner":
+                return h.go("/teams", error="That sign-in cannot be changed here.")
+            if role in ("admin", "supervisor", "auditor") and (role != "admin" or admin.role == "owner"):
+                a.role = role
+            sc = db.get(AdminScope, a.id) or AdminScope(admin_id=a.id)
+            valid_teams = {t.id for t in teams_of(db, admin.org_id)}
+            sc.team_ids = [t for t in team_ids if t in valid_teams]
+            sc.rights = [x for x in rights if x in roles.RIGHTS]
+            db.merge(sc)
+            db.commit()
+            h.audit(db, request, admin, "staff_scope", "admin", a.id, role=a.role, teams=sc.team_ids, rights=sc.rights)
+            return h.go("/teams", "Saved.")
+        finally:
+            db.close()
+
+    # ---- policies -------------------------------------------------------------------------------------------------
+    @app.get("/policies", response_class=HTMLResponse)
+    def policies_page(request: Request, scope: str = "org", id: str = "", preview: str = "", msg: str = "", error: str = ""):
+        s, r = org_session(request, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        org = db.get(Org, admin.org_id)
+        if scope not in ("org", "team", "user"):
+            scope = "org"
+        sid = org.id if scope == "org" else id
+        row = db.scalar(select(Policy).where(Policy.org_id == org.id, Policy.scope == scope, Policy.scope_id == sid)) if sid else None
+        level = (row.data if row else {}) or {"features": {}, "settings": {}}
+        # What applies above this level (shown as "inherit" in the form).
+        above = pol.defaults(org.features or [])
+        if scope != "org":
+            o = db.scalar(select(Policy).where(Policy.org_id == org.id, Policy.scope == "org", Policy.scope_id == org.id))
+            above = pol.merge(above, o.data if o else {})
+        if scope == "user" and sid:
+            t = pol.team_of(db, sid)
+            tp = db.scalar(select(Policy).where(Policy.org_id == org.id, Policy.scope == "team", Policy.scope_id == t)) if t else None
+            above = pol.merge(above, tp.data if tp else {})
+        people = db.scalars(select(User).where(User.org_id == org.id, User.active.is_(True)).order_by(User.name)).all()
+        member = user_team_map(db, org.id)
+        if scope == "org":
+            affected = len(people)
+        elif scope == "team":
+            affected = sum(1 for p in people if member.get(p.id) == sid)
+        else:
+            affected = 1 if sid else 0
+        prev = None
+        if preview:
+            data, ver = pol.effective(db, org, preview)
+            prev = {"user": next((p for p in people if p.id == preview), None), "data": data, "ver": ver}
+        return h.page(request, "a2_policies.html", {"_s": s, "scope": scope, "sid": sid, "level": level, "above": above, "teams": teams_of(db, org.id),
+                                                    "people": people, "features": tokens.FEATURES, "plan": org.features or [], "settings_spec": pol.SETTINGS,
+                                                    "labels": pol.SETTING_LABELS, "affected": affected, "prev": prev, "msg": msg, "error": error})
+
+    @app.post("/policies")
+    async def policies_save(request: Request):
+        form = await request.form()
+        s, r = org_session(request, str(form.get("csrf", "")), manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            scope = str(form.get("scope", "org"))
+            sid = admin.org_id if scope == "org" else str(form.get("sid", ""))
+            if scope == "team" and not ((t := db.get(Team, sid)) and t.org_id == admin.org_id):
+                return h.go("/policies", error="Pick a team.")
+            if scope == "user" and not ((u := db.get(User, sid)) and u.org_id == admin.org_id):
+                return h.go("/policies", error="Pick a person.")
+            data: dict = {"features": {}, "settings": {}}
+            for f in tokens.FEATURES:
+                mode = str(form.get(f"f_{f}", "inherit"))
+                if mode in pol.MODES:
+                    data["features"][f] = {"mode": mode, "default": form.get(f"d_{f}") == "on"}
+            for k, (_, kind, _) in pol.SETTINGS.items():
+                v = form.get(f"s_{k}", "inherit")
+                if v != "inherit" and v != "":
+                    data["settings"][k] = v
+            p = pol.save(db, admin.org_id, scope, sid, data, admin.id)
+            db.commit()
+            h.audit(db, request, admin, "policy_save", "policy", p.id, scope=scope, scope_id=sid, ver=p.ver, data=p.data)
+            back = "/policies" + (f"?scope={scope}&id={sid}" if scope != "org" else "")
+            return h.go(back.split("?")[0], "Saved. PCs that are online get it within a minute.", scope=scope if scope != "org" else "", id=sid if scope != "org" else "")
+        finally:
+            db.close()
+
+    # ---- downloads (enrol tokens) ----------------------------------------------------------------------------------
+    @app.get("/downloads", response_class=HTMLResponse)
+    def downloads_page(request: Request, msg: str = "", error: str = ""):
+        s, r = org_session(request, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        org = db.get(Org, admin.org_id)
+        rows = db.scalars(select(EnrollToken).where(EnrollToken.org_id == admin.org_id).order_by(EnrollToken.created_at.desc())).all()
+        return h.page(request, "a2_downloads.html", {"_s": s, "rows": rows, "teams": {t.id: t.name for t in teams_of(db, admin.org_id)},
+                                                     "team_list": teams_of(db, admin.org_id), "features": org.features or [], "server_url": settings.public_url,
+                                                     "releases": db.scalars(select(Release).where(Release.org_id == admin.org_id, Release.ring != "off")
+                                                                            .order_by(Release.created_at.desc())).all(),
+                                                     "msg": msg, "error": error, "made": None})
+
+    @app.post("/downloads", response_class=HTMLResponse)
+    def downloads_make(request: Request, csrf: str = Form(""), name: str = Form(...), days: int = Form(90), team_id: str = Form(""),
+                       max_uses: int = Form(0), valid_days: int = Form(0), features: list[str] = Form(default=[])):
+        s, r = org_session(request, csrf, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        org = db.get(Org, admin.org_id)
+        feats = sorted(set(features) & set(org.features or []))
+        if not feats or not name.strip() or not (settings.min_days <= days <= settings.max_days) or max_uses < 0 or not 0 <= valid_days <= 3650:
+            db.close()
+            return h.go("/downloads", error="Enter a name, at least one feature and a valid license length.")
+        if team_id and not ((t := db.get(Team, team_id)) and t.org_id == org.id):
+            team_id = ""
+        text = api.new_token()
+        row = EnrollToken(org_id=org.id, name=" ".join(name.split())[:120], token_hash=api.hash_token(text), features=feats, days=days,
+                          team_id=team_id or None, max_uses=max_uses, created_by=admin.id,
+                          expires_at=datetime.now(timezone.utc) + timedelta(days=valid_days) if valid_days else None)
+        db.add(row)
+        db.commit()
+        h.audit(db, request, admin, "enroll_token_create", "enroll_token", row.id, name=row.name, max_uses=max_uses)
+        cfg = json.dumps({"server_url": settings.public_url, "enroll_token": text}, indent=2)
+        rows = db.scalars(select(EnrollToken).where(EnrollToken.org_id == org.id).order_by(EnrollToken.created_at.desc())).all()
+        return h.page(request, "a2_downloads.html", {"_s": s, "rows": rows, "teams": {t.id: t.name for t in teams_of(db, org.id)}, "team_list": teams_of(db, org.id),
+                                                     "features": org.features or [], "server_url": settings.public_url, "releases": [],
+                                                     "msg": "", "error": "", "made": {"token": text, "config": cfg, "row": row}})
+
+    @app.post("/downloads/{token_id}/revoke")
+    def downloads_revoke(token_id: str, request: Request, csrf: str = Form("")):
+        s, r = org_session(request, csrf, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            t = db.get(EnrollToken, token_id)
+            if not t or t.org_id != admin.org_id:
+                return h.go("/downloads", error="No such installer setting.")
+            t.revoked = True
+            db.commit()
+            h.audit(db, request, admin, "enroll_token_revoke", "enroll_token", t.id)
+            return h.go("/downloads", "Revoked. PCs already set up keep working; new installs with it are refused.")
+        finally:
+            db.close()
+
+    # ---- live agents and commands ------------------------------------------------------------------------------------
+    def live_rows(db, admin):
+        allowed = set(roles.users_in_scope(db, admin))
+        nm = names(db, admin.org_id)
+        member = user_team_map(db, admin.org_id)
+        tn = {t.id: t.name for t in teams_of(db, admin.org_id)}
+        lives = {lv.device_id: lv for lv in db.scalars(select(AgentLive).where(AgentLive.org_id == admin.org_id))}
+        out = []
+        for d in db.scalars(select(Device).where(Device.org_id == admin.org_id, Device.status == "active")):
+            if d.user_id not in allowed:
+                continue
+            lv = lives.get(d.id)
+            st = (lv.state if lv else {}) or {}
+            online = api.is_online(lv)
+            if not online:
+                colour, label = "grey", "Offline"
+            elif st.get("state") == "error":
+                colour, label = "red", "Error"
+            elif st.get("in_call"):
+                colour, label = "green", "In call"
+            elif st.get("state") == "attention":
+                colour, label = "amber", "Needs attention"
+            else:
+                colour, label = "blue", "Online"
+            feats = [f for f, on in (st.get("features") or {}).items() if on] if isinstance(st.get("features"), dict) else []
+            out.append({"id": d.id, "person": nm.get(d.user_id, "?"), "team": tn.get(member.get(d.user_id, ""), ""), "colour": colour, "label": label,
+                        "online": online, "in_call": bool(st.get("in_call")) and online, "call_app": st.get("call_app", ""), "features": feats,
+                        "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version,
+                        "last": _aware(lv.last_at) if lv else _aware(d.last_seen_at), "ip": lv.ip if lv else d.last_ip})
+        order = {"red": 0, "amber": 1, "green": 2, "blue": 3, "grey": 4}
+        return sorted(out, key=lambda x: (order[x["colour"]], x["person"]))
+
+    @app.get("/live", response_class=HTMLResponse)
+    def live_page(request: Request, fragment: int = 0, msg: str = "", error: str = ""):
+        s, r = org_session(request)
+        if r:
+            return r
+        db, admin, _ = s
+        if admin.role == "auditor":
+            h.deny(db, "Auditors cannot open Live agents.")
+        rows = live_rows(db, admin)
+        counts = {k: sum(1 for x in rows if x["colour"] == k) for k in ("green", "blue", "amber", "red", "grey")}
+        ctx = {"_s": s, "rows": rows, "counts": counts, "can_manage": roles.can_manage(admin), "can_listen": "listen" in roles.rights(db, admin),
+               "msg": msg, "error": error, "fragment": bool(fragment)}
+        return h.page(request, "a2_live.html", ctx)
+
+    def device_in_scope(db, admin, device_id) -> Device:
+        d = db.get(Device, device_id)
+        if not d or d.org_id != admin.org_id or d.user_id not in set(roles.users_in_scope(db, admin)):
+            h.deny(db, "That PC is not one of yours.")
+        return d
+
+    @app.post("/live/{device_id}/command")
+    def live_command(device_id: str, request: Request, csrf: str = Form(""), type: str = Form(...), text: str = Form("")):
+        s, r = org_session(request, csrf)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            d = device_in_scope(db, admin, device_id)
+            if type not in ("message", "collect_logs", "sign_out", "refresh_policy"):
+                return h.go("/live", error="Unknown action.")
+            if type in ("sign_out", "collect_logs") and not roles.can_manage(admin):
+                return h.go("/live", error="Only the owner or an admin can do that.")
+            args = {"text": " ".join(text.split())[:500]} if type == "message" else {}
+            if type == "message" and not args["text"]:
+                return h.go("/live", error="Type a message.")
+            api.queue_command(db, d, type, args, admin)
+            db.commit()
+            h.audit(db, request, admin, f"command_{type}", "device", d.id, **args)
+            return h.go("/live", "Sent. The PC gets it within 30 seconds if it is online, or when it comes online.")
+        finally:
+            db.close()
+
+    @app.post("/live/{device_id}/listen")
+    def live_listen(device_id: str, request: Request, csrf: str = Form("")):
+        s, r = org_session(request, csrf)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            d = device_in_scope(db, admin, device_id)
+            if "listen" not in roles.rights(db, admin):
+                return h.go("/live", error="You do not have the right to listen to calls.")
+            sess = ListenSession(org_id=d.org_id, device_id=d.id, created_by=admin.id)
+            db.add(sess)
+            db.flush()
+            api.queue_command(db, d, "listen.start", {"session": sess.id}, admin, hours=1)
+            db.commit()
+            h.audit(db, request, admin, "listen_start", "device", d.id, session=sess.id)
+            return h.go(f"/listen/{sess.id}")
+        finally:
+            db.close()
+
+    def listen_session(db, admin, sid) -> ListenSession:
+        sess = db.get(ListenSession, sid)
+        if not sess or sess.org_id != admin.org_id or (sess.created_by != admin.id and admin.role != "owner"):
+            h.deny(db, "No such listening session.")
+        return sess
+
+    @app.get("/listen/{sid}", response_class=HTMLResponse)
+    def listen_page(sid: str, request: Request):
+        s, r = org_session(request)
+        if r:
+            return r
+        db, admin, _ = s
+        sess = listen_session(db, admin, sid)
+        d = db.get(Device, sess.device_id)
+        return h.page(request, "a2_listen.html", {"_s": s, "sess": sess, "person": names(db, admin.org_id).get(d.user_id, "?")})
+
+    @app.get("/listen/{sid}/audio")
+    def listen_audio(sid: str, request: Request, after: int = 0):
+        s, r = org_session(request)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            sess = listen_session(db, admin, sid)
+            ended = sess.ended_at is not None
+        finally:
+            db.close()
+        seq, data = api.LISTEN.after(sid, after)
+        return Response(data, media_type="application/octet-stream", headers={"X-Seq": str(seq), "X-Ended": "1" if ended else "0"})
+
+    @app.post("/listen/{sid}/stop")
+    def listen_stop(sid: str, request: Request, csrf: str = Form("")):
+        s, r = org_session(request, csrf)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            sess = listen_session(db, admin, sid)
+            if sess.ended_at is None:
+                sess.ended_at = datetime.now(timezone.utc)
+                d = db.get(Device, sess.device_id)
+                api.queue_command(db, d, "listen.stop", {"session": sid}, admin, hours=1)
+                db.commit()
+                h.audit(db, request, admin, "listen_stop", "device", d.id, session=sid)
+            api.LISTEN.drop(sid)
+            return h.go("/live", "Stopped listening.")
+        finally:
+            db.close()
+
+    # ---- logs -------------------------------------------------------------------------------------------------------
+    @app.get("/logs", response_class=HTMLResponse)
+    def logs_page(request: Request, tab: str = "events", type: str = "", user: str = "", since: str = "", until: str = "", export: int = 0):
+        s, r = org_session(request)
+        if r:
+            return r
+        db, admin, _ = s
+        if admin.role == "supervisor":
+            h.deny(db, "Supervisors use Reports.")
+        now = datetime.now(timezone.utc)
+        start, end = _day(since, now - timedelta(days=7)), _day(until, now) + timedelta(days=1)
+        nm = names(db, admin.org_id)
+        if tab == "files":
+            q = select(AgentFile).where(AgentFile.org_id == admin.org_id, AgentFile.kind == "log", AgentFile.created_at >= start,
+                                        AgentFile.created_at < end).order_by(AgentFile.created_at.desc()).limit(500)
+            if user:
+                q = q.where(AgentFile.user_id == user)
+            rows = db.scalars(q).all()
+            events = []
+        else:
+            q = select(AgentEvent).where(AgentEvent.org_id == admin.org_id, AgentEvent.ts >= int(start.timestamp() * 1000),
+                                         AgentEvent.ts < int(end.timestamp() * 1000)).order_by(AgentEvent.ts.desc()).limit(2000)
+            if type:
+                q = q.where(AgentEvent.type == type)
+            if user:
+                q = q.where(AgentEvent.user_id == user)
+            events = db.scalars(q).all()
+            rows = []
+            if export:
+                out = [["time (UTC)", "person", "type", "seq", "details"]]
+                out += [[datetime.fromtimestamp(e.ts / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), nm.get(e.user_id, "?"), e.type, e.seq,
+                         json.dumps(e.body, ensure_ascii=False)] for e in events]
+                db.close()
+                return _csv(out, "clearspeak-events.csv")
+        types = sorted(api.EVENT_TYPES)
+        people = sorted(nm.items(), key=lambda x: x[1])
+        return h.page(request, "a2_logs.html", {"_s": s, "tab": tab, "events": events, "files": rows, "names": nm, "types": types, "people": people,
+                                                "f": {"type": type, "user": user, "since": start.strftime("%Y-%m-%d"),
+                                                      "until": (end - timedelta(days=1)).strftime("%Y-%m-%d")}})
+
+    @app.get("/logs/files/{file_id}")
+    def logs_file(file_id: str, request: Request):
+        s, r = org_session(request)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            f = db.get(AgentFile, file_id)
+            if not f or f.org_id != admin.org_id or f.kind != "log" or not Path(f.path).exists() or admin.role == "supervisor":
+                h.deny(db, "No such log.")
+            h.audit(db, request, admin, "log_download", "agent_file", f.id)
+            return FileResponse(f.path, filename=f"{f.day}_{f.name}.gz", media_type="application/gzip")
+        finally:
+            db.close()
+
+    # ---- reports ------------------------------------------------------------------------------------------------------
+    @app.get("/reports", response_class=HTMLResponse)
+    def reports_page(request: Request, days: int = 7, export: int = 0):
+        s, r = org_session(request)
+        if r:
+            return r
+        db, admin, _ = s
+        days = max(1, min(days, 366))
+        since = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000)
+        allowed = set(roles.users_in_scope(db, admin))
+        nm = names(db, admin.org_id)
+        per = defaultdict(lambda: {"calls": 0, "seconds": 0, "nc": 0.0, "bvc": 0.0, "accent": 0.0, "pre_ok": 0, "pre_all": 0, "dose": 0.0, "errors": 0})
+        daily = defaultdict(lambda: {"calls": 0, "seconds": 0})
+        q = select(AgentEvent).where(AgentEvent.org_id == admin.org_id, AgentEvent.ts >= since,
+                                     AgentEvent.type.in_(["call.summary", "preshift", "exposure", "error"]))
+        for e in db.scalars(q):
+            if e.user_id not in allowed:
+                continue
+            p, b = per[e.user_id], e.body or {}
+            if e.type == "call.summary":
+                secs = float(b.get("duration_s") or 0)
+                p["calls"] += 1
+                p["seconds"] += secs
+                pct = b.get("features_pct") or {}
+                for f in ("nc", "bvc", "accent"):
+                    try:
+                        p[f] += secs * float(pct.get(f, 0)) / 100
+                    except (TypeError, ValueError):
+                        pass
+                day = datetime.fromtimestamp(e.ts / 1000, timezone.utc).strftime("%Y-%m-%d")
+                daily[day]["calls"] += 1
+                daily[day]["seconds"] += secs
+            elif e.type == "preshift":
+                p["pre_all"] += 1
+                p["pre_ok"] += 1 if str(b.get("verdict", "")).lower() in ("good", "ok", "pass", "ready") else 0
+            elif e.type == "exposure":
+                try:
+                    p["dose"] = max(p["dose"], float(b.get("dose_pct") or 0))
+                except (TypeError, ValueError):
+                    pass
+            else:
+                p["errors"] += 1
+        rows = []
+        for uid, p in per.items():
+            secs = p["seconds"] or 0
+            rows.append({"person": nm.get(uid, "?"), "calls": p["calls"], "minutes": round(secs / 60),
+                         "nc": round(100 * p["nc"] / secs) if secs else 0, "bvc": round(100 * p["bvc"] / secs) if secs else 0,
+                         "accent": round(100 * p["accent"] / secs) if secs else 0, "preshift": f"{p['pre_ok']}/{p['pre_all']}" if p["pre_all"] else "-",
+                         "dose": round(p["dose"]), "errors": p["errors"]})
+        rows.sort(key=lambda x: -x["minutes"])
+        if export:
+            db.close()
+            head = ["person", "calls", "talk minutes", "noise %", "background voices %", "accent %", "pre-shift passed", "max hearing dose %", "errors"]
+            return _csv([head] + [[x["person"], x["calls"], x["minutes"], x["nc"], x["bvc"], x["accent"], x["preshift"], x["dose"], x["errors"]] for x in rows],
+                        f"clearspeak-report-{days}d.csv")
+        total = {"calls": sum(x["calls"] for x in rows), "minutes": sum(x["minutes"] for x in rows), "agents": len(rows)}
+        return h.page(request, "a2_reports.html", {"_s": s, "rows": rows, "days": days, "total": total,
+                                                   "daily": sorted(((k, v["calls"], round(v["seconds"] / 60)) for k, v in daily.items()))})
+
+    # ---- recordings ------------------------------------------------------------------------------------------------------
+    @app.get("/recordings", response_class=HTMLResponse)
+    def recordings_page(request: Request, user: str = "", since: str = "", until: str = "", q: str = "", min_s: int = 0):
+        s, r = org_session(request)
+        if r:
+            return r
+        db, admin, _ = s
+        now = datetime.now(timezone.utc)
+        start, end = _day(since, now - timedelta(days=7)), _day(until, now) + timedelta(days=1)
+        allowed = set(roles.users_in_scope(db, admin))
+        query = select(AgentFile).where(AgentFile.org_id == admin.org_id, AgentFile.kind == "recording", AgentFile.complete.is_(True),
+                                        AgentFile.created_at >= start, AgentFile.created_at < end, AgentFile.duration_s >= max(0, min_s))
+        if user:
+            query = query.where(AgentFile.user_id == user)
+        files = [f for f in db.scalars(query.order_by(AgentFile.created_at.desc()).limit(500)) if f.user_id in allowed]
+        texts = {}
+        if files:
+            for t in db.scalars(select(Transcript).where(Transcript.org_id == admin.org_id, Transcript.call_id.in_([f.call_id for f in files]))):
+                texts[(t.device_id, t.call_id)] = t.text
+        if q.strip():
+            needle = q.strip().lower()
+            files = [f for f in files if needle in texts.get((f.device_id, f.call_id), "").lower()]
+        nm = names(db, admin.org_id)
+        return h.page(request, "a2_recordings.html", {"_s": s, "files": files, "names": nm, "has_text": texts,
+                                                      "people": sorted(((u, nm.get(u, "?")) for u in allowed), key=lambda x: x[1]),
+                                                      "f": {"user": user, "since": start.strftime("%Y-%m-%d"), "until": (end - timedelta(days=1)).strftime("%Y-%m-%d"),
+                                                            "q": q, "min_s": min_s}, "rights": roles.rights(db, admin)})
+
+    def recording(db, admin, rec_id) -> AgentFile:
+        f = db.get(AgentFile, rec_id)
+        if not f or f.org_id != admin.org_id or f.kind != "recording" or f.user_id not in set(roles.users_in_scope(db, admin)):
+            h.deny(db, "No such recording.")
+        return f
+
+    @app.get("/recordings/{rec_id}", response_class=HTMLResponse)
+    def recording_page(rec_id: str, request: Request, msg: str = ""):
+        s, r = org_session(request)
+        if r:
+            return r
+        db, admin, _ = s
+        f = recording(db, admin, rec_id)
+        t = db.scalar(select(Transcript).where(Transcript.device_id == f.device_id, Transcript.call_id == f.call_id))
+        return h.page(request, "a2_recording.html", {"_s": s, "f": f, "t": t, "person": names(db, admin.org_id).get(f.user_id, "?"),
+                                                     "rights": roles.rights(db, admin), "msg": msg})
+
+    @app.get("/recordings/{rec_id}/audio")
+    def recording_audio(rec_id: str, request: Request, download: int = 0):
+        s, r = org_session(request)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            f = recording(db, admin, rec_id)
+            need = "download" if download else "listen"
+            if need not in roles.rights(db, admin) or not Path(f.path).exists():
+                h.deny(db, f"You do not have the right to {need} recordings.")
+            # Every play and download is in the audit log; a browser fetches the file in ranges, so only the first one counts.
+            if download or request.headers.get("range", "bytes=0-").startswith("bytes=0-"):
+                h.audit(db, request, admin, "recording_download" if download else "recording_play", "agent_file", f.id)
+            media = {"wav": "audio/wav", "opus": "audio/ogg", "ogg": "audio/ogg", "webm": "audio/webm"}.get(f.fmt, "application/octet-stream")
+            return FileResponse(f.path, media_type=media, filename=f.name if download else None,
+                                content_disposition_type="attachment" if download else "inline")
+        finally:
+            db.close()
+
+    @app.post("/recordings/{rec_id}/hold")
+    def recording_hold(rec_id: str, request: Request, csrf: str = Form("")):
+        s, r = org_session(request, csrf, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            f = recording(db, admin, rec_id)
+            f.legal_hold = not f.legal_hold
+            db.commit()
+            h.audit(db, request, admin, "recording_hold" if f.legal_hold else "recording_unhold", "agent_file", f.id)
+            return h.go(f"/recordings/{rec_id}", "Legal hold on: it will not be deleted." if f.legal_hold else "Legal hold off.")
+        finally:
+            db.close()
+
+    @app.post("/recordings/{rec_id}/delete")
+    def recording_delete(rec_id: str, request: Request, csrf: str = Form("")):
+        s, r = org_session(request, csrf)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            f = recording(db, admin, rec_id)
+            if "delete" not in roles.rights(db, admin):
+                return h.go(f"/recordings/{rec_id}", error="You do not have the right to delete recordings.")
+            if f.legal_hold:
+                return h.go(f"/recordings/{rec_id}", error="This recording is on legal hold.")
+            Path(f.path).unlink(missing_ok=True)
+            db.delete(f)
+            db.commit()
+            h.audit(db, request, admin, "recording_delete", "agent_file", rec_id)
+            return h.go("/recordings", "Recording deleted.")
+        finally:
+            db.close()
+
+    # ---- updates ------------------------------------------------------------------------------------------------------
+    @app.get("/updates", response_class=HTMLResponse)
+    def updates_page(request: Request, msg: str = "", error: str = ""):
+        s, r = org_session(request, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        rels = db.scalars(select(Release).where(Release.org_id == admin.org_id).order_by(Release.created_at.desc())).all()
+        versions = defaultdict(int)
+        for lv in db.scalars(select(AgentLive).where(AgentLive.org_id == admin.org_id)):
+            versions[(lv.state or {}).get("app_version") or "?"] += 1
+        return h.page(request, "a2_updates.html", {"_s": s, "rels": rels, "versions": sorted(versions.items()), "msg": msg, "error": error})
+
+    @app.post("/updates")
+    async def updates_upload(request: Request, csrf: str = Form(""), version: str = Form(...), ring: str = Form("pilot"), notes: str = Form(""),
+                             file: UploadFile = File(...)):
+        s, r = org_session(request, csrf, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            version = version.strip()
+            if not re.fullmatch(r"\d+(\.\d+){1,3}([.-][A-Za-z0-9]+)?", version) or ring not in ("pilot", "everyone", "off"):
+                return h.go("/updates", error="Enter a version like 1.5.0 and pick a ring.")
+            if db.scalar(select(Release).where(Release.org_id == admin.org_id, Release.version == version)):
+                return h.go("/updates", error="That version is already uploaded.")
+            folder = api.data_dir() / "releases" / api.safe(admin.org_id)
+            folder.mkdir(parents=True, exist_ok=True)
+            fname = api.safe(file.filename or f"ClearSpeak-{version}.exe", 120)
+            path = folder / f"{api.safe(version)}_{fname}"
+            hsh, size = hashlib.sha256(), 0
+            with path.open("wb") as out:
+                while chunk := await file.read(1024 * 1024):
+                    hsh.update(chunk)
+                    size += len(chunk)
+                    out.write(chunk)
+            if size == 0:
+                path.unlink(missing_ok=True)
+                return h.go("/updates", error="The file is empty.")
+            rel = Release(org_id=admin.org_id, version=version, ring=ring, notes=notes.strip()[:1000], path=str(path), filename=fname,
+                          sha256=hsh.hexdigest(), size=size)
+            db.add(rel)
+            db.commit()
+            h.audit(db, request, admin, "release_upload", "release", rel.id, version=version, ring=ring, sha256=rel.sha256)
+            return h.go("/updates", f"Version {version} uploaded to the {ring} ring.")
+        finally:
+            db.close()
+
+    @app.post("/updates/{rel_id}/ring")
+    def updates_ring(rel_id: str, request: Request, csrf: str = Form(""), ring: str = Form(...)):
+        s, r = org_session(request, csrf, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            rel = db.get(Release, rel_id)
+            if not rel or rel.org_id != admin.org_id or ring not in ("pilot", "everyone", "off"):
+                return h.go("/updates", error="No such release.")
+            rel.ring = ring
+            db.commit()
+            h.audit(db, request, admin, "release_ring", "release", rel.id, ring=ring)
+            return h.go("/updates", f"Version {rel.version} is now in the {ring} ring.")
+        finally:
+            db.close()
+
+    # ---- command history for the Live page ---------------------------------------------------------------------------------
+    @app.get("/live/{device_id}/commands", response_class=HTMLResponse)
+    def live_commands(device_id: str, request: Request):
+        s, r = org_session(request)
+        if r:
+            return r
+        db, admin, _ = s
+        d = device_in_scope(db, admin, device_id)
+        cmds = db.scalars(select(AgentCommand).where(AgentCommand.device_id == d.id).order_by(AgentCommand.created_at.desc()).limit(50)).all()
+        return h.page(request, "a2_commands.html", {"_s": s, "cmds": cmds, "person": names(db, admin.org_id).get(d.user_id, "?")})

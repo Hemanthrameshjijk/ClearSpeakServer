@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Downloads - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Downloads</h1><p>Installer settings for ClearSpeak on your agents' PCs. A PC installed with one finds this server and gets its license by itself: no code to type. Push it with GPO, Intune or SCCM.</p></div></div>{% endblock %}
+{% block body %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+{% if made %}<div class="card"><div class="note ok"><span><b>Installer setting "{{ made.row.name }}" made.</b> The enrol token is shown only now: save the file before leaving this page.</span></div>
+<label for="cfg">agent.json (put it next to the installer, or in C:\ProgramData\ClearSpeak\)</label>
+<textarea id="cfg" class="mono" rows="5" readonly style="width:100%">{{ made.config }}</textarea>
+<div class="row" style="margin-top:10px"><button type="button" data-copy="#cfg">Copy agent.json</button></div>
+<label for="cmd" style="margin-top:14px">Or install from the command line (silent install for GPO / Intune / SCCM)</label>
+<input id="cmd" class="mono" readonly style="width:100%" value='ClearSpeakSetup.exe /S /SERVER={{ server_url }} /ENROLL={{ made.token }}'>
+<div class="row" style="margin-top:10px"><button type="button" data-copy="#cmd">Copy command</button></div></div>{% endif %}
+<div class="card"><h3>New installer setting</h3><form method="post" action="/downloads"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="row"><div style="flex:2 1 220px"><label for="nm">Name</label><input id="nm" name="name" required maxlength="120" placeholder="e.g. Floor 2 PCs" style="width:100%"></div>
+<div><label for="tm">Put new people in team</label><select id="tm" name="team_id"><option value="">No team</option>{% for t in team_list %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></div></div>
+<div class="field"><label>Features</label>{{ m.feature_options(features, features) }}</div>
+<div class="row"><div><label for="dy">License length (days)</label><input id="dy" name="days" type="number" min="1" max="400" value="90" style="width:110px"></div>
+<div><label for="mu">Most PCs (0 = up to your seats)</label><input id="mu" name="max_uses" type="number" min="0" value="0" style="width:110px"></div>
+<div><label for="vd">Stops working after (days, 0 = never)</label><input id="vd" name="valid_days" type="number" min="0" max="3650" value="0" style="width:110px"></div></div>
+<button style="margin-top:12px">Make installer setting</button></form></div>
+<div class="card"><h3>Installer settings</h3>{% if rows %}<div class="tbl"><table><tr><th>Name</th><th>Features</th><th>Team</th><th>PCs</th><th>Ends</th><th>Status</th><th></th></tr>
+{% for t in rows %}<tr><td>{{ t.name }}<div class="small muted">{{ t.created_at | day }}</div></td><td>{{ m.feature_chips(t.features, true) }}</td><td>{{ teams.get(t.team_id, "-") }}</td>
+<td>{{ t.uses }}{{ " / " ~ t.max_uses if t.max_uses }}</td><td>{{ t.expires_at | day if t.expires_at else "never" }}</td><td>{% if t.revoked %}<span class="tag bad">Revoked</span>{% else %}<span class="tag ok">Active</span>{% endif %}</td>
+<td>{% if not t.revoked %}<form class="inline" method="post" action="/downloads/{{ t.id }}/revoke" onsubmit="return confirm('Revoke? New installs with it are refused; PCs already set up keep working.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="bad sm">Revoke</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">None yet.</p>{% endif %}</div>
+{% if releases %}<div class="card"><h3>ClearSpeak versions on this server</h3><ul>{% for r in releases %}<li>{{ r.version }} ({{ r.ring }}): {{ r.filename }}</li>{% endfor %}</ul><p class="muted small">Agents get these as updates; see <a href="/updates">Updates</a>.</p></div>{% endif %}
+{% endblock %}

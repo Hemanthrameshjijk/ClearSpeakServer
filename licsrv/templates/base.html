@@ -255,12 +255,20 @@ fieldset.step{border:0;margin:0;padding:0;min-width:0} fieldset.step[hidden]{dis
  <a class="wordmark" href="/" aria-label="ClearSpeak by CitrusIQ, dashboard"><img class="light" src="/static/brand/wordmark-light.png" alt="ClearSpeak by CitrusIQ"><img class="dark" src="/static/brand/wordmark-dark.png" alt=""></a>
  {{ navlink("/", "Dashboard", ico.home) }}
  {% if is_super %}<div class="nav-group">ClearSpeak</div>{{ navlink("/orgs", "Organisations", ico.orgs) }}{{ navlink("/staff", "Staff", ico.staff) }}{% endif %}
- <div class="nav-group">Licenses</div>
+ {% set limited = admin.org_id and admin.role in ("supervisor", "auditor") %}
+ {% if not limited %}<div class="nav-group">Licenses</div>
  {{ navlink("/users", "People", ico.people) }}
  {{ navlink("/licenses", "Licenses", ico.key) }}
  {{ navlink("/licenses/new", "Issue license", ico.plus) }}
  {{ navlink("/activate", "Activate an agent", ico.bolt) }}
- {{ navlink("/devices", "Devices", ico.pc) }}
+ {{ navlink("/devices", "Devices", ico.pc) }}{% endif %}
+ {% if admin.org_id %}<div class="nav-group">Agents</div>
+ {% if admin.role != "auditor" %}{{ navlink("/live", "Live agents", ico.pc) }}{% endif %}
+ {% if admin.role in ("owner", "admin") %}{{ navlink("/teams", "Teams and roles", ico.team) }}{{ navlink("/policies", "Policies", ico.staff) }}{{ navlink("/downloads", "Downloads", ico.plus) }}{% endif %}
+ {% if admin.role != "supervisor" %}{{ navlink("/logs", "Logs", ico.audit) }}{% endif %}
+ {{ navlink("/reports", "Reports", ico.billing) }}
+ {{ navlink("/recordings", "Recordings", ico.bolt) }}
+ {% if admin.role in ("owner", "admin") %}{{ navlink("/updates", "Updates", ico.key) }}{% endif %}{% endif %}
  {% if is_owner or is_super %}<div class="nav-group">{{ "Organisation" if is_owner else "Records" }}</div>{% endif %}
  {% if is_owner %}{{ navlink("/team", "Team", ico.team) }}{% if onprem %}{{ navlink("/plan", "Plan and licence", ico.billing) }}{% else %}{{ navlink("/billing", "Billing", ico.billing) }}{% endif %}{% endif %}
  {% if is_super or is_owner %}{{ navlink("/audit", "Audit log", ico.audit) }}{% endif %}

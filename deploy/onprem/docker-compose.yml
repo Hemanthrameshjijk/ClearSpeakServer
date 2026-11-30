@@ -23,7 +23,7 @@ services:
       LICSRV_CLOUD_URL: ${LICSRV_CLOUD_URL}
       LICSRV_PUBLIC_URL: https://${LICSRV_HOSTNAME}
       LICSRV_COOKIE_SECURE: "true"
-    volumes: [serverkey:/data]
+    volumes: [serverdata:/data]  # server key, uploaded logs, recordings and releases
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -35,5 +35,5 @@ services:
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddydata:/data", "./certs:/certs:ro"]
 volumes:
   dbdata:
-  serverkey:
+  serverdata:
   caddydata:

@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block title %}Recordings - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Recordings</h1><p>Calls recorded where your policy turns recording on. Every play, download and delete is in the audit log. Tell callers they are recorded, as your local rules require.</p></div></div>{% endblock %}
+{% block body %}
+<div class="card"><form method="get" action="/recordings" class="row" style="align-items:flex-end">
+<div><label for="us">Agent</label><select id="us" name="user"><option value="">Everyone</option>{% for uid, n in people %}<option value="{{ uid }}" {{ "selected" if f.user == uid }}>{{ n }}</option>{% endfor %}</select></div>
+<div><label for="si">From</label><input id="si" name="since" type="date" value="{{ f.since }}"></div><div><label for="un">To</label><input id="un" name="until" type="date" value="{{ f.until }}"></div>
+<div><label for="ms">Longer than (s)</label><input id="ms" name="min_s" type="number" min="0" value="{{ f.min_s }}" style="width:90px"></div>
+<div style="flex:1 1 200px"><label for="q">Words in the transcript</label><input id="q" name="q" value="{{ f.q }}" style="width:100%"></div><button class="alt">Search</button></form></div>
+<div class="card flush">{% if files %}<div class="tbl"><table><tr><th>When (UTC)</th><th>Agent</th><th>Length</th><th>Transcript</th><th></th></tr>
+{% for x in files %}<tr><td>{{ x.start_ms | ms_utc if x.start_ms else x.created_at.strftime("%d %b %Y, %H:%M") }}</td><td>{{ names.get(x.user_id, "?") }}</td><td>{{ x.duration_s | mmss }}</td>
+<td>{{ "Yes" if (x.device_id, x.call_id) in has_text else "-" }}{% if x.legal_hold %} <span class="tag warn">Legal hold</span>{% endif %}</td>
+<td><a class="btn alt sm" href="/recordings/{{ x.id }}">Open</a></td></tr>{% endfor %}</table></div>
+{% else %}<div class="empty"><b>No recordings here</b>Turn recording on for a team on <a href="/policies">Policies</a>; calls arrive after they end.</div>{% endif %}</div>{% endblock %}

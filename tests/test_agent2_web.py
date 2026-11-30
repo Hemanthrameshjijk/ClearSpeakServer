@@ -1,0 +1,219 @@
+"""Admin Panel pages of Agent API v2: teams and roles, policies, downloads, live agents and commands, listen, logs,
+reports, recordings and updates; and what Supervisors and Auditors may open."""
+
+import hashlib
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import PASSWORD
+from licsrv import security
+from licsrv.agent2 import api, policy as pol
+from licsrv.agent2.models import AdminScope, AgentCommand, AgentFile, EnrollToken, ListenSession, Release, Team, UserTeam
+from licsrv.config import settings
+from licsrv.db import SessionLocal
+from licsrv.models import AdminUser, Device
+from test_agent2 import Agent, make_token
+
+
+def web(world, email):
+    c = TestClient(world["app"])
+    assert c.post("/login", data={"email": email, "password": PASSWORD}, follow_redirects=False).status_code == 303
+    return c
+
+
+def csrf(c, path):
+    return re.search(r'name="csrf" value="([^"]+)"', c.get(path).text).group(1)
+
+
+def add_signin(world, role, rights=(), teams=()):
+    with SessionLocal() as db:
+        a = AdminUser(org_id=world["org_a"], email=f"{role}@example.com", role=role, password_hash=security.hash_password(PASSWORD),
+                      totp_secret=security.new_totp_secret(), totp_enabled=False)
+        db.add(a)
+        db.flush()
+        db.add(AdminScope(admin_id=a.id, team_ids=list(teams), rights=list(rights)))
+        db.commit()
+    return web(world, f"{role}@example.com")
+
+
+@pytest.fixture()
+def setup(world, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    a = Agent(world["app"])
+    assert a.enrol(make_token(world)).status_code == 200
+    owner = web(world, "a@example.com")
+    return world, a, owner
+
+
+def test_every_page_opens_for_the_owner(setup):
+    world, agent, owner = setup
+    for path in ("/teams", "/policies", "/policies?scope=team", "/policies?scope=user", "/downloads", "/live", "/live?fragment=1", "/logs",
+                 "/logs?tab=files", "/reports", "/recordings", "/updates"):
+        r = owner.get(path)
+        assert r.status_code == 200, (path, r.status_code)
+    assert "Live agents" in owner.get("/").text
+
+
+def test_teams_assignment_and_policy_by_form(setup):
+    world, agent, owner = setup
+    owner.post("/teams", data={"csrf": csrf(owner, "/teams"), "name": "Night"})
+    with SessionLocal() as db:
+        team = db.query(Team).one()
+        uid = db.get(Device, agent.dev).user_id
+    owner.post("/teams/assign", data={"csrf": csrf(owner, "/teams"), "user_id": uid, "team_id": team.id})
+    with SessionLocal() as db:
+        assert db.get(UserTeam, uid).team_id == team.id
+    r = owner.post("/policies", data={"csrf": csrf(owner, "/policies"), "scope": "team", "sid": team.id, "f_accent": "off", "f_nc": "on",
+                                      "d_nc": "on", "s_recording": "always", "s_outbox_mb": ""}, follow_redirects=False)
+    assert r.status_code == 303
+    doc = pol.verify(agent.call("POST", "/v2/agent/policy", {}).json()["policy"], world["provider"].public_key())
+    assert doc["features"]["accent"]["mode"] == "off" and doc["features"]["nc"]["mode"] == "on" and doc["settings"]["recording"] == "always"
+    assert "Preview" in owner.get(f"/policies?preview={uid}").text
+
+
+def test_downloads_makes_a_token_that_enrols(setup):
+    world, agent, owner = setup
+    page = owner.post("/downloads", data={"csrf": csrf(owner, "/downloads"), "name": "Floor 2", "days": 30, "features": ["nc"], "max_uses": 5}).text
+    token = re.search(r"(CSE1-[A-Za-z0-9_\-]+)", page).group(1)
+    assert "server_url" in page and "enroll_token" in page
+    other = Agent(world["app"])
+    assert other.enrol(token, windows_user="ACME\\new").status_code == 200
+    with SessionLocal() as db:
+        row = db.query(EnrollToken).filter(EnrollToken.name == "Floor 2").one()
+        assert row.uses == 1
+        rid = row.id
+    owner.post(f"/downloads/{rid}/revoke", data={"csrf": csrf(owner, "/downloads")})
+    assert Agent(world["app"]).enrol(token, windows_user="ACME\\x").status_code == 400
+
+
+def test_live_page_commands_and_listen(setup):
+    world, agent, owner = setup
+    agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "in_call": True, "call_app": "Teams", "features": {"nc": True}, "app_version": "1.4.0"})
+    page = owner.get("/live").text
+    assert "In call" in page and "Teams" in page and "Listen to this call" in page
+    owner.post(f"/live/{agent.dev}/command", data={"csrf": csrf(owner, "/live"), "type": "message", "text": "Hello"})
+    cmds = agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"}).json()["commands"]
+    assert cmds[0]["type"] == "message" and cmds[0]["args"]["text"] == "Hello"
+    r = owner.post(f"/live/{agent.dev}/listen", data={"csrf": csrf(owner, "/live")}, follow_redirects=False)
+    sid = r.headers["location"].rsplit("/", 1)[1]
+    assert agent.call("POST", f"/v2/agent/listen/{sid}?seq=1", b"\x10\x00" * 64, content_type="application/octet-stream").json()["continue"]
+    audio = owner.get(f"/listen/{sid}/audio?after=0")
+    assert audio.headers["X-Seq"] == "1" and len(audio.content) == 128
+    owner.post(f"/listen/{sid}/stop", data={"csrf": csrf(owner, f"/listen/{sid}")})
+    assert not agent.call("POST", f"/v2/agent/listen/{sid}?seq=2", b"\x00\x00", content_type="application/octet-stream").json()["continue"]
+    with SessionLocal() as db:
+        assert db.get(ListenSession, sid).ended_at is not None
+        assert db.query(AgentCommand).filter(AgentCommand.type == "listen.stop").count() == 1
+
+
+def test_logs_reports_and_csv(setup):
+    world, agent, owner = setup
+    import time
+
+    now = int(time.time() * 1000)
+    agent.call("POST", "/v2/agent/events", {"events": [
+        {"id": "a1", "seq": 1, "type": "call.summary", "ts": now, "body": {"duration_s": 600, "features_pct": {"nc": 50, "accent": 100}}},
+        {"id": "a2", "seq": 2, "type": "preshift", "ts": now, "body": {"verdict": "good"}},
+        {"id": "a3", "seq": 3, "type": "exposure", "ts": now, "body": {"dose_pct": 85}}]})
+    rep = owner.get("/reports").text
+    assert ">10<" in rep and "50%" in rep and "100%" in rep and "1/1" in rep
+    assert "call.summary" in owner.get("/logs").text
+    csvtext = owner.get("/logs?export=1").text
+    assert csvtext.startswith("time (UTC),person,type") and "preshift" in csvtext
+    assert owner.get("/reports?export=1").text.startswith("person,calls")
+
+
+def test_recordings_rights_and_audit(setup):
+    world, agent, owner = setup
+    with SessionLocal() as db:
+        dev = db.get(Device, agent.dev)
+        pol.save(db, dev.org_id, "org", dev.org_id, {"settings": {"recording": "always"}}, None)
+        db.commit()
+    blob = b"RIFF....WAVE" + bytes(1000)
+    sha = hashlib.sha256(blob).hexdigest()
+    agent.call("POST", f"/v2/agent/recordings?call_id=c1&part=0&parts=1&sha256={sha}&duration_s=75", blob, content_type="application/octet-stream")
+    agent.call("POST", "/v2/agent/transcripts", {"call_id": "c1", "segments": [{"speaker": "caller", "start_ms": 0, "end_ms": 900, "text": "refund please"}]})
+    with SessionLocal() as db:
+        rid = db.query(AgentFile).filter(AgentFile.kind == "recording").one().id
+    assert "1:15" in owner.get("/recordings").text
+    assert rid in owner.get("/recordings?q=refund").text and rid not in owner.get("/recordings?q=banana").text
+    assert "refund please" in owner.get(f"/recordings/{rid}").text
+    assert owner.get(f"/recordings/{rid}/audio").content == blob
+    auditor = add_signin(world, "auditor")
+    assert auditor.get(f"/recordings/{rid}/audio").status_code == 403, "no listen right"
+    owner.post(f"/recordings/{rid}/hold", data={"csrf": csrf(owner, f"/recordings/{rid}")})
+    r = owner.post(f"/recordings/{rid}/delete", data={"csrf": csrf(owner, f"/recordings/{rid}")}, follow_redirects=False)
+    assert "legal" in r.headers["location"].lower()
+    owner.post(f"/recordings/{rid}/hold", data={"csrf": csrf(owner, f"/recordings/{rid}")})
+    owner.post(f"/recordings/{rid}/delete", data={"csrf": csrf(owner, f"/recordings/{rid}")})
+    with SessionLocal() as db:
+        assert db.get(AgentFile, rid) is None
+    assert "recording_play" in owner.get("/audit").text
+
+
+def test_updates_upload_and_ring(setup):
+    world, agent, owner = setup
+    r = owner.post("/updates", data={"csrf": csrf(owner, "/updates"), "version": "1.5.0", "ring": "pilot", "notes": "Faster accent"},
+                   files={"file": ("ClearSpeakSetup.exe", b"MZ new build", "application/octet-stream")}, follow_redirects=False)
+    assert "uploaded" in r.headers["location"]
+    assert agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"}).json()["update"] is None, "pilot only"
+    with SessionLocal() as db:
+        rel = db.query(Release).one()
+    owner.post(f"/updates/{rel.id}/ring", data={"csrf": csrf(owner, "/updates"), "ring": "everyone"})
+    up = agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"}).json()["update"]
+    assert up["version"] == "1.5.0" and up["sha256"] == hashlib.sha256(b"MZ new build").hexdigest()
+
+
+def test_supervisor_sees_only_own_teams_and_no_license_pages(setup):
+    world, agent, owner = setup
+    with SessionLocal() as db:
+        t1, t2 = Team(org_id=world["org_a"], name="Day"), Team(org_id=world["org_a"], name="Night")
+        db.add_all([t1, t2])
+        db.flush()
+        db.add(UserTeam(user_id=db.get(Device, agent.dev).user_id, team_id=t1.id))
+        db.commit()
+        day, night = t1.id, t2.id
+    agent.call("POST", "/v2/agent/heartbeat", {"in_call": True, "app_version": "1.4.0"})
+    sup_night = add_signin(world, "supervisor", teams=[night])
+    assert "No PCs yet" in sup_night.get("/live").text
+    for path in ("/users", "/licenses", "/activate", "/teams", "/policies", "/logs"):
+        assert sup_night.get(path, follow_redirects=False).status_code in (303, 403), path
+    assert sup_night.post("/v1/users", json={"name": "x"}).status_code == 403
+    with SessionLocal() as db:
+        sc = db.query(AdminScope).join(AdminUser, AdminUser.id == AdminScope.admin_id).filter(AdminUser.role == "supervisor").one()
+        sc.team_ids = [day]
+        db.commit()
+    assert "In call" in sup_night.get("/live").text
+    r = sup_night.post(f"/live/{agent.dev}/listen", data={"csrf": csrf(sup_night, "/live")}, follow_redirects=False)
+    assert "right to listen" in r.headers["location"].replace("%20", " ")
+
+
+def test_auditor_reads_logs_but_cannot_act(setup):
+    world, agent, owner = setup
+    aud = add_signin(world, "auditor")
+    assert aud.get("/logs").status_code == 200 and aud.get("/reports").status_code == 200
+    assert aud.get("/live", follow_redirects=False).status_code in (303, 403)
+    assert aud.get("/downloads", follow_redirects=False).status_code in (303, 403)
+    assert "Issue license" not in aud.get("/logs").text
+
+
+def test_retention_keeps_held_recordings(setup, tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from licsrv.agent2 import worker
+
+    world, agent, owner = setup
+    old = datetime.now(timezone.utc) - timedelta(days=400)
+    keep, gone = tmp_path / "keep.wav", tmp_path / "gone.wav"
+    keep.write_bytes(b"x")
+    gone.write_bytes(b"x")
+    with SessionLocal() as db:
+        dev = db.get(Device, agent.dev)
+        for name, path, hold in (("keep", keep, True), ("gone", gone, False)):
+            db.add(AgentFile(org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, kind="recording", call_id=name, path=str(path),
+                             complete=True, legal_hold=hold, created_at=old))
+        db.commit()
+        out = worker.sweep(db)
+    assert out["files"] == 1 and keep.exists() and not gone.exists()

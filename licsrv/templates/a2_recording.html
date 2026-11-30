@@ -1,0 +1,32 @@
+{% extends "base.html" %}{% block title %}Recording - ClearSpeak{% endblock %}
+{% block body %}
+<p style="margin-bottom:10px"><a href="/recordings">Recordings</a></p>
+<div class="page-head"><div><h1>Call by {{ person }}</h1><p>{{ f.start_ms | ms_utc if f.start_ms else f.created_at.strftime("%d %b %Y, %H:%M") }} UTC &middot; {{ f.duration_s | mmss }}</p></div></div>
+{% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}
+<div class="card">{% if "listen" in rights %}<audio id="au" controls preload="metadata" src="/recordings/{{ f.id }}/audio" style="width:100%"></audio>
+<div class="row" style="margin-top:8px"><label>Speed <select id="sp">{% for v in ["0.5", "0.75", "1", "1.25", "1.5", "2"] %}<option value="{{ v }}" {{ "selected" if v == "1" }}>{{ v }}x</option>{% endfor %}</select></label>
+<label>Channels <select id="ch"><option value="both">Both</option><option value="agent">Agent only</option><option value="caller">Caller only</option></select></label></div>
+{% else %}<p class="muted">You do not have the right to listen to recordings.</p>{% endif %}
+<div class="row" style="margin-top:12px">{% if "download" in rights %}<a class="btn alt" href="/recordings/{{ f.id }}/audio?download=1">Download</a>{% endif %}
+{% if is_owner or admin.role == "admin" %}<form method="post" action="/recordings/{{ f.id }}/hold"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt">{{ "Remove legal hold" if f.legal_hold else "Legal hold" }}</button></form>{% endif %}
+{% if "delete" in rights and not f.legal_hold %}<form method="post" action="/recordings/{{ f.id }}/delete" onsubmit="return confirm('Delete this recording for good?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="bad">Delete</button></form>{% endif %}</div></div>
+<div class="card"><h3>Transcript</h3>{% if t and t.segments %}<div id="tr">{% for sg in t.segments %}<p class="seg-line" data-t="{{ sg.start_ms / 1000 }}" style="cursor:pointer;margin:4px 0">
+<span class="muted small mono">{{ (sg.start_ms // 1000) | mmss }}</span> <b>{{ "Agent" if sg.speaker == "agent" else "Caller" }}:</b> {{ sg.text }}</p>{% endfor %}</div>
+{% else %}<p class="muted">No transcript for this call.</p>{% endif %}</div>
+<script>
+(function () {
+  var au = document.getElementById('au'); if (!au) return;
+  document.getElementById('sp').onchange = function () { au.playbackRate = parseFloat(this.value); };
+  var ctx = null, split, gl, gr;
+  document.getElementById('ch').onchange = function () {
+    if (!ctx) {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      var src = ctx.createMediaElementSource(au); split = ctx.createChannelSplitter(2); var merge = ctx.createChannelMerger(2);
+      gl = ctx.createGain(); gr = ctx.createGain(); src.connect(split); split.connect(gl, 0); split.connect(gr, 1);
+      gl.connect(merge, 0, 0); gl.connect(merge, 0, 1); gr.connect(merge, 0, 0); gr.connect(merge, 0, 1); merge.connect(ctx.destination);
+    }
+    gl.gain.value = this.value === 'caller' ? 0 : 1; gr.gain.value = this.value === 'agent' ? 0 : 1;
+  };
+  document.querySelectorAll('.seg-line').forEach(function (p) { p.onclick = function () { au.currentTime = parseFloat(p.dataset.t); au.play(); }; });
+})();
+</script>{% endblock %}

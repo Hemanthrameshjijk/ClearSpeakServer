@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}Updates - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Updates</h1><p>Upload a new ClearSpeak installer and choose who gets it: the pilot ring first (PCs whose policy says "pilot"), then everyone. Agents are asked before it installs.</p></div></div>{% endblock %}
+{% block body %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+<div class="card"><h3>Upload a version</h3><form method="post" action="/updates" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="row"><div><label for="vr">Version</label><input id="vr" name="version" required placeholder="1.5.0" style="width:120px"></div>
+<div><label for="rg">Ring</label><select id="rg" name="ring"><option value="pilot">Pilot</option><option value="everyone">Everyone</option><option value="off">Not offered yet</option></select></div>
+<div style="flex:1 1 240px"><label for="fl">Installer (.exe or .msi)</label><input id="fl" name="file" type="file" required accept=".exe,.msi"></div></div>
+<div class="field"><label for="nt">Notes for agents</label><input id="nt" name="notes" maxlength="1000" style="width:100%"></div><button>Upload</button></form></div>
+<div class="card"><h3>Versions</h3>{% if rels %}<div class="tbl"><table><tr><th>Version</th><th>Ring</th><th>File</th><th>Uploaded</th><th></th></tr>
+{% for r in rels %}<tr><td>{{ r.version }}</td><td>{{ r.ring }}</td><td class="small">{{ r.filename }}<div class="mono muted">{{ r.sha256[:16] }}...</div></td><td>{{ r.created_at | day }}</td>
+<td><form class="inline" method="post" action="/updates/{{ r.id }}/ring"><input type="hidden" name="csrf" value="{{ csrf }}"><select name="ring" onchange="this.form.submit()">{% for g in ["pilot", "everyone", "off"] %}<option value="{{ g }}" {{ "selected" if r.ring == g }}>{{ g }}</option>{% endfor %}</select><noscript><button class="sm">Save</button></noscript></form></td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">No versions uploaded yet.</p>{% endif %}</div>
+<div class="card"><h3>Versions on PCs now</h3>{% if versions %}<ul>{% for v, n in versions %}<li>{{ v }}: {{ n }} PC{{ "s" if n != 1 }}</li>{% endfor %}</ul>{% else %}<p class="muted">No PC has reported yet.</p>{% endif %}</div>{% endblock %}

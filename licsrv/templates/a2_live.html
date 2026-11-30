@@ -1,0 +1,30 @@
+{% extends "a2_bare.html" if fragment else "base.html" %}{% block title %}Live agents - ClearSpeak{% endblock %}
+{% block head %}{% if not fragment %}<div class="page-head"><div><h1>Live agents</h1><p>Every PC as it is now. Green = in a call, blue = online, amber = needs attention, red = error, grey = offline (no heartbeat for 90 seconds). Refreshes by itself.</p></div></div>{% endif %}{% endblock %}
+{% block body %}
+{% if not fragment %}{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}<div id="live">{% endif %}
+<div class="grid"><div class="stat"><b>{{ counts.green }}</b><span>in a call</span></div><div class="stat"><b>{{ counts.blue }}</b><span>online</span></div>
+<div class="stat"><b>{{ counts.amber + counts.red }}</b><span>need attention</span></div><div class="stat"><b>{{ counts.grey }}</b><span>offline</span></div></div>
+<div class="card flush">{% if rows %}<div class="tbl"><table class="stack"><tr><th>Agent</th><th>Status</th><th>Call app</th><th>Features on</th><th>Version</th><th>Last seen</th><th class="actions"><span class="sr">Actions</span></th></tr>
+{% for r in rows %}<tr><td class="person"><b>{{ r.person }}</b>{% if r.team %}<div class="muted small">{{ r.team }}</div>{% endif %}</td>
+<td data-l="Status"><span class="tag {{ {'green': 'ok', 'blue': 'ok', 'amber': 'warn', 'red': 'bad', 'grey': ''}[r.colour] }}" title="{{ r.colour }}">{{ r.label }}</span></td>
+<td data-l="Call app">{{ r.call_app or "-" }}</td><td data-l="Features">{{ r.features | map("feature_short") | join(", ") or "-" }}{% if r.voice %}<div class="muted small">{{ r.voice }}</div>{% endif %}</td>
+<td data-l="Version">{{ r.version or "?" }}</td><td data-l="Last seen">{{ r.last.strftime("%d %b, %H:%M:%S") if r.last else "never" }}</td>
+<td class="actions"><details class="menu"><summary>Actions</summary><div class="menu-panel">
+{% if r.in_call and can_listen %}<form method="post" action="/live/{{ r.id }}/listen"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sm">Listen to this call</button></form>{% endif %}
+<form method="post" action="/live/{{ r.id }}/command"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="message"><h4>Message</h4><div class="row"><input name="text" maxlength="500" placeholder="Shown in ClearSpeak" style="flex:1;min-width:0"><button class="sm">Send</button></div></form>
+{% if can_manage %}<form method="post" action="/live/{{ r.id }}/command"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="collect_logs"><button class="alt sm">Collect logs</button></form>
+<form method="post" action="/live/{{ r.id }}/command" onsubmit="return confirm('Sign this PC out of ClearSpeak?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="sign_out"><button class="bad sm">Sign out</button></form>{% endif %}
+<a class="small" href="/live/{{ r.id }}/commands">Sent actions</a></div></details></td></tr>{% endfor %}</table></div>
+{% else %}<div class="empty"><b>No PCs yet</b>PCs show up here once ClearSpeak connects to this server.</div>{% endif %}</div>
+{% if not fragment %}</div>
+<script>
+(function () {
+  function refresh() {
+    if (document.querySelector('#live details[open]') || document.activeElement && document.activeElement.closest && document.activeElement.closest('#live form')) return;
+    fetch('/live?fragment=1', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (t) { if (t) document.getElementById('live').innerHTML = t; }).catch(function () {});
+  }
+  setInterval(refresh, 5000);
+})();
+</script>{% endif %}
+{% endblock %}

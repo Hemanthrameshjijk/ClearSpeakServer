@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% block title %}Teams and roles - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Teams and roles</h1><p>Put agents in teams so policies, supervisors and reports can follow them. Supervisors see live agents, listen and reports for their own teams; auditors only read logs and reports.</p></div></div>{% endblock %}
+{% block body %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+<div class="card"><h3>Teams</h3>
+{% if teams %}<div class="tbl"><table><tr><th>Team</th><th>People</th><th></th></tr>
+{% for t in teams %}<tr><td>{{ t.name }}</td><td>{{ counts[t.id] or 0 }}</td>
+<td class="actions"><a class="btn alt sm" href="/policies?scope=team&id={{ t.id }}">Policy</a>
+<form class="inline" method="post" action="/teams/{{ t.id }}/delete" onsubmit="return confirm('Remove team {{ t.name }}? Its people stay, in no team.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt sm">Remove</button></form></td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">No teams yet.</p>{% endif %}
+<form method="post" action="/teams" style="margin-top:12px"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="row">
+<div style="flex:1 1 240px"><label for="tn">New team</label><input id="tn" name="name" maxlength="120" placeholder="e.g. Night shift" style="width:100%"></div><button>Add team</button></div></form></div>
+
+<div class="card"><h3>People and their team</h3>
+{% if people %}<div class="tbl"><table><tr><th>Person</th><th>Team</th></tr>
+{% for p in people %}<tr><td>{{ p.name }}{% if p.email %}<div class="small muted">{{ p.email }}</div>{% endif %}</td>
+<td><form class="inline" method="post" action="/teams/assign"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="user_id" value="{{ p.id }}">
+<select name="team_id" onchange="this.form.submit()"><option value="">No team</option>{% for t in teams %}<option value="{{ t.id }}" {{ "selected" if member.get(p.id) == t.id }}>{{ t.name }}</option>{% endfor %}</select>
+<noscript><button class="sm">Save</button></noscript></form></td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">No people yet. Add them on <a href="/users">People</a>, or let PCs enrol by themselves (<a href="/downloads">Downloads</a>).</p>{% endif %}</div>
+
+<div class="card"><h3>Sign-ins and roles</h3>
+<div class="tbl"><table><tr><th>Who</th><th>Role</th><th>Teams (supervisors)</th><th>Recording rights</th><th></th></tr>
+{% for a in staff %}{% set sc = scopes[a.id] %}<tr><td>{{ a.name or a.email }}<div class="small muted">{{ a.email }}</div></td>
+{% if a.role == "owner" %}<td>Owner</td><td>All</td><td>Listen, download, delete</td><td></td>
+{% else %}<td colspan="4"><form method="post" action="/teams/staff/{{ a.id }}" class="row" style="gap:10px;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf }}">
+<select name="role" aria-label="Role">{% for r in ["admin", "supervisor", "auditor"] %}<option value="{{ r }}" {{ "selected" if a.role == r }}>{{ role_names[r] }}</option>{% endfor %}</select>
+<span>{% for t in teams %}<label style="display:inline-block;margin-right:10px;color:inherit"><input type="checkbox" name="team_ids" value="{{ t.id }}" {{ "checked" if t.id in (sc.team_ids or []) }}> {{ t.name }}</label>{% endfor %}{% if not teams %}<span class="muted small">no teams</span>{% endif %}</span>
+<span>{% for x in rights %}<label style="display:inline-block;margin-right:10px;color:inherit"><input type="checkbox" name="rights" value="{{ x }}" {{ "checked" if x in (sc.rights or []) }}> {{ x }}</label>{% endfor %}</span>
+<button class="sm">Save</button></form></td>{% endif %}</tr>{% endfor %}</table></div>
+<details style="margin-top:14px"><summary>Add a supervisor, auditor or admin</summary>
+<form method="post" action="/teams/staff" style="margin-top:10px"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="row">
+<div><label for="sn">Name</label><input id="sn" name="name" required></div><div><label for="se">Email</label><input id="se" name="email" type="email" required></div>
+<div><label for="sr">Role</label><select id="sr" name="role"><option value="supervisor">Supervisor</option><option value="auditor">Auditor</option><option value="admin">Admin</option></select></div></div>
+<div class="field"><label>Teams they supervise</label>{% for t in teams %}<label style="display:inline-block;margin-right:12px;color:inherit"><input type="checkbox" name="team_ids" value="{{ t.id }}"> {{ t.name }}</label>{% endfor %}</div>
+<div class="field"><label>Recording rights</label>{% for x in rights %}<label style="display:inline-block;margin-right:12px;color:inherit"><input type="checkbox" name="rights" value="{{ x }}"> {{ x }}</label>{% endfor %}</div>
+<button>Add sign-in</button></form></details></div>{% endblock %}

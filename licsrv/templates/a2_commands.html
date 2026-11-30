@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block title %}Sent actions - ClearSpeak{% endblock %}
+{% block body %}
+<p style="margin-bottom:10px"><a href="/live">Live agents</a></p><div class="page-head"><div><h1>Actions sent to {{ person }}'s PC</h1></div></div>
+<div class="card flush">{% if cmds %}<div class="tbl"><table><tr><th>Sent</th><th>Action</th><th>Delivered</th><th>Result</th></tr>
+{% for c in cmds %}<tr><td>{{ c.created_at.strftime("%d %b, %H:%M") }}</td><td>{{ c.type }}{% if c.args.text %}: {{ c.args.text }}{% endif %}</td>
+<td>{{ c.delivered_at.strftime("%d %b, %H:%M") if c.delivered_at else "waiting" }}</td>
+<td>{% if c.done_at %}{{ "Done" if c.ok else "Failed" }}{% if c.detail %}: {{ c.detail }}{% endif %}{% else %}-{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<div class="empty"><b>Nothing sent yet</b></div>{% endif %}</div>{% endblock %}

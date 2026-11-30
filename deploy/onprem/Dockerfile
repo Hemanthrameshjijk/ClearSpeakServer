@@ -10,7 +10,7 @@ COPY migrations ./migrations
 COPY alembic.ini .
 RUN rm -rf licsrv/cloud scripts && useradd -r -u 10001 licsrv && mkdir /data && chown licsrv /data
 USER licsrv
-ENV LICSRV_MODE=onprem LICSRV_SERVER_KEY_FILE=/data/server.key
+ENV LICSRV_MODE=onprem LICSRV_SERVER_KEY_FILE=/data/server.key LICSRV_DATA_DIR=/data/files
 EXPOSE 8000
 # TLS is terminated by Caddy in front of this container.
 CMD ["sh", "-c", "alembic upgrade head && uvicorn licsrv.wsgi:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*'"]

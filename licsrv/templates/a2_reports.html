@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}Reports - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Reports</h1><p>Usage per agent from what their PCs sent: calls, talk time, how much of it each feature was on, pre-shift checks and hearing exposure.</p></div></div>{% endblock %}
+{% block body %}
+<div class="card"><form method="get" action="/reports" class="row" style="align-items:flex-end">
+<div><label for="dy">Period</label><select id="dy" name="days">{% for d, label in [(1, "Today and yesterday"), (7, "Last 7 days"), (30, "Last 30 days"), (90, "Last 90 days")] %}<option value="{{ d }}" {{ "selected" if days == d }}>{{ label }}</option>{% endfor %}</select></div>
+<button class="alt">Show</button><button class="alt" name="export" value="1">Export CSV</button></form></div>
+<div class="grid"><div class="stat"><b>{{ total.agents }}</b><span>agents with calls</span></div><div class="stat"><b>{{ total.calls }}</b><span>calls</span></div>
+<div class="stat"><b>{{ total.minutes }}</b><span>talk minutes</span></div></div>
+{% if daily %}<div class="card"><h3>Per day</h3><div class="tbl"><table><tr><th>Day</th><th>Calls</th><th>Talk minutes</th></tr>
+{% for d, c, mins in daily %}<tr><td>{{ d }}</td><td>{{ c }}</td><td>{{ mins }}</td></tr>{% endfor %}</table></div></div>{% endif %}
+<div class="card flush">{% if rows %}<div class="tbl"><table><tr><th>Agent</th><th>Calls</th><th>Talk min</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Pre-shift passed</th><th>Max hearing dose</th><th>Errors</th></tr>
+{% for r in rows %}<tr><td>{{ r.person }}</td><td>{{ r.calls }}</td><td>{{ r.minutes }}</td><td>{{ r.nc }}%</td><td>{{ r.bvc }}%</td><td>{{ r.accent }}%</td><td>{{ r.preshift }}</td>
+<td>{% if r.dose >= 100 %}<span class="tag bad">{{ r.dose }}%</span>{% elif r.dose >= 80 %}<span class="tag warn">{{ r.dose }}%</span>{% else %}{{ r.dose }}%{% endif %}</td><td>{{ r.errors }}</td></tr>{% endfor %}</table></div>
+{% else %}<div class="empty"><b>No calls in this period</b>Reports fill in once ClearSpeak on agents' PCs sends its call summaries to this server.</div>{% endif %}</div>{% endblock %}

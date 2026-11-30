@@ -53,3 +53,9 @@ else:
         )
     print(f"ClearSpeak Cloud: signing with public key {_pub.hex()}" + (" under a certificate from the root key" if _chain else " (root key)"), flush=True)
     app = create_app(_keys, create_tables=False, mode="cloud")
+
+# Agent API v2: delete logs, events and recordings past their retention, once an hour (both modes).
+from .agent2 import worker as _agent2_worker  # noqa: E402
+from .db import SessionLocal as _SessionLocal  # noqa: E402
+
+_agent2_worker.start(_SessionLocal)
