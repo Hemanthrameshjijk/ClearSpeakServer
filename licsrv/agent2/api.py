@@ -1,0 +1,449 @@
+"""Agent API v2, the app's side (docs/agent-api-v2.md): enrol, policy, events, logs, heartbeat and commands, recordings,
+transcripts, live listen and updates."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+import threading
+import time
+from collections import deque
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from .. import agent_api, security, tokens
+from ..config import settings
+from ..db import get_db
+from ..models import AdminUser, AuditLog, Device, License, Org, User
+from . import policy as pol
+from .auth import verify
+from .models import (AgentCommand, AgentEvent, AgentFile, AgentLive, EnrollToken, ListenSession, Release, Transcript, UserTeam,
+                     WindowsLogin)
+
+TOKEN_PREFIX = "CSE1-"
+EVENT_TYPES = {"call.summary", "call.quality", "preshift", "exposure", "perf", "error", "status", "inventory"}
+MAX_EVENTS = 200
+PART_BYTES = 8 * 1024 * 1024
+LOG_BYTES = 20 * 1024 * 1024
+ONLINE_SECONDS = 90
+COMMANDS = ("message", "refresh_policy", "collect_logs", "sign_out", "listen.start", "listen.stop")
+_SAFE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(f"clearspeak-enroll-v1|{token.strip()}".encode()).hexdigest()
+
+
+def new_token() -> str:
+    return TOKEN_PREFIX + secrets.token_urlsafe(24)
+
+
+def data_dir() -> Path:
+    d = Path(settings.data_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def safe(text: str, n: int = 80) -> str:
+    return _SAFE.sub("_", text)[:n].strip("._") or "x"
+
+
+def _aware(d: datetime | None) -> datetime | None:
+    return d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def version_tuple(v: str) -> tuple:
+    return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.\-+]", v or "0")[:4])
+
+
+# ---- masking (the PC masks first; this is the second pass) --------------------------------------------------------
+_MASKS = [
+    re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"),  # emails
+    re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)"),  # card numbers, 12-digit ids, long numbers
+    re.compile(r"(?<!\d)\+?\d[\d -]{8,}\d(?!\d)"),  # phone numbers
+]
+
+
+def mask(text: str) -> str:
+    for r in _MASKS:
+        text = r.sub("[masked]", text)
+    return text
+
+
+# ---- live listen buffers (memory only: nothing is written to disk) -------------------------------------------------
+class ListenBuffers:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._chunks: dict[str, deque] = {}
+        self._touched: dict[str, float] = {}
+
+    def push(self, session: str, seq: int, data: bytes) -> None:
+        with self._lock:
+            q = self._chunks.setdefault(session, deque(maxlen=40))
+            q.append((seq, data))
+            self._touched[session] = time.time()
+
+    def after(self, session: str, seq: int) -> tuple[int, bytes]:
+        with self._lock:
+            q = self._chunks.get(session) or ()
+            got = [(s, d) for s, d in q if s > seq]
+        if not got:
+            return seq, b""
+        return got[-1][0], b"".join(d for _, d in got)
+
+    def drop(self, session: str) -> None:
+        with self._lock:
+            self._chunks.pop(session, None)
+            self._touched.pop(session, None)
+
+
+LISTEN = ListenBuffers()
+
+
+class EnrolIn(BaseModel):
+    enroll_token: str = Field(max_length=100)
+    device_code: str = Field(max_length=80)
+    device_pubkey: str = Field(max_length=64)
+    app_version: str = Field(default="", max_length=40)
+    hostname: str = Field(default="", max_length=200)
+    windows_user: str = Field(default="", max_length=200)
+    user_name: str = Field(default="", max_length=200)
+    user_email: str = Field(default="", max_length=320)
+
+
+def _log(db, request, org_id, action, target_id="", **detail):
+    db.add(AuditLog(admin_id=None, org_id=org_id, action=action, target_type="device", target_id=target_id, detail=detail,
+                    ip=security.client_ip(request)))
+
+
+def device_user_org(db: Session, dev: Device) -> tuple[User, Org]:
+    return db.get(User, dev.user_id), db.get(Org, dev.org_id)
+
+
+def policy_for(db: Session, signer, dev: Device) -> tuple[str, int]:
+    user, org = device_user_org(db, dev)
+    data, ver = pol.effective(db, org, user.id)
+    return pol.sign(signer, org.id, user.id, dev.id, data, ver), ver
+
+
+def find_or_make_user(db: Session, org_id: str, body: EnrolIn, team_id: str | None) -> User:
+    win = body.windows_user.strip().lower()
+    user = None
+    if win:
+        link = db.get(WindowsLogin, (org_id, win))
+        user = db.get(User, link.user_id) if link else None
+    email = body.user_email.strip().lower()
+    if user is None and email:
+        user = db.scalar(select(User).where(User.org_id == org_id, User.email == email))
+    if user is None:
+        name = body.user_name.strip() or (win.split("\\")[-1] if win else "") or body.hostname.strip() or "New agent"
+        user = User(org_id=org_id, name=name[:200], email=email)
+        db.add(user)
+        db.flush()
+    if win and not db.get(WindowsLogin, (org_id, win)):
+        db.add(WindowsLogin(org_id=org_id, windows_user=win, user_id=user.id))
+    if team_id and not db.get(UserTeam, user.id):
+        db.add(UserTeam(user_id=user.id, team_id=team_id))
+    return user
+
+
+def register(app: FastAPI, issue) -> None:
+    """`issue` is main's _issue(db, request, admin, user, device_code, features, days, replacing=None) -> License."""
+
+    def signer():
+        return app.state.keys
+
+    # ---- 1. enrolment -----------------------------------------------------------------------------------------
+    @app.post("/v2/agent/enrol")
+    def enrol(body: EnrolIn, request: Request, db: Session = Depends(get_db)):
+        ip = security.client_ip(request)
+        if security.ip_blocked(ip):
+            raise HTTPException(429, "Too many wrong attempts from this network. Try again later.")
+        bad = HTTPException(400, "This installer's enrol token is not valid any more. Ask your admin for a new installer.")
+        tok = db.scalar(select(EnrollToken).where(EnrollToken.token_hash == hash_token(body.enroll_token)))
+        now = datetime.now(timezone.utc)
+        if not tok or tok.revoked or (tok.expires_at and _aware(tok.expires_at) <= now):
+            security.ip_failed(ip)
+            raise bad
+        try:
+            pub = tokens.b64d(body.device_pubkey)
+            Ed25519PublicKey.from_public_bytes(pub)
+        except ValueError:
+            raise HTTPException(422, "Bad device key.") from None
+        q = update(EnrollToken).where(EnrollToken.id == tok.id)
+        if tok.max_uses:
+            q = q.where(EnrollToken.uses < tok.max_uses)
+        if db.execute(q.values(uses=EnrollToken.uses + 1)).rowcount != 1:
+            raise HTTPException(409, "This installer has been used on as many PCs as allowed. Ask your admin.")
+        user = find_or_make_user(db, tok.org_id, body, tok.team_id)
+        admin = db.get(AdminUser, tok.created_by)
+        # A reinstall on the same PC: the person's old license for this PC is replaced, so it does not take a second seat.
+        try:
+            devs = tokens.parse_device_code(body.device_code)
+        except tokens.DeviceCodeError as e:
+            raise HTTPException(422, str(e)) from None
+        grouped = "-".join("".join(devs)[i:i + 4] for i in range(0, len("".join(devs)), 4))
+        for old in db.scalars(select(License).where(License.user_id == user.id, License.status == "active", License.device_code == grouped)):
+            old.status, old.revoked_reason = "revoked", "enrolled again on the same PC"
+        for d in db.scalars(select(Device).where(Device.user_id == user.id, Device.device_code == grouped, Device.status == "active")):
+            d.status = "revoked"
+        db.flush()
+        lic = issue(db, request, admin, user, body.device_code, tok.features, tok.days)
+        org = db.get(Org, lic.org_id)
+        lic.online = True
+        lic.token = agent_api.short_token(lic, user, org, signer())
+        dev = Device(org_id=lic.org_id, user_id=user.id, license_id=lic.id, device_code=lic.device_code, pubkey=tokens.b64e(pub),
+                     app_version=body.app_version.strip(), last_seen_at=now, last_ip=ip, last_ts=0)
+        db.add(dev)
+        db.flush()
+        data, ver = pol.effective(db, org, user.id)
+        policy = pol.sign(signer(), org.id, user.id, dev.id, data, ver)
+        _log(db, request, org.id, "agent_enrol", dev.id, enroll_token=tok.name, user_id=user.id, hostname=body.hostname[:100])
+        db.commit()
+        return {"device_id": dev.id, "license_id": lic.id, "token": lic.token, "server_time": int(now.timestamp()),
+                "checkin_hours": settings.agent_checkin_hours, "license_end": _aware(lic.expires_at).isoformat(), "policy": policy}
+
+    # ---- 2. policy -----------------------------------------------------------------------------------------------
+    @app.post("/v2/agent/policy")
+    async def get_policy(request: Request, db: Session = Depends(get_db)):
+        dev, _ = await verify(request, db, 4096)
+        text, ver = policy_for(db, signer(), dev)
+        db.commit()
+        return {"policy": text, "ver": ver}
+
+    # ---- 3. events -----------------------------------------------------------------------------------------------
+    @app.post("/v2/agent/events")
+    async def events(request: Request, db: Session = Depends(get_db)):
+        dev, raw = await verify(request, db, 1024 * 1024)
+        try:
+            items = json.loads(raw).get("events")
+            if not isinstance(items, list) or len(items) > MAX_EVENTS:
+                raise ValueError
+        except (ValueError, AttributeError):
+            raise HTTPException(422, f"Send {{\"events\": [...]}} with at most {MAX_EVENTS} events.") from None
+        ids = [str(e.get("id", ""))[:64] for e in items if isinstance(e, dict)]
+        have = set(db.scalars(select(AgentEvent.id).where(AgentEvent.id.in_([i for i in ids if i])))) if ids else set()
+        acked = []
+        for e in items:
+            if not isinstance(e, dict):
+                continue
+            eid, etype = str(e.get("id", ""))[:64], str(e.get("type", ""))[:40]
+            if not eid:
+                continue
+            if eid not in have:
+                try:
+                    ts, seq = int(e.get("ts", 0)), int(e.get("seq", 0))
+                except (TypeError, ValueError):
+                    continue
+                body = e.get("body") if isinstance(e.get("body"), dict) else {}
+                db.add(AgentEvent(id=eid, org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, seq=seq,
+                                  type=etype if etype in EVENT_TYPES else "other." + safe(etype, 30), ts=ts, body=body))
+                have.add(eid)
+            acked.append(eid)
+        db.commit()
+        return {"acked": acked}
+
+    # ---- 4. logs -------------------------------------------------------------------------------------------------
+    @app.post("/v2/agent/logs")
+    async def logs(request: Request, name: str, day: str, db: Session = Depends(get_db)):
+        dev, raw = await verify(request, db, LOG_BYTES)
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            raise HTTPException(422, "day must be YYYY-MM-DD.")
+        fname = safe(name, 120)
+        folder = data_dir() / "logs" / safe(dev.org_id) / safe(dev.id)
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{day}_{fname}.gz"
+        path.write_bytes(raw)
+        row = db.scalar(select(AgentFile).where(AgentFile.device_id == dev.id, AgentFile.kind == "log", AgentFile.name == fname, AgentFile.day == day))
+        if row is None:
+            row = AgentFile(org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, kind="log", name=fname, day=day)
+            db.add(row)
+        row.path, row.size, row.sha256, row.complete, row.fmt = str(path), len(raw), hashlib.sha256(raw).hexdigest(), True, "gz"
+        row.created_at = datetime.now(timezone.utc)
+        db.commit()
+        return {"stored": True}
+
+    # ---- 5. heartbeat and commands ---------------------------------------------------------------------------------
+    @app.post("/v2/agent/heartbeat")
+    async def heartbeat(request: Request, db: Session = Depends(get_db)):
+        dev, raw = await verify(request, db, 16384)
+        try:
+            state = json.loads(raw or b"{}")
+            if not isinstance(state, dict):
+                raise ValueError
+        except ValueError:
+            raise HTTPException(422, "Bad heartbeat.") from None
+        now = datetime.now(timezone.utc)
+        live = db.get(AgentLive, dev.id)
+        if live is None:
+            live = AgentLive(device_id=dev.id, org_id=dev.org_id, user_id=dev.user_id)
+            db.add(live)
+        live.last_at, live.ip, live.user_id = now, security.client_ip(request), dev.user_id
+        live.state = {k: v for k, v in list(state.items())[:30] if isinstance(v, (str, int, float, bool, dict, list, type(None)))}
+        dev.last_seen_at, dev.last_ip = now, live.ip
+        if isinstance(state.get("app_version"), str) and state["app_version"]:
+            dev.app_version = state["app_version"][:40]
+        user, org = device_user_org(db, dev)
+        data, ver = pol.effective(db, org, user.id)
+        cmds = []
+        for c in db.scalars(select(AgentCommand).where(AgentCommand.device_id == dev.id, AgentCommand.done_at.is_(None))
+                            .order_by(AgentCommand.created_at)):
+            if c.expires_at and _aware(c.expires_at) <= now:
+                continue
+            if c.delivered_at and _aware(c.delivered_at) > now - timedelta(minutes=2):
+                continue  # sent a moment ago; give the PC time to answer
+            c.delivered_at = now
+            cmds.append({"id": c.id, "type": c.type, "args": c.args or {}})
+        out = {"server_time": int(now.timestamp()), "policy_ver": ver, "commands": cmds, "update": None}
+        ring = data["settings"].get("update_ring", "everyone")
+        rings = {"pilot": ("pilot", "everyone"), "everyone": ("everyone",)}.get(ring, ())
+        mine = version_tuple(str(state.get("app_version", "")))
+        best = None
+        for r in db.scalars(select(Release).where(Release.org_id == dev.org_id, Release.ring.in_(rings))) if rings else ():
+            if version_tuple(r.version) > mine and (best is None or version_tuple(r.version) > version_tuple(best.version)):
+                best = r
+        if best:
+            out["update"] = {"version": best.version, "sha256": best.sha256, "size": best.size, "notes": best.notes}
+        db.commit()
+        return out
+
+    @app.post("/v2/agent/command-result")
+    async def command_result(request: Request, db: Session = Depends(get_db)):
+        dev, raw = await verify(request, db, 8192)
+        try:
+            d = json.loads(raw)
+            c = db.get(AgentCommand, str(d["id"]))
+        except (ValueError, KeyError, TypeError):
+            raise HTTPException(422, "Bad command result.") from None
+        if c and c.device_id == dev.id and c.done_at is None:
+            c.done_at, c.ok, c.detail = datetime.now(timezone.utc), bool(d.get("ok")), str(d.get("detail", ""))[:500]
+        db.commit()
+        return {}
+
+    # ---- 6. recordings -----------------------------------------------------------------------------------------------
+    @app.post("/v2/agent/recordings")
+    async def recordings(request: Request, call_id: str, part: int, parts: int, sha256: str, format: str = "wav", start: int = 0,
+                         duration_s: int = 0, db: Session = Depends(get_db)):
+        dev, raw = await verify(request, db, PART_BYTES + 1024)
+        user, org = device_user_org(db, dev)
+        data, _ = pol.effective(db, org, user.id)
+        if data["settings"].get("recording", "never") == "never":
+            raise HTTPException(403, "Call recording is switched off for this person.")
+        if not (1 <= parts <= 10000 and 0 <= part < parts) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
+            raise HTTPException(422, "Bad part numbers or checksum.")
+        fmt = format if format in ("wav", "opus", "ogg", "webm") else "bin"
+        cid = safe(call_id, 80)
+        row = db.scalar(select(AgentFile).where(AgentFile.device_id == dev.id, AgentFile.kind == "recording", AgentFile.call_id == cid))
+        if row is None:
+            row = AgentFile(org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, kind="recording", call_id=cid, fmt=fmt,
+                            sha256=sha256, parts_total=parts, parts=[], start_ms=start, duration_s=max(0, duration_s), name=f"{cid}.{fmt}")
+            db.add(row)
+            db.flush()
+        if row.complete:
+            db.commit()
+            return {"received": list(range(row.parts_total)), "complete": True}
+        if row.sha256 != sha256 or row.parts_total != parts:  # the PC started over with a different file
+            row.sha256, row.parts_total, row.parts = sha256, parts, []
+        tmp = data_dir() / "parts" / row.id
+        tmp.mkdir(parents=True, exist_ok=True)
+        (tmp / f"{part:05d}").write_bytes(raw)
+        got = sorted(set(row.parts or []) | {part})
+        row.parts = got
+        if len(got) == parts:
+            when = datetime.fromtimestamp(start / 1000, timezone.utc) if start else datetime.now(timezone.utc)
+            folder = data_dir() / "recordings" / safe(dev.org_id) / when.strftime("%Y/%m/%d")
+            folder.mkdir(parents=True, exist_ok=True)
+            final = folder / f"{safe(dev.id, 36)}_{cid}.{fmt}"
+            h = hashlib.sha256()
+            with final.open("wb") as out:
+                for n in range(parts):
+                    chunk = (tmp / f"{n:05d}").read_bytes()
+                    h.update(chunk)
+                    out.write(chunk)
+            for f in tmp.iterdir():
+                f.unlink()
+            tmp.rmdir()
+            if h.hexdigest() != sha256:
+                final.unlink(missing_ok=True)
+                row.parts = []
+                db.commit()
+                raise HTTPException(422, "The recording did not arrive intact. Send it again.")
+            row.complete, row.path, row.size = True, str(final), final.stat().st_size
+        db.commit()
+        return {"received": got, "complete": row.complete}
+
+    # ---- 7. transcripts ------------------------------------------------------------------------------------------------
+    @app.post("/v2/agent/transcripts")
+    async def transcripts(request: Request, db: Session = Depends(get_db)):
+        dev, raw = await verify(request, db, 4 * 1024 * 1024)
+        try:
+            d = json.loads(raw)
+            cid = safe(str(d["call_id"]), 80)
+            segs_in = d.get("segments") or []
+            if not isinstance(segs_in, list):
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            raise HTTPException(422, "Bad transcript.") from None
+        segs = []
+        for s in segs_in[:5000]:
+            if not isinstance(s, dict):
+                continue
+            try:
+                segs.append({"speaker": "caller" if s.get("speaker") == "caller" else "agent", "start_ms": int(s.get("start_ms", 0)),
+                             "end_ms": int(s.get("end_ms", 0)), "text": mask(str(s.get("text", ""))[:2000]),
+                             "conf": float(s.get("conf", 0) or 0)})
+            except (TypeError, ValueError):
+                continue
+        row = db.scalar(select(Transcript).where(Transcript.device_id == dev.id, Transcript.call_id == cid))
+        if row is None:
+            row = Transcript(org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, call_id=cid)
+            db.add(row)
+        row.lang, row.segments = str(d.get("lang", "en"))[:10], segs
+        row.text = " ".join(s["text"] for s in segs)
+        db.commit()
+        return {"stored": True}
+
+    # ---- 8. live listen ---------------------------------------------------------------------------------------------------
+    @app.post("/v2/agent/listen/{session}")
+    async def listen_audio(session: str, request: Request, seq: int = 0, db: Session = Depends(get_db)):
+        dev, raw = await verify(request, db, 256 * 1024)
+        s = db.get(ListenSession, session)
+        db.commit()
+        if not s or s.device_id != dev.id or s.ended_at is not None:
+            return {"continue": False}
+        LISTEN.push(session, seq, raw)
+        return {"continue": True}
+
+    # ---- 9. updates ---------------------------------------------------------------------------------------------------------
+    @app.get("/v2/agent/update/{version}")
+    async def update_file(version: str, request: Request, db: Session = Depends(get_db)):
+        dev, _ = await verify(request, db, 0)
+        r = db.scalar(select(Release).where(Release.org_id == dev.org_id, Release.version == version, Release.ring != "off"))
+        db.commit()
+        if not r or not Path(r.path).exists():
+            raise HTTPException(404, "No such release.")
+        return FileResponse(r.path, filename=r.filename or f"ClearSpeak-{r.version}.exe", media_type="application/octet-stream")
+
+
+def queue_command(db: Session, dev: Device, ctype: str, args: dict, admin: AdminUser | None, hours: int | None = 24) -> AgentCommand:
+    """Sign-out never expires; others (a message, a log request) are dropped after `hours` if the PC never came online."""
+    if ctype not in COMMANDS:
+        raise HTTPException(422, "Unknown command.")
+    exp = None if ctype == "sign_out" or hours is None else datetime.now(timezone.utc) + timedelta(hours=hours)
+    c = AgentCommand(org_id=dev.org_id, device_id=dev.id, type=ctype, args=args, created_by=admin.id if admin else None, expires_at=exp)
+    db.add(c)
+    db.flush()
+    return c
+
+
+def is_online(live: AgentLive | None) -> bool:
+    return bool(live and _aware(live.last_at) > datetime.now(timezone.utc) - timedelta(seconds=ONLINE_SECONDS))

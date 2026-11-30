@@ -437,6 +437,9 @@ def create_app(signer: KeyProvider, create_tables: bool = False, gateway=None, m
     from .web import register
 
     agent_api.register(app, _issue)
+    from .agent2 import api as agent2_api
+
+    agent2_api.register(app, _issue)
     helpers = register(app, _issue, _supersede, get_gateway)
     if app.state.mode == "cloud":
         from .cloud import servers, web as cloud_web

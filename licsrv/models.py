@@ -216,3 +216,7 @@ class CloudLink(Base):
     last_checkin_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str] = mapped_column(String(500), default="")
     last_ts: Mapped[int] = mapped_column(Integer, default=0)  # newest request time sent; each request must be newer
+
+
+# Agent API v2 tables live in their own module; importing it registers them with the same metadata.
+from .agent2 import models as _agent2_models  # noqa: E402,F401

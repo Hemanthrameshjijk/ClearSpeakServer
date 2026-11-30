@@ -10,7 +10,7 @@
 {% else %}
 <div class="card"><div class="seats">
  <div><div class="num">{{ st.used }}<small> / {{ st.seats }}</small></div><div class="muted small" style="margin-top:6px">{{ st.used }} / {{ st.seats }} seats in use</div></div>
- {% if st.seats %}{{ m.meter(st.used, st.seats) }}{% else %}<p class="muted" style="margin:0">No seats yet. {% if is_owner %}<a href="/billing">Buy seats</a>{% else %}Ask the owner to buy seats.{% endif %}</p>{% endif %}
+ {% if st.seats %}{{ m.meter(st.used, st.seats) }}{% else %}<p class="muted" style="margin:0">No seats yet. {% if onprem %}Seats come from your ClearSpeak plan: see <a href="/plan">Plan and licence</a>.{% elif is_owner %}<a href="/billing">Buy seats</a>{% else %}Ask the owner to buy seats.{% endif %}</p>{% endif %}
 </div></div>
 <div class="grid">
  <div class="stat"><b>{{ users }}</b><span>active people</span></div>

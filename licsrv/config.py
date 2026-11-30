@@ -55,6 +55,13 @@ class Settings(BaseSettings):
     cloud_url: str = "https://clearspeak.quantanex.io"
     server_key_file: Path = Path("server.key")
     server_checkin_hours: int = 12
+    # Agent API v2: where uploaded logs, recordings and releases are kept, and how long data stays (days).
+    data_dir: Path = Path("data")
+    keep_events_days: int = 365
+    keep_perf_days: int = 30
+    keep_logs_days: int = 30
+    keep_recordings_days: int = 30
+    keep_transcripts_days: int = 90
 
 
 settings = Settings()
