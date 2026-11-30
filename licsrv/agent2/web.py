@@ -628,8 +628,20 @@ def register(app: FastAPI, h) -> None:
         db, admin, _ = s
         f = recording(db, admin, rec_id)
         t = db.scalar(select(Transcript).where(Transcript.device_id == f.device_id, Transcript.call_id == f.call_id))
+        summary = call_summary(db, f)
         return h.page(request, "a2_recording.html", {"_s": s, "f": f, "t": t, "person": names(db, admin.org_id).get(f.user_id, "?"),
-                                                     "rights": roles.rights(db, admin), "msg": msg})
+                                                     "rights": roles.rights(db, admin), "msg": msg, "summary": summary})
+
+    def call_summary(db, f: AgentFile) -> dict | None:
+        """The PC's call.summary event for this recording (same call id), when it has arrived."""
+        q = select(AgentEvent).where(AgentEvent.device_id == f.device_id, AgentEvent.type.in_(["call.summary", "call.quality"]))
+        if f.start_ms:
+            q = q.where(AgentEvent.ts >= f.start_ms - 86_400_000, AgentEvent.ts <= f.start_ms + 2 * 86_400_000)
+        out = {}
+        for e in db.scalars(q.order_by(AgentEvent.ts.desc()).limit(2000)):
+            if (e.body or {}).get("call_id") == f.call_id:
+                out[e.type] = e.body
+        return out or None
 
     @app.get("/recordings/{rec_id}/audio")
     def recording_audio(rec_id: str, request: Request, download: int = 0):

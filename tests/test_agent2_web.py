@@ -217,3 +217,21 @@ def test_retention_keeps_held_recordings(setup, tmp_path):
         db.commit()
         out = worker.sweep(db)
     assert out["files"] == 1 and keep.exists() and not gone.exists()
+
+
+def test_recording_page_shows_its_call_summary(setup):
+    world, agent, owner = setup
+    with SessionLocal() as db:
+        dev = db.get(Device, agent.dev)
+        pol.save(db, dev.org_id, "org", dev.org_id, {"settings": {"recording": "always"}}, None)
+        db.commit()
+    blob = b"RIFF" + bytes(500)
+    sha = hashlib.sha256(blob).hexdigest()
+    agent.call("POST", f"/v2/agent/recordings?call_id=same-1&part=0&parts=1&sha256={sha}&start=1796000000000&duration_s=30", blob,
+               content_type="application/octet-stream")
+    agent.call("POST", "/v2/agent/events", {"events": [{"id": "s1", "seq": 1, "type": "call.summary", "ts": 1796000030000,
+                                                        "body": {"call_id": "same-1", "apps": ["Teams.exe"], "features_pct": {"nc": 100}}}]})
+    with SessionLocal() as db:
+        rid = db.query(AgentFile).filter(AgentFile.call_id == "same-1").one().id
+    page = owner.get(f"/recordings/{rid}").text
+    assert "About this call" in page and "Teams.exe" in page and "100%" in page

@@ -10,6 +10,12 @@
 <div class="row" style="margin-top:12px">{% if "download" in rights %}<a class="btn alt" href="/recordings/{{ f.id }}/audio?download=1">Download</a>{% endif %}
 {% if is_owner or admin.role == "admin" %}<form method="post" action="/recordings/{{ f.id }}/hold"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt">{{ "Remove legal hold" if f.legal_hold else "Legal hold" }}</button></form>{% endif %}
 {% if "delete" in rights and not f.legal_hold %}<form method="post" action="/recordings/{{ f.id }}/delete" onsubmit="return confirm('Delete this recording for good?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="bad">Delete</button></form>{% endif %}</div></div>
+{% if summary %}{% set cs = summary.get("call.summary") or {} %}{% set cq = summary.get("call.quality") or {} %}<div class="card"><h3>About this call</h3><dl class="facts">
+{% if cs.apps %}<dt>Call app</dt><dd>{{ cs.apps | join(", ") }}</dd>{% endif %}
+{% for f, pct in (cs.features_pct or {}).items() %}<dt>{{ f | feature }}</dt><dd>on {{ pct | round | int }}% of the call</dd>{% endfor %}
+{% if cs.accent_voice %}<dt>Accent voice</dt><dd>{{ cs.accent_voice }}</dd>{% endif %}
+{% if cq.latency_p95_ms is defined %}<dt>Delay (95%)</dt><dd>{{ cq.latency_p95_ms }} ms</dd>{% endif %}
+{% if cq.dropouts is defined %}<dt>Dropouts</dt><dd>{{ cq.dropouts }}</dd>{% endif %}</dl></div>{% endif %}
 <div class="card"><h3>Transcript</h3>{% if t and t.segments %}<div id="tr">{% for sg in t.segments %}<p class="seg-line" data-t="{{ sg.start_ms / 1000 }}" style="cursor:pointer;margin:4px 0">
 <span class="muted small mono">{{ (sg.start_ms // 1000) | mmss }}</span> <b>{{ "Agent" if sg.speaker == "agent" else "Caller" }}:</b> {{ sg.text }}</p>{% endfor %}</div>
 {% else %}<p class="muted">No transcript for this call.</p>{% endif %}</div>
