@@ -38,8 +38,17 @@ Shared by both: `licsrv/*.py` (people, licenses, devices, the agent API, the por
 `docs/token-spec.md`; `scripts/make_cloud_key.py` makes the Cloud's online key so the root key can stay offline.
 `LICSRV_EXPECTED_PUBLIC_KEY` (the root public key in the app) is required in both modes.
 
+## Agent API v2 and the Admin Panel
+
+`licsrv/agent2/` (contract: `docs/agent-api-v2.md`) adds, without changing any v1 table or route: enrolment by installer
+setting (no per-agent code), teams, Supervisor and Auditor roles, signed policies, events, app logs, live agents and
+commands, live listen, recordings with transcripts and rights, reports, release rings and an hourly retention clean-up.
+Pages: Live agents, Teams and roles, Policies, Downloads, Logs, Reports, Recordings, Updates.
+Tools: `scripts/clearspeak_admin.py` (status, backup, reset-owner, support-bundle, cleanup).
+Installers: `deploy/onprem/` (Linux, Docker) and `deploy/onprem-windows/` (Windows Server, NSSM service).
+
 ## What is not built yet
 
-The rest of the on-prem plan: teams and roles (Supervisor, Auditor), signed policies, enrol tokens, the live agent
-WebSocket, event/log/recording uploads, reports, release rings, SSO/AD, the Windows Server installer and the agent MSI.
-Tables come from migrations: `alembic upgrade head` before starting (the Dockerfile does this).
+Owner 2FA and AD/LDAP/SSO sign-in, a Settings page (SMTP, retention per org), the agent MSI, Opus compression and
+per-recording encryption on the PC (recordings travel as WAV over HTTPS and are kept on the server's disk).
+Tables come from migrations: `alembic upgrade head` before starting (the Dockerfile and install.ps1 do this).
