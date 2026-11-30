@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block title %}Admin Server code - ClearSpeak{% endblock %}
+{% block body %}
+<p style="margin-bottom:10px"><a href="/orgs/{{ org.id }}">{{ org.name }}</a></p>
+<div class="card" style="max-width:760px">
+<div class="note ok"><span><b>Admin Server activation code for {{ org.name }}</b>. It is shown only now: copy it before leaving this page.</span></div>
+<label for="code">Activation code</label>
+<input id="code" class="mono" readonly value="{{ code }}" onclick="this.select()" style="font-size:28px;letter-spacing:.12em;width:100%;text-align:center;padding:14px">
+<div class="row" style="margin-top:12px"><button type="button" data-copy="#code">Copy code</button><a class="btn alt" href="/orgs/{{ org.id }}">Back to {{ org.name }}</a></div>
+<dl class="facts" style="margin-top:18px"><dt>Use before</dt><dd>{{ row.expires_at.strftime("%d %b %Y, %H:%M") }} UTC, once only</dd>
+<dt>ClearSpeak Cloud address</dt><dd class="mono">{{ cloud_url }}</dd></dl>
+<p class="muted small" style="margin:16px 0 0">Send the code to the customer's IT team with the Admin Server installer. On the server they open
+<b>https://&lt;their server&gt;/setup</b>, create the owner sign-in and type the code. The server then gets its certificate and checks in every
+day; it shows up on this organisation's page.</p></div>{% endblock %}

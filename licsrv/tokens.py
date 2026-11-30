@@ -11,7 +11,7 @@ import base64
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -105,6 +105,7 @@ class Payload:
     email: str = ""  # optional: shown in the app; left out of the token when empty
     orgname: str = ""  # optional: the organisation's name, shown in the app
     lend: int = 0  # optional: when the license itself ends (unix s). Online licenses get a short `exp`, renewed at each check-in.
+    oc: list[str] = field(default_factory=list)  # optional: certificate chain when an Admin Server or a Cloud key signed it
 
     def to_bytes(self) -> bytes:
         d = {
@@ -117,11 +118,16 @@ class Payload:
             d["orgname"] = self.orgname
         if self.lend:
             d["lend"] = self.lend
+        if self.oc:
+            d["oc"] = list(self.oc)
         return json.dumps(d, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode("utf-8")
 
 
-def build_token(payload: Payload, sign) -> str:
-    """`sign` is a callable bytes -> 64-byte Ed25519 signature (a KeyProvider.sign)."""
+def build_token(payload: Payload, sign, chain: list[str] | tuple = ()) -> str:
+    """`sign` is a callable bytes -> 64-byte Ed25519 signature (a KeyProvider.sign). `chain`: the certificates that
+    lead from the root key to the signing key (empty when the root key itself signs)."""
+    if chain:
+        payload.oc = list(chain)
     body = payload.to_bytes()
     return f"{PREFIX}{b64e(body)}.{b64e(sign(body))}"
 
@@ -130,23 +136,127 @@ class TokenError(ValueError):
     pass
 
 
-def verify_token(token: str, public_key: bytes, current_devices: list[str], now: int) -> Payload:
-    """Reference verifier (the app has the Rust twin). Raises TokenError with the reason."""
-    t = token.strip()
-    if not t.startswith(PREFIX) or t.count(".") != 2:
+def _split(text: str, prefix: str) -> tuple[bytes, bytes]:
+    t = text.strip()
+    if not t.startswith(prefix) or t.count(".") != 2:
         raise TokenError("malformed")
     _, body_b64, sig_b64 = t.split(".")
     try:
-        body, sig = b64d(body_b64), b64d(sig_b64)
+        return b64d(body_b64), b64d(sig_b64)
+    except ValueError:
+        raise TokenError("malformed") from None
+
+
+def _check_sig(public_key: bytes, sig: bytes, body: bytes, error: str) -> None:
+    try:
         Ed25519PublicKey.from_public_bytes(public_key).verify(sig, body)
     except (InvalidSignature, ValueError):
+        raise TokenError(error) from None
+
+
+# ---- certificates: the licence chain -------------------------------------------------------------------------
+# CLNCRT1.<base64url payload>.<base64url signature>. The root key (its public half is built into the app) signs
+# "cloud" certificates (ClearSpeak Cloud's online signing key) and "org" certificates (one customer's Admin Server).
+# A cloud key may sign org certificates. The key at the end of the chain signs tokens.
+CERT_PREFIX = "CLNCRT1."
+SKEW = 86400  # one day of clock difference allowed, as for tokens
+MAX_CHAIN = 2
+
+
+@dataclass
+class Cert:
+    kind: str  # cloud | org
+    key: str  # base64url, 32-byte Ed25519 public key of the holder
+    iat: int
+    exp: int
+    cid: str = ""
+    org: str = ""  # org certificates: the one organisation the holder may license
+    orgname: str = ""
+    feat: list[str] = field(default_factory=list)  # org: features the holder may put in tokens
+    seats: int = 0  # org: seats bought (the Admin Server enforces it; the app cannot count)
+    tdays: int = 0  # org: longest token the holder may sign, in days
+    v: int = 1
+
+    def to_bytes(self) -> bytes:
+        d = {"v": self.v, "kind": self.kind, "key": self.key, "iat": self.iat, "exp": self.exp}
+        if self.cid:
+            d["cid"] = self.cid
+        if self.kind == "org":
+            d.update(org=self.org, feat=sorted(self.feat), seats=self.seats, tdays=self.tdays)
+            if self.orgname:
+                d["orgname"] = self.orgname
+        return json.dumps(d, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode("utf-8")
+
+    def public_key(self) -> bytes:
+        return b64d(self.key)
+
+
+def build_cert(cert: Cert, sign) -> str:
+    body = cert.to_bytes()
+    return f"{CERT_PREFIX}{b64e(body)}.{b64e(sign(body))}"
+
+
+def parse_cert(text: str, issuer_key: bytes) -> Cert:
+    """Checks the signature with `issuer_key` and returns the certificate (raises TokenError("bad certificate"))."""
+    try:
+        body, sig = _split(text, CERT_PREFIX)
+    except TokenError:
+        raise TokenError("bad certificate") from None
+    _check_sig(issuer_key, sig, body, "bad certificate")
+    try:
+        d = json.loads(body)
+        c = Cert(kind=d["kind"], key=d["key"], iat=int(d["iat"]), exp=int(d["exp"]), cid=d.get("cid", ""), org=d.get("org", ""),
+                 orgname=d.get("orgname", ""), feat=list(d.get("feat", [])), seats=int(d.get("seats", 0)), tdays=int(d.get("tdays", 0)),
+                 v=d.get("v"))
+        if c.v != 1 or c.kind not in ("cloud", "org") or len(c.public_key()) != 32:
+            raise ValueError
+        if c.kind == "org" and (not c.org or c.tdays <= 0):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise TokenError("bad certificate") from None
+    return c
+
+
+def resolve_chain(chain: list[str], root_key: bytes) -> tuple[bytes, Cert | None, Cert | None]:
+    """Walks the chain from the root key. Returns (key that must have signed the token, last certificate, org certificate).
+    Each certificate must have been made while its issuer's certificate was valid; root -> cloud -> org, at most 2 long."""
+    if len(chain) > MAX_CHAIN:
+        raise TokenError("bad certificate")
+    issuer, parent, org = root_key, None, None
+    for text in chain:
+        c = parse_cert(text, issuer)
+        if parent is not None:
+            if parent.kind != "cloud" or c.kind != "org" or not (parent.iat - SKEW <= c.iat <= parent.exp):
+                raise TokenError("bad certificate")
+        if c.kind == "org":
+            org = c
+        issuer, parent = c.public_key(), c
+    return issuer, parent, org
+
+
+def verify_token(token: str, public_key: bytes, current_devices: list[str], now: int) -> Payload:
+    """Reference verifier (the app has the Rust twin). `public_key` is the root key. Raises TokenError with the reason."""
+    body, sig = _split(token, PREFIX)
+    try:
+        d = json.loads(body)
+        if not isinstance(d, dict):
+            raise ValueError
+        chain = d.get("oc") or []
+        if not isinstance(chain, list) or not all(isinstance(x, str) for x in chain):
+            raise ValueError
+    except ValueError:
         raise TokenError("bad signature") from None
-    d = json.loads(body)
+    signer, last, org = resolve_chain(chain, public_key)
+    _check_sig(signer, sig, body, "bad signature")
     if d.get("v") != 1:
         raise TokenError("unsupported version")
     p = Payload(lid=d["lid"], org=d["org"], uid=d["uid"], name=d["name"], dev=d["dev"], feat=d["feat"], iat=d["iat"], exp=d["exp"], min=d["min"],
-                email=d.get("email", ""), orgname=d.get("orgname", ""), lend=d.get("lend", 0))
-    if now < p.iat - 86400:
+                email=d.get("email", ""), orgname=d.get("orgname", ""), lend=d.get("lend", 0), oc=list(chain))
+    if last is not None and not (last.iat - SKEW <= p.iat <= last.exp):
+        raise TokenError("bad certificate")
+    if org is not None and (p.org != org.org or not set(p.feat) <= set(org.feat) or p.exp - p.iat > org.tdays * 86400):
+        raise TokenError("not allowed by certificate")
+    if now < p.iat - SKEW:
         raise TokenError("not yet valid")
     if now >= p.exp:
         raise TokenError("expired")

@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Plan and licence - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Plan and licence</h1><p>Your plan comes from ClearSpeak. This Admin Server checks in with ClearSpeak Cloud every day to renew its certificate; it sends only seat counts and health.</p></div>
+<a class="btn alt" href="/setup">Activate with a new code</a></div>{% endblock %}
+{% block body %}
+{% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+{% if problem %}<div class="note bad">{{ problem }}</div>{% endif %}
+{% if link.message %}<div class="note warn">{{ link.message }}</div>{% endif %}
+{% set ent = link.entitlement or {} %}
+<div class="grid"><div class="stat"><b>{{ seats_used }} / {{ ent.seats or 0 }}</b><span>seats in use</span></div>
+<div class="stat"><b>{{ ent.paid_until[:10] if ent.paid_until else "-" }}</b><span>plan valid until</span></div>
+<div class="stat"><b>{{ link.cert_exp | day }}</b><span>certificate valid until</span></div>
+<div class="stat"><b>{{ link.status }}</b><span>link to ClearSpeak</span></div></div>
+<div class="card"><h3>Licence</h3><dl class="facts">
+<dt>Organisation</dt><dd>{{ ent.name or "-" }}</dd>
+<dt>Features</dt><dd>{{ m.feature_chips(ent.features or []) }}</dd>
+<dt>Longest license</dt><dd>{{ ent.token_days or "-" }} days</dd>
+<dt>Last check-in</dt><dd>{{ link.last_checkin_at.strftime("%d %b %Y, %H:%M") ~ " UTC" if link.last_checkin_at else "never" }}</dd>
+{% if link.last_error %}<dt>Last problem</dt><dd class="bad">{{ link.last_error }}</dd>{% endif %}
+<dt>ClearSpeak Cloud</dt><dd class="mono">{{ link.cloud_url }}</dd></dl>
+<form method="post" action="/plan/checkin" style="margin-top:14px"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Check in now</button></form></div>
+<div class="card"><h3>No internet on this server?</h3>
+<p class="muted">Renew by file every few weeks: download a request, take it to any PC with internet and send it to ClearSpeak (or paste it into the ClearSpeak portal if you have a sign-in there), then import the answer here.</p>
+<p><a class="btn alt" href="/plan/request">Download renewal request</a></p>
+<form method="post" action="/plan/import"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="ans">Renewal answer (starts with CLNRSP1.)</label><textarea id="ans" name="answer" rows="5" class="mono" style="width:100%"></textarea>
+<button style="margin-top:8px">Import renewal answer</button></form></div>{% endblock %}

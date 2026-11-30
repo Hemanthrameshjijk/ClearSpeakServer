@@ -30,8 +30,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from . import security, service, tokens
+from . import keys, security, service, tokens
 from .config import settings
+from .onprem.link import NotActivated
 from .db import get_db
 from .models import ActivationCode, AdminUser, AuditLog, Device, License, Org, User
 
@@ -88,14 +89,14 @@ def _log(db: Session, request: Request, admin: AdminUser | None, org_id: str | N
                     detail=detail, ip=security.client_ip(request)))
 
 
-def short_token(lic: License, user: User, org: Org, sign, now: int | None = None) -> str:
+def short_token(lic: License, user: User, org: Org, signer, now: int | None = None) -> str:
     """A token for an online license: valid for the organisation's grace days, never past the license's own end."""
     now = int(time.time()) if now is None else now
     lend = int(_aware(lic.expires_at).timestamp())
     grace = max(1, org.grace_days or settings.agent_default_grace_days)
     payload = tokens.Payload(lid=lic.id, org=lic.org_id, uid=lic.user_id, name=user.name, dev=list(lic.devices), feat=list(lic.features),
                              iat=now, exp=min(lend, now + grace * 86400), email=user.email or "", orgname=org.name, lend=lend)
-    return tokens.build_token(payload, sign)
+    return tokens.build_token(payload, signer.sign, keys.chain_of(signer))
 
 
 def online_status(dev: Device) -> bool:
@@ -153,9 +154,6 @@ def set_agent_settings(org: Org, grace_days: int, message: str | None) -> None:
 def register(app: FastAPI, issue) -> None:
     """`issue` is main's _issue(db, request, admin, user, device_code, features, days) -> License."""
 
-    def sign(body: bytes) -> bytes:
-        return app.state.keys.sign(body)
-
     # ---- app side -----------------------------------------------------------------------------------------
     @app.post("/v1/agent/activate")
     def activate(body: ActivateIn, request: Request, db: Session = Depends(get_db)):
@@ -185,7 +183,7 @@ def register(app: FastAPI, issue) -> None:
         lic = issue(db, request, admin, user, body.device_code, row.features, row.days)
         org = db.get(Org, lic.org_id)
         lic.online = True
-        lic.token = short_token(lic, user, org, sign)
+        lic.token = short_token(lic, user, org, app.state.keys)
         dev = Device(org_id=lic.org_id, user_id=user.id, license_id=lic.id, device_code=lic.device_code, pubkey=tokens.b64e(pub),
                      app_version=body.app_version.strip(), last_seen_at=now, last_ip=ip, last_ts=0)  # 0: the PC's clock may run behind the server's
         db.add(dev)
@@ -257,8 +255,11 @@ def register(app: FastAPI, issue) -> None:
             if dev.license_id != lic.id:
                 dev.license_id = lic.id
             lic.online = True
-            lic.token = short_token(lic, user, org, sign, now)
-            out["token"] = lic.token
+            try:
+                lic.token = short_token(lic, user, org, app.state.keys, now)
+                out["token"] = lic.token
+            except NotActivated:
+                pass  # Admin Server without a valid certificate: the PC keeps the token it has and asks again later
             out["license_end"] = _aware(lic.expires_at).isoformat()
         db.commit()
         return out

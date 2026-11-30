@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import billing, security, service, tokens
+from . import billing, keys, security, service, tokens
 from .config import settings
 from .db import Base, engine, get_db
 from .keys import KeyProvider
@@ -110,12 +110,29 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.r
        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 
 
-def create_app(keys: KeyProvider, create_tables: bool = False, gateway=None) -> FastAPI:
-    app = FastAPI(title="ClearSpeak license server", docs_url=None, redoc_url=None)
-    app.state.keys = keys
+def create_app(signer: KeyProvider, create_tables: bool = False, gateway=None, mode: str | None = None) -> FastAPI:
+    """`mode` cloud = ClearSpeak Cloud (Super Admin); onprem = a customer's Admin Server, whose `signer` is an
+    onprem.link.ServerSigner (server key + certificate chain from the Cloud)."""
+    mode = mode or settings.mode
+    if mode not in ("cloud", "onprem"):
+        raise RuntimeError(f"LICSRV_MODE must be cloud or onprem, not {mode!r}")
+    app = FastAPI(title="ClearSpeak license server" if mode == "cloud" else "ClearSpeak Admin Server", docs_url=None, redoc_url=None)
+    app.state.keys = signer
     app.state.gateway = gateway
+    app.state.mode = mode
     if create_tables:
         Base.metadata.create_all(engine)
+    # An Admin Server makes licenses only while it holds a valid certificate from the Cloud; the admin hears why not.
+    problem = getattr(signer, "problem", None)
+    service.issue_guard = problem if mode == "onprem" and callable(problem) else None
+
+    from .onprem.link import NotActivated
+
+    @app.exception_handler(NotActivated)
+    async def not_activated(request: Request, exc: NotActivated):
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse({"detail": str(exc)}, status_code=503)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -160,7 +177,7 @@ def create_app(keys: KeyProvider, create_tables: bool = False, gateway=None) -> 
         org = db.get(Org, user.org_id)
         payload = tokens.Payload(lid=lid, org=user.org_id, uid=user.id, name=user.name, dev=devs, feat=feats, iat=now, exp=now + days * 86400,
                                  email=user.email or "", orgname=org.name if org else "")
-        token = tokens.build_token(payload, app.state.keys.sign)
+        token = tokens.build_token(payload, app.state.keys.sign, keys.chain_of(app.state.keys))
         lic = License(id=lid, org_id=user.org_id, user_id=user.id, device_code=_group("".join(devs)),
                       devices=devs, features=feats, issued_at=datetime.fromtimestamp(now, timezone.utc),
                       expires_at=datetime.fromtimestamp(now + days * 86400, timezone.utc), issued_by=admin.id, token=token)
@@ -175,7 +192,7 @@ def create_app(keys: KeyProvider, create_tables: bool = False, gateway=None) -> 
     @app.get("/v1/public-key")
     def public_key():
         pk = app.state.keys.public_key()
-        return {"hex": pk.hex(), "b64url": tokens.b64e(pk)}
+        return {"hex": pk.hex(), "b64url": tokens.b64e(pk), "chain": keys.chain_of(app.state.keys)}
 
     # ---- auth ---------------------------------------------------------------------------------------------
     @app.post("/v1/auth/login")
@@ -420,7 +437,16 @@ def create_app(keys: KeyProvider, create_tables: bool = False, gateway=None) -> 
     from .web import register
 
     agent_api.register(app, _issue)
-    register(app, _issue, _supersede, get_gateway)
+    helpers = register(app, _issue, _supersede, get_gateway)
+    if app.state.mode == "cloud":
+        from .cloud import servers, web as cloud_web
+
+        servers.register(app)
+        cloud_web.register(app, helpers)
+    else:
+        from .onprem import web as onprem_web
+
+        onprem_web.register(app, helpers)
     return app
 
 

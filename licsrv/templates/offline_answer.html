@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block title %}Offline renewal - ClearSpeak{% endblock %}
+{% block body %}
+<p style="margin-bottom:10px"><a href="/orgs/{{ org.id }}">{{ org.name }}</a></p>
+<div class="card" style="max-width:820px">
+<div class="note ok"><span><b>Renewal answer for {{ dep.hostname or "the Admin Server" }}</b>{% if dep.cert_exp %}: certificate valid until {{ dep.cert_exp | day }}{% endif %}.</span></div>
+<label for="ans">Answer (give this back to the customer)</label>
+<textarea id="ans" class="mono" readonly rows="8" style="width:100%" onclick="this.select()">{{ answer }}</textarea>
+<div class="row" style="margin-top:12px"><button type="button" data-copy="#ans">Copy answer</button><a class="btn alt" href="/orgs/{{ org.id }}">Back</a></div>
+<p class="muted small" style="margin:16px 0 0">On the Admin Server: <b>Plan and licence</b> &rarr; <b>Import renewal answer</b>, paste it, save.</p></div>{% endblock %}

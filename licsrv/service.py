@@ -15,6 +15,8 @@ from .config import settings
 from .models import AdminUser, License, Org
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# On an Admin Server: a callable returning why licenses cannot be made now ("" = they can). Set by create_app.
+issue_guard = None
 
 
 def aware(d: datetime | None) -> datetime | None:
@@ -140,6 +142,8 @@ def check_can_issue(db: Session, org: Org, features: list[str], days: int, repla
     """Raises if the organisation may not get another license; returns the days to put in the token (capped to what is paid)."""
     if org.status != "active":
         raise HTTPException(403, "This organisation is switched off. Contact ClearSpeak support.")
+    if issue_guard is not None and (why := issue_guard()):
+        raise HTTPException(503, why)
     until = aware(org.paid_until)
     now = datetime.now(timezone.utc)
     if not until or until <= now:
@@ -152,6 +156,8 @@ def check_can_issue(db: Session, org: Org, features: list[str], days: int, repla
     seats = seats_now(org)
     if used >= seats:
         raise HTTPException(402, f"All {seats} seats are in use. Add seats on the Billing page or revoke a license.")
+    if issue_guard is not None:
+        days = min(days, org.token_days or days)  # an Admin Server's certificate caps every license's length
     return max(1, min(days, int((until - now).total_seconds() // 86400)))
 
 

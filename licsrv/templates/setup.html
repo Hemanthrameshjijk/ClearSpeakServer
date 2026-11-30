@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block title %}Set up this Admin Server - ClearSpeak{% endblock %}
+{% macro setup_form() %}
+{% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+<form method="post" action="/setup">{% if csrf %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endif %}
+{% if first %}
+<div class="field"><label for="nm">Owner's name</label><input id="nm" name="name" required value="{{ name }}" style="width:100%"></div>
+<div class="field"><label for="em">Owner's email (this is the sign-in)</label><input id="em" name="email" type="email" required autocomplete="username" value="{{ email }}" style="width:100%"></div>
+<div class="field"><label for="pw">Password (12 characters or more)</label><input id="pw" name="password" type="password" required minlength="12" autocomplete="new-password" style="width:100%"></div>
+<div class="field"><label for="pw2">Password again</label><input id="pw2" name="again" type="password" required minlength="12" autocomplete="new-password" style="width:100%"></div>
+{% endif %}
+<div class="field"><label for="code">Activation code from ClearSpeak</label><input id="code" name="code" required class="mono" placeholder="XXXX-XXXX-XXXX" style="width:100%;font-size:18px;letter-spacing:.08em"></div>
+<div class="field"><label for="cu">ClearSpeak Cloud address</label><input id="cu" name="cloud_url" value="{{ cloud_url }}" class="mono" style="width:100%">
+<div class="hint">This server needs to reach it over HTTPS (port 443, outbound only). Nothing about your agents or calls is sent: only seat counts and health.</div></div>
+<button class="block">Activate this Admin Server</button></form>
+{% endmacro %}
+{% block solo %}<div class="card" style="padding:28px">
+<h1 style="font-size:22px;margin-bottom:4px">Set up this Admin Server</h1><p class="muted">Create the owner's sign-in and connect to ClearSpeak with your activation code.</p>
+{{ setup_form() }}</div>{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Activate this Admin Server</h1><p>Enter a new activation code from ClearSpeak (for example after a reinstall, or after ClearSpeak switched the server off and on).</p></div></div>{% endblock %}
+{% block body %}<div class="card" style="max-width:640px">{{ setup_form() }}</div>{% endblock %}

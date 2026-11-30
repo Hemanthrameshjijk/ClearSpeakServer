@@ -8,6 +8,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="LICSRV_", env_file=".env", extra="ignore")
 
+    # cloud = ClearSpeak Cloud (Super Admin: sells, makes customers, certifies Admin Servers).
+    # onprem = a customer's Admin Server: one organisation, signs its agents' licenses under a certificate from the Cloud.
+    mode: str = "cloud"
     database_url: str = "sqlite:///./licsrv.db"
     # Signing key: an encrypted file made by scripts/newkey.py, opened with the passphrase.
     signing_key_file: Path = Path("signing.key")
@@ -44,6 +47,14 @@ class Settings(BaseSettings):
     agent_default_grace_days: int = 3  # a PC that has not checked in for this long stops working (per org, changeable)
     agent_min_version: str = ""  # apps older than this are asked to update ("" = no minimum)
     activation_code_hours: int = 72  # an unused activation code stops working after this long
+    # Cloud: optional certificate chain (text file, one CLNCRT1 per line) when the online key is not the root key itself
+    # (made by scripts/make_cloud_key.py). The root key can then stay offline.
+    chain_file: Path | None = None
+    server_code_hours: int = 72  # an unused Admin Server activation code stops working after this long
+    # On-prem: where ClearSpeak Cloud is, this server's own key, and how often it checks in.
+    cloud_url: str = "https://clearspeak.quantanex.io"
+    server_key_file: Path = Path("server.key")
+    server_checkin_hours: int = 12
 
 
 settings = Settings()

@@ -1,0 +1,39 @@
+# ClearSpeak Admin Server: app + PostgreSQL + Caddy (HTTPS). Settings come from .env next to this file (install.sh makes it).
+# Agents and admins reach https://<LICSRV_HOSTNAME>; the server reaches ClearSpeak Cloud over outbound HTTPS only.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: licsrv
+      POSTGRES_USER: licsrv
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [dbdata:/var/lib/postgresql/data]
+  app:
+    image: ${ADMIN_SERVER_IMAGE:-clearspeak/admin-server:latest}
+    build: {context: ../.., dockerfile: deploy/onprem/Dockerfile}
+    restart: unless-stopped
+    depends_on: [db]
+    environment:
+      LICSRV_MODE: onprem
+      LICSRV_DATABASE_URL: postgresql+psycopg://licsrv:${POSTGRES_PASSWORD}@db/licsrv
+      LICSRV_SESSION_SECRET: ${LICSRV_SESSION_SECRET}
+      LICSRV_KEY_PASSPHRASE: ${LICSRV_KEY_PASSPHRASE}
+      LICSRV_EXPECTED_PUBLIC_KEY: ${LICSRV_EXPECTED_PUBLIC_KEY}
+      LICSRV_CLOUD_URL: ${LICSRV_CLOUD_URL}
+      LICSRV_PUBLIC_URL: https://${LICSRV_HOSTNAME}
+      LICSRV_COOKIE_SECURE: "true"
+    volumes: [serverkey:/data]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    environment:
+      LICSRV_HOSTNAME: ${LICSRV_HOSTNAME}
+      CADDY_TLS: ${CADDY_TLS:-internal}
+    ports: ["443:443", "80:80"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddydata:/data", "./certs:/certs:ro"]
+volumes:
+  dbdata:
+  serverkey:
+  caddydata:

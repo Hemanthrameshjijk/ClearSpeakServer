@@ -262,7 +262,7 @@ fieldset.step{border:0;margin:0;padding:0;min-width:0} fieldset.step[hidden]{dis
  {{ navlink("/activate", "Activate an agent", ico.bolt) }}
  {{ navlink("/devices", "Devices", ico.pc) }}
  {% if is_owner or is_super %}<div class="nav-group">{{ "Organisation" if is_owner else "Records" }}</div>{% endif %}
- {% if is_owner %}{{ navlink("/team", "Team", ico.team) }}{{ navlink("/billing", "Billing", ico.billing) }}{% endif %}
+ {% if is_owner %}{{ navlink("/team", "Team", ico.team) }}{% if onprem %}{{ navlink("/plan", "Plan and licence", ico.billing) }}{% else %}{{ navlink("/billing", "Billing", ico.billing) }}{% endif %}{% endif %}
  {% if is_super or is_owner %}{{ navlink("/audit", "Audit log", ico.audit) }}{% endif %}
  <div class="side-foot">
   <a class="who" href="/security" title="Account"><span class="avatar">{{ (admin.name or admin.email)[:1] | upper }}</span>
@@ -273,8 +273,8 @@ fieldset.step{border:0;margin:0;padding:0;min-width:0} fieldset.step[hidden]{dis
 <main class="content">
 {% if my_org and not admin.must_change_password %}
  {% if my_org.status != "active" %}<div class="note bad">This organisation is switched off. Contact ClearSpeak support.</div>
- {% elif not st.valid %}<div class="note warn"><span><b>The subscription has ended.</b> New licenses cannot be issued. {% if is_owner %}<a href="/billing">Renew on the Billing page</a>{% else %}Ask the owner to renew.{% endif %}</span></div>
- {% elif st.days_left <= 14 %}<div class="note warn"><span>The subscription ends in <b>{{ st.days_left }} days</b>. {% if is_owner %}<a href="/billing">Renew now</a>{% else %}Ask the owner to renew.{% endif %}</span></div>{% endif %}
+ {% elif not st.valid %}<div class="note warn"><span><b>The subscription has ended.</b> New licenses cannot be issued. {% if is_owner %}<a href="{{ '/plan' if onprem else '/billing' }}">{{ "See Plan and licence" if onprem else "Renew on the Billing page" }}</a>{% else %}Ask the owner to renew.{% endif %}</span></div>
+ {% elif st.days_left <= 14 %}<div class="note warn"><span>The subscription ends in <b>{{ st.days_left }} days</b>. {% if is_owner %}<a href="{{ '/plan' if onprem else '/billing' }}">{{ "Plan and licence" if onprem else "Renew now" }}</a>{% else %}Ask the owner to renew.{% endif %}</span></div>{% endif %}
 {% endif %}
 {% block head %}{% endblock %}
 {% block body %}{% endblock %}

@@ -36,6 +36,30 @@ app version, and reissue every license.
 * Set `LICSRV_SESSION_SECRET` and `LICSRV_KEY_PASSPHRASE` as secrets on the host, not in files next to the code.
 * Back up the database and the key; test restoring them.
 
+## On-Prem customers (Admin Servers)
+1. **Organisations** > the customer > **Edition and Admin Servers**: set *Enterprise On-Prem*, the longest license (days)
+   and how many days the server may work without reaching the Cloud (default 30). Set seats, features and *valid for* on
+   the Plan card as for any customer.
+2. **Make Admin Server activation code** (valid 72 hours, once). Send it with `deploy/onprem/` to the customer's IT.
+3. They run `./install.sh <hostname>` and open `https://<hostname>/setup`: owner sign-in + the code. The server then
+   shows in the list with its version, seats used, PCs online and certificate end.
+4. Every day it checks in and gets a new certificate with the current plan. If it cannot reach the Cloud it keeps working
+   until the certificate ends; then it stops making new licenses (agents keep the ones they have).
+5. Air-gapped site: they download a renewal request on **Plan and licence**; paste it under **Offline renewal** on the
+   customer's page here; send the answer back for them to import.
+6. **Switch off** stops a server's renewals. Licenses it already made run to their own end.
+
+The agent app must be a version that checks certificate chains (`oc`) before any customer uses an Admin Server.
+
+## Taking the root key offline
+Once every PC runs an app that checks certificate chains:
+1. On an offline PC with `signing.key`: `python scripts/make_cloud_key.py signing.key cloud.key cloud.chain 730`.
+2. Copy `cloud.key` and `cloud.chain` to the Cloud server. Set `LICSRV_SIGNING_KEY_FILE` to `cloud.key`,
+   `LICSRV_KEY_PASSPHRASE` to its passphrase and `LICSRV_CHAIN_FILE` to `cloud.chain`. Keep `LICSRV_EXPECTED_PUBLIC_KEY`
+   as the root key. Restart; the log says "under a certificate from the root key".
+3. Remove `signing.key` from the server and keep it with its passphrase offline in two places. Make the next cloud key
+   before `cloud.chain` ends (the script prints the date).
+
 ## Privacy
 The server stores names, emails, employee ids and hashes of hardware values (never raw serial numbers). Decide how long
 to keep revoked or expired records, tell users what is stored, and limit who can open the portal and the audit log.

@@ -13,6 +13,24 @@
 <button>Save</button></div></form>
 <form method="post" action="/orgs/{{ org.id }}/status" style="margin-top:14px" onsubmit="return confirm('Change whether this organisation can sign in and get licenses?')"><input type="hidden" name="csrf" value="{{ csrf }}">
 {% if org.status == "active" %}<input type="hidden" name="status" value="suspended"><button class="bad">Switch organisation off</button>{% else %}<input type="hidden" name="status" value="active"><button>Switch organisation on</button>{% endif %}</form></div>
+<div class="card"><h3>Edition and Admin Servers</h3>
+<form method="post" action="/orgs/{{ org.id }}/edition"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="row">
+<div><label for="ed">Edition</label><select id="ed" name="edition">{% for e, label in [("individual", "Single User"), ("cloud", "Enterprise Cloud"), ("onprem", "Enterprise On-Prem")] %}<option value="{{ e }}" {{ "selected" if org.edition == e }}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="td">Longest license an Admin Server may make (days)</label><input id="td" name="token_days" type="number" min="1" max="400" value="{{ org.token_days }}" style="width:110px"></div>
+<div><label for="cd">Days an Admin Server works without reaching the Cloud</label><input id="cd" name="cert_days" type="number" min="1" max="90" value="{{ org.cert_days }}" style="width:110px"></div>
+<button>Save</button></div></form>
+{% if org.edition == "onprem" %}
+<form method="post" action="/orgs/{{ org.id }}/server-code" style="margin-top:14px"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Make Admin Server activation code</button></form>
+{% if deployments %}<div class="tbl" style="margin-top:14px"><table><tr><th>Server</th><th>Version</th><th>Status</th><th>Last check-in</th><th>Seats used</th><th>PCs online</th><th>Certificate ends</th><th></th></tr>
+{% for d in deployments %}<tr><td>{{ d.hostname or "-" }}<div class="small muted">{{ d.last_ip }}</div></td><td>{{ d.version or "-" }}</td><td>{{ d.status }}</td>
+<td>{{ d.last_checkin_at.strftime("%d %b %Y, %H:%M") if d.last_checkin_at else "never" }}</td><td>{{ d.seats_used }} / {{ o_st.seats }}</td><td>{{ d.devices_online }}</td><td>{{ d.cert_exp | day }}</td>
+<td>{% if d.status == "active" %}<form class="inline" method="post" action="/deployments/{{ d.id }}/revoke" onsubmit="return confirm('Switch this Admin Server off? It gets no new certificate.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="bad">Switch off</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted" style="margin-top:10px">No Admin Server activated yet.</p>{% endif %}
+<details style="margin-top:14px"><summary>Offline renewal (air-gapped site)</summary>
+<form method="post" action="/orgs/{{ org.id }}/offline-renew" style="margin-top:10px"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="rq">Renewal request from the Admin Server (starts with CLNREQ1.)</label><textarea id="rq" name="request_text" rows="5" class="mono" style="width:100%"></textarea>
+<button style="margin-top:8px">Make renewal answer</button></form></details>
+{% endif %}</div>
 <div class="card"><h3>Activated PCs</h3><form method="post" action="/orgs/{{ org.id }}/agent-settings"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="row">
 <div><label for="gd">Days a PC may stay offline</label><input id="gd" name="grace_days" type="number" min="1" max="30" value="{{ org.grace_days }}" style="width:100px"></div>
 <div style="flex:1 1 300px"><label for="am">Message shown to agents (empty = none)</label><input id="am" name="message" maxlength="500" value="{{ org.agent_message }}" style="width:100%"></div>

@@ -34,6 +34,12 @@ class Org(Base):
     grace_days: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
     # Shown in every agent's app at its next check-in ("" = none).
     agent_message: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    # individual | cloud (ClearSpeak hosts the admin panel) | onprem (the customer runs an Admin Server).
+    edition: Mapped[str] = mapped_column(String(12), default="cloud", server_default="cloud")
+    # On-prem: the longest license an Admin Server may sign (days), and how long each server certificate lasts. The
+    # certificate is renewed at every daily check-in, so cert_days is also how long the server works without the Cloud.
+    token_days: Mapped[int] = mapped_column(Integer, default=90, server_default="90")
+    cert_days: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
 
 
 class AdminUser(Base):
@@ -157,3 +163,56 @@ class Payment(Base):
     created_by: Mapped[str] = mapped_column(ForeignKey("admin_users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ServerActivationCode(Base):
+    """One-time code ClearSpeak gives an on-prem customer; their Admin Server trades it for its first certificate."""
+
+    __tablename__ = "server_activation_codes"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id"))
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[str] = mapped_column(ForeignKey("admin_users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deployment_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+
+class Deployment(Base):
+    """An on-prem Admin Server, as ClearSpeak Cloud sees it. It proves who it is with its own Ed25519 key."""
+
+    __tablename__ = "deployments"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id"))
+    pubkey: Mapped[str] = mapped_column(String(64), unique=True)  # base64url, 32 bytes
+    hostname: Mapped[str] = mapped_column(String(200), default="")
+    version: Mapped[str] = mapped_column(String(40), default="")
+    status: Mapped[str] = mapped_column(String(20), default="active")  # active | revoked
+    activated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_checkin_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_ip: Mapped[str] = mapped_column(String(64), default="")
+    last_ts: Mapped[int] = mapped_column(Integer, default=0)
+    seats_used: Mapped[int] = mapped_column(Integer, default=0)
+    users: Mapped[int] = mapped_column(Integer, default=0)
+    devices_online: Mapped[int] = mapped_column(Integer, default=0)
+    health: Mapped[dict] = mapped_column(JSON, default=dict)
+    cert_exp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CloudLink(Base):
+    """On-prem only, one row: this Admin Server's link to ClearSpeak Cloud and the certificate it signs licenses under."""
+
+    __tablename__ = "cloud_link"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    cloud_url: Mapped[str] = mapped_column(String(300), default="")
+    deployment_id: Mapped[str] = mapped_column(String(36), default="")
+    org_id: Mapped[str] = mapped_column(String(36), default="")
+    status: Mapped[str] = mapped_column(String(20), default="new")  # new | active | suspended | expired | revoked
+    chain: Mapped[list] = mapped_column(JSON, default=list)
+    cert_exp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    entitlement: Mapped[dict] = mapped_column(JSON, default=dict)
+    message: Mapped[str] = mapped_column(String(500), default="")
+    last_checkin_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str] = mapped_column(String(500), default="")
+    last_ts: Mapped[int] = mapped_column(Integer, default=0)  # newest request time sent; each request must be newer

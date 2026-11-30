@@ -29,6 +29,27 @@ class _Local:
         return self._key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
 
 
+class Chained:
+    """A signing key plus the certificates (CLNCRT1 text, root side first) that lead to it from the root key the app
+    trusts. Tokens it signs carry the certificates in their `oc` field. Used by ClearSpeak Cloud's online key and by
+    every on-prem Admin Server."""
+
+    def __init__(self, inner: KeyProvider, chain: list[str]):
+        self._inner = inner
+        self.chain = list(chain)
+
+    def sign(self, data: bytes) -> bytes:
+        return self._inner.sign(data)
+
+    def public_key(self) -> bytes:
+        return self._inner.public_key()
+
+
+def chain_of(provider: KeyProvider) -> list[str]:
+    """The certificates a provider signs under (empty = it is the root key itself)."""
+    return list(getattr(provider, "chain", None) or [])
+
+
 def generate_provider() -> KeyProvider:
     """A fresh in-memory key (tests and throw-away demos only)."""
     return _Local(Ed25519PrivateKey.generate())

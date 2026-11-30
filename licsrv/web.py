@@ -9,6 +9,7 @@ from __future__ import annotations
 import hmac
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -20,7 +21,7 @@ from sqlalchemy import func, select
 from . import agent_api, billing, security, service, tokens
 from .config import settings
 from .db import SessionLocal
-from .models import AdminUser, AuditLog, Device, License, Org, Payment, User
+from .models import AdminUser, AuditLog, Deployment, Device, License, Org, Payment, User
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.filters["rupees"] = lambda paise: f"₹{paise / 100:,.2f}"
@@ -59,7 +60,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         try:
             org = db.get(Org, admin.org_id) if admin.org_id else None
             base = {"admin": admin, "csrf": csrf, "is_super": admin.org_id is None, "is_owner": admin.org_id is not None and admin.role == "owner",
-                    "my_org": org, "st": service.org_state(db, org) if org else None}
+                    "my_org": org, "st": service.org_state(db, org) if org else None, "onprem": app.state.mode == "onprem"}
             return templates.TemplateResponse(request, name, {**base, **ctx}, status_code=status)
         finally:
             db.close()
@@ -281,8 +282,9 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             deny(db, "No such organisation.")
         team = db.scalars(select(AdminUser).where(AdminUser.org_id == org.id).order_by(AdminUser.role.desc(), AdminUser.email)).all()
         pays = db.scalars(select(Payment).where(Payment.org_id == org.id).order_by(Payment.created_at.desc()).limit(50)).all()
+        deps = db.scalars(select(Deployment).where(Deployment.org_id == org.id).order_by(Deployment.activated_at.desc())).all()
         return page(request, "org.html", {"_s": s, "org": org, "o_st": service.org_state(db, org), "team": team, "pays": pays, "features": tokens.FEATURES,
-                                          "msg": msg, "error": error})
+                                          "deployments": deps, "now": datetime.now(timezone.utc), "msg": msg, "error": error})
 
     @app.post("/orgs/{org_id}/entitlements")
     def org_entitlements(org_id: str, request: Request, csrf: str = Form(""), seats: int = Form(...), days_from_now: str = Form(""),
@@ -479,6 +481,9 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             return r
         owner_only(s)
         db, admin, _ = s
+        if app.state.mode == "onprem":
+            db.close()
+            return go("/plan")  # an Admin Server's plan comes from ClearSpeak Cloud, not from payments here
         pays = db.scalars(select(Payment).where(Payment.org_id == admin.org_id).order_by(Payment.created_at.desc()).limit(50)).all()
         return page(request, "billing.html", {"_s": s, "pays": pays, "msg": msg, "error": error, "months_max": settings.max_months,
                                               "mock": settings.payment_provider == "mock"})
@@ -887,3 +892,6 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         ids = {r.admin_id for r in rows if r.admin_id}
         who = {a.id: a.email for a in db.scalars(select(AdminUser).where(AdminUser.id.in_(ids)))} if ids else {}
         return page(request, "audit.html", {"_s": s, "rows": rows, "who": who})
+
+    return SimpleNamespace(session=session, page=page, need=need, go=go, login_redirect=login_redirect, gate=gate, audit=audit, deny=deny,
+                           only_super=only_super, owner_only=owner_only, templates=templates)

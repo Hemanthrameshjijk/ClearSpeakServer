@@ -1,0 +1,9 @@
+# HTTPS for the Admin Server. CADDY_TLS:
+#   internal                      - Caddy's own certificate (install its root on agent PCs by GPO), the default
+#   /certs/server.crt /certs/server.key - the company's own certificate (put both files in ./certs)
+#   you@company.com               - a public Let's Encrypt certificate (needs a public DNS name and port 80 reachable)
+{$LICSRV_HOSTNAME} {
+	tls {$CADDY_TLS}
+	encode gzip
+	reverse_proxy app:8000
+}

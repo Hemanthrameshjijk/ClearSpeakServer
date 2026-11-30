@@ -51,6 +51,40 @@ case("not a token", "hello", devs(pc_a), "malformed")
 case("placeholder BIOS never matches another placeholder PC", token(devs(junk)), devs(dict(pc_b, guid="44444444-aaaa-bbbb-cccc-000000000004", bios="Default string")), "wrong device")
 case("placeholder BIOS PC still matches itself via guid + cpu", token(devs(junk)), devs(junk), "ok")
 
+# Licence chain (CLNCRT1 certificates in the token's `oc` field). TEST ONLY seeds, like the root above.
+cloud = keys.from_seed(bytes(range(32, 64)))
+server = keys.from_seed(bytes(range(64, 96)))
+stranger = keys.from_seed(bytes(range(96, 128)))
+
+
+def cert(issuer, holder, kind="org", iat=NOW - 10 * 86400, exp=NOW + 20 * 86400, org="org-1", feat=("accent", "bvc", "nc"), tdays=90):
+    c = tokens.Cert(kind=kind, key=tokens.b64e(holder.public_key()), iat=iat, exp=exp, cid="c-" + kind)
+    if kind == "org":
+        c.org, c.orgname, c.feat, c.seats, c.tdays = org, "Acme", list(feat), 50, tdays
+    return tokens.build_cert(c, issuer.sign)
+
+
+def chained(signer, chain, *, org="org-1", feat=("nc", "accent"), iat=NOW - 86400, exp=NOW + 30 * 86400):
+    p = tokens.Payload(lid="00000000-0000-4000-8000-000000000002", org=org, uid="user-1", name="Asha Rao", dev=devs(pc_a), feat=sorted(feat), iat=iat, exp=exp)
+    return tokens.build_token(p, signer.sign, chain)
+
+
+org_root = cert(provider, server)
+cloud_c = cert(provider, cloud, kind="cloud", exp=NOW + 365 * 86400)
+org_cloud = cert(cloud, server)
+case("chain: Admin Server token with an org certificate", chained(server, [org_root]), devs(pc_a), "ok")
+case("chain: Admin Server under the cloud key", chained(server, [cloud_c, org_cloud]), devs(pc_a), "ok")
+case("chain: cloud key signs a token itself", chained(cloud, [cloud_c]), devs(pc_a), "ok")
+case("chain: server key without its certificate", chained(server, []), devs(pc_a), "bad signature")
+case("chain: certificate from another root", chained(server, [cert(stranger, server)]), devs(pc_a), "bad certificate")
+case("chain: certificate does not cover the signing key", chained(stranger, [org_root]), devs(pc_a), "bad signature")
+case("chain: token for another organisation", chained(server, [org_root], org="org-2"), devs(pc_a), "not allowed by certificate")
+case("chain: feature the certificate does not allow", chained(server, [cert(provider, server, feat=("nc",))]), devs(pc_a), "not allowed by certificate")
+case("chain: token longer than the certificate allows", chained(server, [cert(provider, server, tdays=7)]), devs(pc_a), "not allowed by certificate")
+case("chain: token made after the certificate ended", chained(server, [cert(provider, server, iat=NOW - 60 * 86400, exp=NOW - 2 * 86400)]), devs(pc_a), "bad certificate")
+case("chain: token made while the certificate was valid still works", chained(server, [cert(provider, server, iat=NOW - 60 * 86400, exp=NOW - 2 * 86400)], iat=NOW - 5 * 86400, exp=NOW + 20 * 86400), devs(pc_a), "ok")
+case("chain: org certificate cannot sign another certificate", chained(stranger, [org_root, cert(server, stranger)]), devs(pc_a), "bad certificate")
+
 out = {
     "note": "TEST ONLY key. Signed with seed bytes 0..31.",
     "public_key_hex": provider.public_key().hex(),
