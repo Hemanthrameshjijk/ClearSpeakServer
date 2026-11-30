@@ -245,6 +245,8 @@ fieldset.step{border:0;margin:0;padding:0;min-width:0} fieldset.step[hidden]{dis
  "team": '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.7-3.6 3.5-5.8 7-5.8s6.3 2.2 7 5.8"/>',
  "billing": '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/>',
  "audit": '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".9"/><circle cx="4" cy="12" r=".9"/><circle cx="4" cy="18" r=".9"/>',
+ "pc": '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+ "bolt": '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
  "out": '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/>'
 } -%}
 {% if admin %}
@@ -257,6 +259,8 @@ fieldset.step{border:0;margin:0;padding:0;min-width:0} fieldset.step[hidden]{dis
  {{ navlink("/users", "People", ico.people) }}
  {{ navlink("/licenses", "Licenses", ico.key) }}
  {{ navlink("/licenses/new", "Issue license", ico.plus) }}
+ {{ navlink("/activate", "Activate an agent", ico.bolt) }}
+ {{ navlink("/devices", "Devices", ico.pc) }}
  {% if is_owner or is_super %}<div class="nav-group">{{ "Organisation" if is_owner else "Records" }}</div>{% endif %}
  {% if is_owner %}{{ navlink("/team", "Team", ico.team) }}{{ navlink("/billing", "Billing", ico.billing) }}{% endif %}
  {% if is_super or is_owner %}{{ navlink("/audit", "Audit log", ico.audit) }}{% endif %}

@@ -17,10 +17,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 
-from . import billing, security, service, tokens
+from . import agent_api, billing, security, service, tokens
 from .config import settings
 from .db import SessionLocal
-from .models import AdminUser, AuditLog, License, Org, Payment, User
+from .models import AdminUser, AuditLog, Device, License, Org, Payment, User
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.filters["rupees"] = lambda paise: f"₹{paise / 100:,.2f}"
@@ -92,7 +92,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
 
     def audit(db, request, admin, action, target_type="", target_id="", org_id=None, **detail):
         db.add(AuditLog(admin_id=admin.id if admin else None, org_id=org_id or (admin.org_id if admin else None), action=action,
-                        target_type=target_type, target_id=target_id, detail=detail, ip=request.client.host if request.client else ""))
+                        target_type=target_type, target_id=target_id, detail=detail, ip=security.client_ip(request)))
         db.commit()
 
     def scoped(q, admin, col):
@@ -747,6 +747,127 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             db.commit()
             audit(db, request, admin, "license_revoke", "license", lic.id, org_id=lic.org_id, reason=reason[:300])
             return go("/licenses", "License revoked. The seat is free again.")
+        finally:
+            db.close()
+
+    # ---- online activation and devices -------------------------------------------------------------------
+    @app.get("/activate", response_class=HTMLResponse)
+    def activate_form(request: Request, user_id: str = "", error: str = ""):
+        s = need(request)
+        if not s:
+            return login_redirect()
+        if (r := gate(s)) is not None:
+            return r
+        db, admin, _ = s
+        users = db.scalars(scoped(select(User).where(User.active.is_(True)), admin, User.org_id).order_by(User.name)).all()
+        allowed = tokens.FEATURES
+        if admin.org_id:
+            allowed = [f for f in tokens.FEATURES if f in (db.get(Org, admin.org_id).features or [])]
+        orgs = db.scalars(scoped(select(Org), admin, Org.id).order_by(Org.name)).all()
+        return page(request, "activate.html", {"_s": s, "users": users, "orgs": orgs, "features": allowed, "user_id": user_id, "error": error,
+                                               "min_days": settings.min_days, "max_days": settings.max_days, "hours": settings.activation_code_hours})
+
+    @app.post("/activate", response_class=HTMLResponse)
+    def activate_create(request: Request, csrf: str = Form(""), user_id: str = Form(""), days: int = Form(90), features: list[str] = Form(default=[]),
+                        valid_hours: int = Form(0), new_name: str = Form(""), new_email: str = Form(""), new_employee_id: str = Form(""),
+                        org_id: str = Form("")):
+        """A one-time activation code for an existing person, or for a new person created in the same step."""
+        s = need(request, csrf)
+        if not s:
+            return login_redirect()
+        db, admin, _ = s
+        try:
+            created = False
+            if user_id:
+                user = db.get(User, user_id)
+                if not user:
+                    raise HTTPException(404, "No such user.")
+            else:
+                oid = admin.org_id or org_id
+                if not oid or not db.get(Org, oid):
+                    raise HTTPException(422, "Choose an organisation.")
+                if not new_name.strip():
+                    raise HTTPException(422, "Choose a person, or enter the new person's name.")
+                security.scope_org(admin, oid)
+                user = User(org_id=oid, name=new_name.strip(), email=new_email.strip().lower(), employee_id=new_employee_id.strip())
+                db.add(user)
+                db.flush()
+                created = True
+            security.scope_org(admin, user.org_id)
+            row, code = agent_api.create_code(db, admin, user, features, days, valid_hours or None)
+            db.flush()
+            if created:
+                db.add(AuditLog(admin_id=admin.id, org_id=user.org_id, action="user_create", target_type="user", target_id=user.id, detail={},
+                                ip=security.client_ip(request)))
+            audit(db, request, admin, "activation_code_create", "activation_code", row.id, org_id=user.org_id, user_id=user.id, days=days)
+        except HTTPException as e:
+            db.rollback()
+            db.close()
+            return go("/activate", error=str(e.detail), user_id=user_id)
+        return page(request, "activation_code.html", {"_s": s, "code": code, "row": row, "user": user})
+
+    @app.get("/devices", response_class=HTMLResponse)
+    def devices_page(request: Request, msg: str = "", error: str = "", show: str = ""):
+        s = need(request)
+        if not s:
+            return login_redirect()
+        if (r := gate(s)) is not None:
+            return r
+        db, admin, _ = s
+        rows = [agent_api.device_out(db, d) for d in db.scalars(scoped(select(Device), admin, Device.org_id).order_by(Device.activated_at.desc()))]
+        counts = {"all": len(rows), "online": sum(1 for d in rows if d["online"] and d["status"] == "active"),
+                  "offline": sum(1 for d in rows if not d["online"] and d["status"] == "active"),
+                  "revoked": sum(1 for d in rows if d["status"] != "active")}
+        if show == "online":
+            rows = [d for d in rows if d["online"] and d["status"] == "active"]
+        elif show == "offline":
+            rows = [d for d in rows if not d["online"] and d["status"] == "active"]
+        elif show == "revoked":
+            rows = [d for d in rows if d["status"] != "active"]
+        for d in rows:
+            for k in ("activated_at", "last_seen_at", "license_end"):
+                d[k] = datetime.fromisoformat(d[k]) if d[k] else None
+        org = db.get(Org, admin.org_id) if admin.org_id else None
+        return page(request, "devices.html", {"_s": s, "devices": rows, "counts": counts, "show": show, "msg": msg, "error": error, "org": org,
+                                              "checkin_hours": settings.agent_checkin_hours})
+
+    @app.post("/devices/{device_id}/revoke")
+    def devices_revoke(device_id: str, request: Request, csrf: str = Form(""), reason: str = Form("")):
+        s = need(request, csrf)
+        if not s:
+            return login_redirect()
+        db, admin, _ = s
+        try:
+            dev = db.get(Device, device_id)
+            if not dev:
+                raise HTTPException(404, "No such device.")
+            security.scope_org(admin, dev.org_id)
+            agent_api.revoke_device(db, dev, reason[:300])
+            db.commit()
+            audit(db, request, admin, "device_revoke", "device", dev.id, org_id=dev.org_id, reason=reason[:300])
+            return go("/devices", "PC revoked. ClearSpeak on it stops at its next check-in, and the seat is free again.")
+        finally:
+            db.close()
+
+    @app.post("/orgs/{org_id}/agent-settings")
+    def org_agent_settings(org_id: str, request: Request, csrf: str = Form(""), grace_days: int = Form(3), message: str = Form("")):
+        s = need(request, csrf)
+        if not s:
+            return login_redirect()
+        db, admin, _ = s
+        back = f"/orgs/{org_id}" if admin.org_id is None else "/devices"
+        try:
+            org = db.get(Org, org_id)
+            if not org:
+                raise HTTPException(404, "No such organisation.")
+            security.scope_org(admin, org_id)
+            service.require_owner(admin)
+            agent_api.set_agent_settings(org, grace_days, message)
+            db.commit()
+            audit(db, request, admin, "org_agent_settings", "org", org.id, org_id=org.id, grace_days=org.grace_days, message=org.agent_message)
+            return go(back, "Saved. PCs get it at their next check-in.")
+        except HTTPException as e:
+            return go(back, error=str(e.detail))
         finally:
             db.close()
 

@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Devices - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Devices</h1><p>PCs that activated ClearSpeak with a code. Online = checked in within the last {{ checkin_hours * 2 }} hours.</p></div>
+<a class="btn" href="/activate">Activate an agent</a></div>{% endblock %}
+{% block body %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+<div class="grid"><div class="stat"><b>{{ counts.online }}</b><span>online</span></div><div class="stat"><b>{{ counts.offline }}</b><span>offline</span></div>
+<div class="stat"><b>{{ counts.revoked }}</b><span>revoked</span></div><div class="stat"><b>{{ counts.all }}</b><span>all PCs</span></div></div>
+{% if org and is_owner %}<div class="card"><h3>Rules for all PCs</h3><form method="post" action="/orgs/{{ org.id }}/agent-settings"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="row">
+<div><label for="gd">Days a PC may stay offline</label><input id="gd" name="grace_days" type="number" min="1" max="30" value="{{ org.grace_days }}" style="width:100px">
+<div class="hint">After this long without a check-in, ClearSpeak stops until the PC is online again. It is also the longest a revoked PC keeps working.</div></div>
+<div style="flex:1 1 300px"><label for="am">Message shown to agents (empty = none)</label><input id="am" name="message" maxlength="500" value="{{ org.agent_message }}" style="width:100%"></div>
+<button>Save</button></div></form></div>{% endif %}
+<div class="card flush"><div class="card-head">
+<nav class="seg" aria-label="Filter devices">{% for key, label in [("", "All"), ("online", "Online"), ("offline", "Offline"), ("revoked", "Revoked")] %}<a href="/devices{{ '?show=' ~ key if key }}" class="{{ 'on' if show == key }}"{{ ' aria-current="page"' if show == key }}>{{ label }}</a>{% endfor %}</nav>
+<span class="muted small">{{ devices | length }} shown</span></div>
+{% if devices %}<div class="tbl"><table class="stack"><tr><th>Person</th><th>PC</th><th>Last check-in</th><th>License ends</th><th>Status</th><th class="actions"><span class="sr">Actions</span></th></tr>
+{% for d in devices %}<tr>
+<td class="person"><b>{{ d.user_name or "Unknown person" }}</b></td>
+<td data-l="PC"><span class="code">{{ d.device_code }}</span><div class="muted small">ClearSpeak {{ d.app_version or "?" }} &middot; {{ d.last_ip }}</div></td>
+<td data-l="Last check-in">{% if d.last_seen_at %}{{ d.last_seen_at.strftime("%d %b %Y, %H:%M") }} UTC{% else %}-{% endif %}</td>
+<td data-l="License ends">{{ d.license_end | day if d.license_end else "-" }}</td>
+<td data-l="Status">{% if d.status != "active" %}<span class="tag bad">Revoked</span>{% elif d.license_status not in ("active", "replaced") %}<span class="tag bad">License {{ d.license_status }}</span>{% elif d.online %}<span class="tag ok">Online</span>{% else %}<span class="tag warn">Offline</span>{% endif %}</td>
+<td class="actions">{% if d.status == "active" %}<details class="menu"><summary>Manage</summary><div class="menu-panel">
+ <form method="post" action="/devices/{{ d.id }}/revoke" onsubmit="return confirm('Revoke this PC? ClearSpeak on it stops at its next check-in and the seat is freed now.')"><input type="hidden" name="csrf" value="{{ csrf }}"><h4>Revoke this PC</h4>
+  <div class="row"><input name="reason" placeholder="Reason, e.g. left the company" style="flex:1;min-width:0"><button class="bad sm">Revoke</button></div></form>
+</div></details>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<div class="empty"><b>No PCs here yet</b><a href="/activate">Make an activation code</a> and send it to an agent.</div>{% endif %}
+</div>{% endblock %}

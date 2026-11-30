@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -30,6 +30,10 @@ class Org(Base):
     # A renewal with fewer seats takes effect when the period already paid for ends, not at once.
     pending_seats: Mapped[int | None] = mapped_column(Integer, nullable=True)
     pending_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Online licenses: a PC that has not checked in for this many days stops working until it does.
+    grace_days: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
+    # Shown in every agent's app at its next check-in ("" = none).
+    agent_message: Mapped[str] = mapped_column(String(500), default="", server_default="")
 
 
 class AdminUser(Base):
@@ -81,6 +85,43 @@ class License(Base):
     revoked_reason: Mapped[str] = mapped_column(String(300), default="")
     issued_by: Mapped[str] = mapped_column(ForeignKey("admin_users.id"))
     token: Mapped[str] = mapped_column(Text)
+    # Activated by the app itself: the app checks in and `token` is the latest short-lived token handed to it.
+    online: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class ActivationCode(Base):
+    """A one-time code an admin gives an agent; the app trades it (with its Device Code) for a license. Only a hash is kept."""
+
+    __tablename__ = "activation_codes"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    features: Mapped[list] = mapped_column(JSON)
+    days: Mapped[int] = mapped_column(Integer)
+    created_by: Mapped[str] = mapped_column(ForeignKey("admin_users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+
+class Device(Base):
+    """A PC whose app activated itself. It proves who it is with its own Ed25519 key (the private half never leaves the PC)."""
+
+    __tablename__ = "devices"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    license_id: Mapped[str] = mapped_column(ForeignKey("licenses.id"))
+    device_code: Mapped[str] = mapped_column(String(64))
+    pubkey: Mapped[str] = mapped_column(String(64))  # base64url, 32 bytes
+    status: Mapped[str] = mapped_column(String(20), default="active")  # active | revoked
+    app_version: Mapped[str] = mapped_column(String(40), default="")
+    activated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_ip: Mapped[str] = mapped_column(String(64), default="")
+    last_ts: Mapped[int] = mapped_column(Integer, default=0)  # newest check-in time the PC sent; older ones are replays
 
 
 class AuditLog(Base):

@@ -89,7 +89,7 @@ class RevokeIn(BaseModel):
 
 def audit(db: Session, request: Request, admin: AdminUser | None, action: str, target_type: str = "", target_id: str = "", **detail) -> None:
     db.add(AuditLog(admin_id=admin.id if admin else None, org_id=admin.org_id if admin else None, action=action, target_type=target_type, target_id=target_id, detail=detail,
-                    ip=request.client.host if request.client else ""))
+                    ip=security.client_ip(request)))
     db.commit()
 
 
@@ -416,8 +416,10 @@ def create_app(keys: KeyProvider, create_tables: bool = False, gateway=None) -> 
         return [{"id": r.id, "ts": r.ts.isoformat(), "admin_id": r.admin_id, "action": r.action, "target_type": r.target_type,
                  "target_id": r.target_id, "detail": r.detail, "ip": r.ip} for r in rows]
 
+    from . import agent_api
     from .web import register
 
+    agent_api.register(app, _issue)
     register(app, _issue, _supersede, get_gateway)
     return app
 

@@ -54,3 +54,18 @@ checks the signature over the received bytes first, and only then parses.
 * `orgname`: the organisation's name.
 
 Both are left out when empty. Verifiers must ignore fields they do not know and treat missing optional fields as empty.
+* `lend`: when the license itself ends (unix seconds). Only in tokens of **online** licenses (the app activated itself
+  with an activation code). Their `exp` is short (the organisation's grace days, default 3) and the app gets a fresh
+  token at every check-in; `lend` is the date to show the person. Missing means `exp` is the end of the license.
+
+## Online licenses (activation and check-in)
+
+* `POST /v1/agent/activate` with `{code, device_code, device_pubkey, app_version}`: `device_pubkey` is base64url of a
+  32-byte Ed25519 public key the app generated and keeps (private half DPAPI-protected on the PC). Returns
+  `{device_id, license_id, token, server_time, checkin_hours, license_end}`.
+* `POST /v1/agent/checkin`: body is compact JSON `{device_id, ts, app_version}`, header `X-Signature` is base64url of
+  the Ed25519 signature of the exact body bytes with the PC's key. `ts` (unix seconds, the PC's clock) must be newer
+  than the previous check-in and within a day of the server's time. Returns `{status, server_time, checkin_hours,
+  min_app_version}` plus `token` and `license_end` when `status` is `active`. Other statuses: `revoked`, `moved`
+  (license moved to another PC), `suspended`, `expired`: the app should stop renewing and let the current token run out
+  (or clear it at once for `revoked`/`moved`).

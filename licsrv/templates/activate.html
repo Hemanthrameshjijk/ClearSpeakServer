@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Activate an agent - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Activate an agent</h1><p>Make a one-time activation code. The agent types it into ClearSpeak once; the app gets its license by itself and checks in with this server from then on. No Device Code to copy.</p></div>
+<a class="btn alt" href="/licenses/new">Issue by Device Code instead</a></div>{% endblock %}
+{% block body %}
+<div class="card" style="max-width:780px">
+{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+<form method="post" action="/activate"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="field"><label for="who">Person</label><select id="who" name="user_id" onchange="document.getElementById('newp').hidden=!!this.value">
+<option value="" {{ "selected" if not user_id }}>New person (fill in below)</option>{% for u in users %}<option value="{{ u.id }}" {{ "selected" if u.id == user_id }}>{{ u.name }}{{ " (" ~ u.employee_id ~ ")" if u.employee_id }}{{ " - " ~ u.email if u.email }}</option>{% endfor %}</select></div>
+<fieldset id="newp" {{ "hidden" if user_id }} style="border:1px solid var(--line);border-radius:10px;padding:14px 14px 0;margin:0 0 16px;background:var(--soft)">
+<legend class="small" style="padding:0 6px;font-weight:600;color:var(--muted-strong)">New person</legend>
+{% if is_super %}<div class="field"><label for="org">Organisation</label><select id="org" name="org_id">{% for o in orgs %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>{% endif %}
+<div class="row" style="margin-bottom:14px"><div style="flex:2 1 200px"><label for="nn">Name</label><input id="nn" name="new_name" style="width:100%"></div>
+<div style="flex:2 1 200px"><label for="ne">Email</label><input id="ne" name="new_email" type="email" style="width:100%"></div>
+<div style="flex:1 1 120px"><label for="ni">Employee ID</label><input id="ni" name="new_employee_id" style="width:100%"></div></div></fieldset>
+<div class="field"><label>Features</label>{{ m.feature_options(features, features) }}</div>
+<div class="field"><label for="days">License length (days)</label>{{ m.days_field("days", 90, min_days, max_days) }}
+<div class="hint">Counted from when the agent activates. Never past your subscription end{% if st and st.paid_until %} ({{ st.paid_until | day }}){% endif %}.</div></div>
+<div class="field"><label for="vh">Code stops working after (hours, if unused)</label><input id="vh" name="valid_hours" type="number" min="1" max="720" value="{{ hours }}" style="width:110px"></div>
+<button>Make activation code</button></form></div>{% endblock %}

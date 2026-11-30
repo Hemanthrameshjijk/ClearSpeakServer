@@ -104,6 +104,7 @@ class Payload:
     v: int = 1
     email: str = ""  # optional: shown in the app; left out of the token when empty
     orgname: str = ""  # optional: the organisation's name, shown in the app
+    lend: int = 0  # optional: when the license itself ends (unix s). Online licenses get a short `exp`, renewed at each check-in.
 
     def to_bytes(self) -> bytes:
         d = {
@@ -114,6 +115,8 @@ class Payload:
             d["email"] = self.email
         if self.orgname:
             d["orgname"] = self.orgname
+        if self.lend:
+            d["lend"] = self.lend
         return json.dumps(d, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode("utf-8")
 
 
@@ -142,7 +145,7 @@ def verify_token(token: str, public_key: bytes, current_devices: list[str], now:
     if d.get("v") != 1:
         raise TokenError("unsupported version")
     p = Payload(lid=d["lid"], org=d["org"], uid=d["uid"], name=d["name"], dev=d["dev"], feat=d["feat"], iat=d["iat"], exp=d["exp"], min=d["min"],
-                email=d.get("email", ""), orgname=d.get("orgname", ""))
+                email=d.get("email", ""), orgname=d.get("orgname", ""), lend=d.get("lend", 0))
     if now < p.iat - 86400:
         raise TokenError("not yet valid")
     if now >= p.exp:

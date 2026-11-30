@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Activation code - ClearSpeak{% endblock %}
+{% block body %}
+<div class="card" style="max-width:720px">
+<div class="note ok"><span><b>Activation code for {{ user.name }}</b>. It is shown only now: copy it before leaving this page.</span></div>
+<label for="code">Activation code</label>
+<input id="code" class="mono" readonly value="{{ code }}" onclick="this.select()" style="font-size:28px;letter-spacing:.12em;width:100%;text-align:center;padding:14px">
+<div class="row" style="margin-top:12px"><button type="button" data-copy="#code">Copy code</button><a class="btn alt" href="/activate">Make another</a><a class="btn alt" href="/devices">Devices</a></div>
+<dl class="facts" style="margin-top:18px"><dt>Person</dt><dd>{{ user.name }}{{ " (" ~ user.employee_id ~ ")" if user.employee_id }}</dd>
+<dt>Features</dt><dd>{{ m.feature_chips(row.features) }}</dd>
+<dt>License length</dt><dd>{{ row.days }} days from activation</dd>
+<dt>Use before</dt><dd>{{ row.expires_at.strftime("%d %b %Y, %H:%M") }} UTC, once only</dd></dl>
+<p class="muted small" style="margin:16px 0 0">Send it to {{ user.name }}. In ClearSpeak they open Profile, choose <b>Activate with code</b>, and type it in. The PC needs internet for that and then checks in every few hours; it then shows up on the Devices page.</p></div>{% endblock %}

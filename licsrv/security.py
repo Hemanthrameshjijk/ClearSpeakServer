@@ -105,7 +105,16 @@ def ip_failed(ip: str) -> None:
 
 
 def client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    """The visitor's address. Behind a trusted proxy or tunnel (settings.trusted_proxies) it comes from the header the
+    proxy adds; from anyone else those headers are ignored, so they cannot be used to dodge the per-address limits."""
+    peer = request.client.host if request.client else "unknown"
+    trusted = {a.strip() for a in settings.trusted_proxies.split(",") if a.strip()}
+    if peer in trusted:
+        fwd = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[-1]
+        fwd = fwd.strip()
+        if fwd:
+            return fwd[:64]
+    return peer
 
 
 def is_locked(admin: AdminUser) -> bool:

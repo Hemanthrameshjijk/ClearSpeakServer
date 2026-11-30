@@ -36,6 +36,14 @@ class Settings(BaseSettings):
     seat_price_paise: int = 29900  # price of one seat for one month, in paise (INR 299.00). Placeholder: set your real price.
     max_seats: int = 5000
     max_months: int = 24
+    # Reverse proxy / tunnel (cloudflared, Caddy) on these addresses: the visitor's address is read from the
+    # CF-Connecting-IP or X-Forwarded-For header they send. Comma-separated. Requests from anywhere else use the socket address.
+    trusted_proxies: str = "127.0.0.1,::1"
+    # The ClearSpeak app checking in (online licenses).
+    agent_checkin_hours: int = 6  # how often the app should check in
+    agent_default_grace_days: int = 3  # a PC that has not checked in for this long stops working (per org, changeable)
+    agent_min_version: str = ""  # apps older than this are asked to update ("" = no minimum)
+    activation_code_hours: int = 72  # an unused activation code stops working after this long
 
 
 settings = Settings()
