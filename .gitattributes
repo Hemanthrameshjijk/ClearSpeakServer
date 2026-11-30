@@ -1,0 +1,4 @@
+*.sh text eol=lf
+deploy/onprem/Caddyfile text eol=lf
+deploy/onprem/Dockerfile text eol=lf
+deploy/onprem/.env.example text eol=lf
