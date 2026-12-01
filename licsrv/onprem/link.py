@@ -156,7 +156,9 @@ def _sync_org(db: Session, ent: dict) -> None:
 
 
 def _post(url: str, body: bytes, headers: dict | None = None) -> dict:
-    req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json", **(headers or {})})
+    # A named User-Agent: Cloudflare in front of the Cloud refuses Python's default one ("Python-urllib", error 1010).
+    req = urllib.request.Request(url, data=body, method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": f"ClearSpeak-AdminServer/{VERSION}", **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read())

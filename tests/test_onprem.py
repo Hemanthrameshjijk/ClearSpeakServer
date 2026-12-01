@@ -227,3 +227,30 @@ def test_admin_server_caps_license_length_to_its_certificate(world, server, monk
         assert p.exp - p.iat == 60 * 86400
     finally:
         service.issue_guard = None
+
+
+def test_cloud_requests_carry_a_named_user_agent(monkeypatch):
+    """Cloudflare refuses Python's default User-Agent (error 1010), so the Cloud link must name itself."""
+    import urllib.request
+
+    from licsrv.onprem import link as ln
+
+    seen = {}
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"{}"
+
+    def fake(req, timeout=0):
+        seen["ua"] = req.get_header("User-agent")
+        return Resp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    ln._post("https://cloud.invalid/v1/server/checkin", b"{}")
+    assert seen["ua"].startswith("ClearSpeak-AdminServer/")
