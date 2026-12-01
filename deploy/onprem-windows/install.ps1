@@ -38,7 +38,10 @@ function Find-Python {
 function New-Secret([int]$n) { $b = New-Object byte[] $n; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); return ([Convert]::ToBase64String($b) -replace '[+/=]', '').Substring(0, $n) }
 function Stop-Server {
     if (Get-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue }
-    Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -match 'run_server\.py|licsrv\.wsgi' } |
+    # Only this install's processes: their command line names its own data folder (cert, key and log paths). Another
+    # copy of the server on this machine (for example ClearSpeak Cloud) is never touched.
+    $mine = [regex]::Escape($DataDir)
+    Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -match $mine } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 2
 }
