@@ -6,8 +6,11 @@
 <label for="cfg">agent.json (put it next to the installer, or in C:\ProgramData\ClearSpeak\)</label>
 <textarea id="cfg" class="mono" rows="5" readonly style="width:100%">{{ made.config }}</textarea>
 <div class="row" style="margin-top:10px"><button type="button" data-copy="#cfg">Copy agent.json</button></div>
-<label for="cmd" style="margin-top:14px">Or install from the command line (silent install for GPO / Intune / SCCM)</label>
-<input id="cmd" class="mono" readonly style="width:100%" value='ClearSpeakSetup.exe /S /SERVER={{ server_url }} /ENROLL={{ made.token }}'>
+<label for="msi" style="margin-top:14px">Or the MSI, silent (Intune / SCCM / Group Policy startup script)</label>
+<input id="msi" class="mono" readonly style="width:100%" value='msiexec /i ClearSpeak.msi /qn SERVER={{ server_url }} ENROLL={{ made.token }}'>
+<div class="row" style="margin-top:10px"><button type="button" data-copy="#msi">Copy MSI command</button></div>
+<label for="cmd" style="margin-top:14px">Or the .exe installer, silent</label>
+<input id="cmd" class="mono" readonly style="width:100%" value='ClearSpeak-Setup.exe /S /SERVER={{ server_url }} /ENROLL={{ made.token }}'>
 <div class="row" style="margin-top:10px"><button type="button" data-copy="#cmd">Copy command</button></div></div>{% endif %}
 <div class="card"><h3>New installer setting</h3><form method="post" action="/downloads"><input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="row"><div style="flex:2 1 220px"><label for="nm">Name</label><input id="nm" name="name" required maxlength="120" placeholder="e.g. Floor 2 PCs" style="width:100%"></div>
