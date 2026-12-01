@@ -235,3 +235,21 @@ def test_existing_v1_activation_still_works_beside_v2(world):
     c = login(world, "a")
     uid = c.post("/v1/users", json={"name": "Old way"}).json()["id"]
     assert c.post("/v1/activation-codes", json={"user_id": uid, "features": ["nc"], "days": 30}).status_code == 201
+
+
+def test_enrolment_respects_the_plan_seats(world, tmp_path, monkeypatch):
+    from licsrv.models import Org
+
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    with SessionLocal() as db:
+        org = db.get(Org, world["org_a"])
+        used = __import__("licsrv.service", fromlist=["seats_used"]).seats_used(db, org.id)
+        org.seats = used + 1
+        db.commit()
+    tok = make_token(world)
+    first = Agent(world["app"])
+    assert first.enrol(tok, windows_user="ACME\seat1").status_code == 200
+    second = Agent(world["app"])
+    r = second.enrol(tok, windows_user="ACME\seat2")
+    assert r.status_code in (402, 403, 409), r.text
+    assert "seat" in r.text.lower()

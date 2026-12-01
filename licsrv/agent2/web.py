@@ -59,6 +59,11 @@ def register(app: FastAPI, h) -> None:
             h.deny(s[0], "Only the owner or an admin can do that.")
         return s, None
 
+    def signing_problem() -> str:
+        """On an Admin Server: why it cannot make licenses now (switched off, not activated, certificate ended), else ""."""
+        p = getattr(app.state.keys, "problem", None)
+        return p() if callable(p) else ""
+
     def names(db, org_id):
         return {u.id: u.name for u in db.scalars(select(User).where(User.org_id == org_id))}
 
@@ -279,6 +284,7 @@ def register(app: FastAPI, h) -> None:
         db, admin, _ = s
         org = db.get(Org, admin.org_id)
         rows = db.scalars(select(EnrollToken).where(EnrollToken.org_id == admin.org_id).order_by(EnrollToken.created_at.desc())).all()
+        error = error or signing_problem()
         return h.page(request, "a2_downloads.html", {"_s": s, "rows": rows, "teams": {t.id: t.name for t in teams_of(db, admin.org_id)},
                                                      "team_list": teams_of(db, admin.org_id), "features": org.features or [], "server_url": settings.public_url,
                                                      "releases": db.scalars(select(Release).where(Release.org_id == admin.org_id, Release.ring != "off")
@@ -292,6 +298,9 @@ def register(app: FastAPI, h) -> None:
         if r:
             return r
         db, admin, _ = s
+        if problem := signing_problem():
+            db.close()
+            return h.go("/downloads", error=problem)
         org = db.get(Org, admin.org_id)
         feats = sorted(set(features) & set(org.features or []))
         if not feats or not name.strip() or not (settings.min_days <= days <= settings.max_days) or max_uses < 0 or not 0 <= valid_days <= 3650:
