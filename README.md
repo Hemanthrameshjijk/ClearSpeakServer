@@ -45,7 +45,7 @@ setting (no per-agent code), teams, Supervisor and Auditor roles, signed policie
 commands, live listen, recordings with transcripts and rights, reports, release rings and an hourly retention clean-up.
 Pages: Live agents, Teams and roles, Policies, Downloads, Logs, Reports, Recordings, Updates.
 Tools: `scripts/clearspeak_admin.py` (status, backup, reset-owner, support-bundle, cleanup).
-Installers: `deploy/onprem/` (Linux, Docker) and `deploy/onprem-windows/` (Windows Server, NSSM service).
+Installers: `deploy/onprem/` (Linux, Docker) and `deploy/onprem-windows/` (Windows Server, scheduled task; `scripts/make_windows_release.py` builds the offline zip).
 
 ## What is not built yet
 

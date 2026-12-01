@@ -4,9 +4,9 @@ For customers whose servers run Windows (2019, 2022, 2025). About 30 minutes. Fo
 
 **You need:** a Windows Server joined to your network (2 vCPU, 4 GB RAM, 50 GB disk for up to 200 agents), a DNS name
 agents can reach (for example `clearspeak.company.local`), outbound HTTPS to ClearSpeak Cloud, internet for the first
-install (Python and NSSM come from winget), and the activation code ClearSpeak sent you.
+install unless you use the release zip (it carries Python and every package), and the activation code ClearSpeak sent you.
 
-1. Copy the ClearSpeak server folder to the server. Open **PowerShell as Administrator** in `deploy\onprem-windows`:
+1. Copy the release zip to the server and unzip it (for example to C:\ClearSpeak-server). Open **PowerShell as Administrator** in `deploy\onprem-windows`:
 
        powershell -ExecutionPolicy Bypass -File install.ps1 -Hostname clearspeak.company.local
 
@@ -22,3 +22,7 @@ Upgrading: copy the new server folder and run `install.ps1` again; it keeps sett
 Looking after it: `cd C:\ClearSpeakAdmin` then `.venv\Scripts\python scripts\clearspeak_admin.py status | backup <folder> |
 reset-owner <email> | support-bundle <file>`. Schedule `backup` daily in Task Scheduler, and back up
 `C:\ClearSpeakAdmin-data\files` (recordings and logs).
+
+The server runs as the scheduled task **ClearSpeak Admin Server** (at boot, as SYSTEM); `run_server.py` restarts it
+if it stops. Stop / start: `Stop-ScheduledTask "ClearSpeak Admin Server"` / `Start-ScheduledTask "ClearSpeak Admin Server"`.
+Log: `C:\ClearSpeakAdmin-data\server.log`.
