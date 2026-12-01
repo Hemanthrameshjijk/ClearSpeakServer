@@ -4,7 +4,7 @@
 {% if not fragment %}{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}<div id="live">{% endif %}
 <div class="grid"><div class="stat"><b>{{ counts.green }}</b><span>in a call</span></div><div class="stat"><b>{{ counts.blue }}</b><span>online</span></div>
 <div class="stat"><b>{{ counts.amber + counts.red }}</b><span>need attention</span></div><div class="stat"><b>{{ counts.grey }}</b><span>offline</span></div></div>
-<div class="card flush">{% if rows %}<div class="tbl"><table class="stack"><tr><th>Agent</th><th>Status</th><th>Call app</th><th>Features on</th><th>Version</th><th>Last seen</th><th class="actions"><span class="sr">Actions</span></th></tr>
+<div class="card flush">{% if rows %}<div class="tbl"><table class="stack" style="font-variant-numeric:tabular-nums"><tr><th>Agent</th><th>Status</th><th>Call app</th><th>Features on</th><th>Version</th><th>Last seen</th><th class="actions"><span class="sr">Actions</span></th></tr>
 {% for r in rows %}<tr><td class="person"><b>{{ r.person }}</b>{% if r.team %}<div class="muted small">{{ r.team }}</div>{% endif %}</td>
 <td data-l="Status"><span class="tag {{ {'green': 'ok', 'blue': 'ok', 'amber': 'warn', 'red': 'bad', 'grey': ''}[r.colour] }}" title="{{ r.colour }}">{{ r.label }}</span></td>
 <td data-l="Call app">{{ r.call_app or "-" }}</td><td data-l="Features">{{ r.features | map("feature_short") | join(", ") or "-" }}{% if r.voice %}<div class="muted small">{{ r.voice }}</div>{% endif %}</td>
@@ -19,12 +19,25 @@
 {% if not fragment %}</div>
 <script>
 (function () {
+  /* Swap in fresh rows every 5 s, but only when something changed and never while the admin is using the table:
+     a menu open, typing in a form, or the mouse on an Actions button (a swap there would eat the click). */
+  var box = document.getElementById('live'), last = null, busy = false;
+  function inUse() {
+    var a = document.activeElement;
+    return box.querySelector('details[open]') || box.querySelector('td.actions:hover') || (a && a.closest && a.closest('#live form'));
+  }
   function refresh() {
-    if (document.querySelector('#live details[open]') || document.activeElement && document.activeElement.closest && document.activeElement.closest('#live form')) return;
-    fetch('/live?fragment=1', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.text() : null; })
-      .then(function (t) { if (t) document.getElementById('live').innerHTML = t; }).catch(function () {});
+    if (busy || document.hidden || inUse()) return;
+    busy = true;
+    fetch('/live?fragment=1', {credentials: 'same-origin', cache: 'no-store'}).then(function (r) {
+      if (r.redirected || !r.ok) { if (r.redirected) location.reload(); return null; }  /* signed out: show the sign-in page, not inside the table */
+      return r.text();
+    }).then(function (t) {
+      if (t && t !== last && !inUse()) { last = t; box.innerHTML = t; }
+    }).catch(function () {}).then(function () { busy = false; });
   }
   setInterval(refresh, 5000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
 })();
 </script>{% endif %}
 {% endblock %}
