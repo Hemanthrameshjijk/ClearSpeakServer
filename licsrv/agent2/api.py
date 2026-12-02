@@ -26,7 +26,7 @@ from ..db import get_db
 from ..models import AdminUser, AuditLog, Device, License, Org, User
 from . import policy as pol
 from .auth import verify
-from .models import (AgentCommand, AgentEvent, AgentFile, AgentLive, EnrollToken, ListenSession, Release, Transcript, UserTeam,
+from .models import (AgentCommand, AgentEvent, AgentFile, AgentLive, EnrollToken, ListenSession, Release, Transcript, UpdatePin, UserTeam,
                      WindowsLogin)
 
 TOKEN_PREFIX = "CSE1-"
@@ -130,6 +130,37 @@ def device_user_org(db: Session, dev: Device) -> tuple[User, Org]:
 
 
 REENROL_REASON = "enrolled again on the same PC"
+UPDATE_PREFIX = "CLNUPD1."
+
+
+def release_kind(r: Release) -> str:
+    return "msi" if (r.filename or "").lower().endswith(".msi") else "exe"
+
+
+def release_for(db: Session, dev: Device, ring: str, current: str) -> Release | None:
+    """The version this PC should run, when it is not the one it has: the admin's pin for this PC (any version, also
+    an older one), nothing while held, else the newest of its ring that is newer than what it has."""
+    pin = db.get(UpdatePin, dev.id)
+    if pin and pin.mode == "hold":
+        return None
+    if pin and pin.mode == "pin":
+        r = db.scalar(select(Release).where(Release.org_id == dev.org_id, Release.version == pin.version))
+        return r if r and r.version != current else None
+    rings = {"pilot": ("pilot", "everyone"), "everyone": ("everyone",)}.get(ring, ())
+    mine, best = version_tuple(current), None
+    for r in db.scalars(select(Release).where(Release.org_id == dev.org_id, Release.ring.in_(rings))) if rings else ():
+        if version_tuple(r.version) > mine and (best is None or version_tuple(r.version) > version_tuple(best.version)):
+            best = r
+    return best
+
+
+def sign_release(signer, dev: Device, r: Release) -> str:
+    """What the PC's updater (running as SYSTEM) checks before it installs anything: this organisation's key says this
+    exact file (sha256, size) is version X for this PC. A user who drops another file next to it gets nothing installed."""
+    doc = {"v": 1, "org": dev.org_id, "dev": dev.id, "version": r.version, "sha256": r.sha256, "size": r.size,
+           "kind": release_kind(r), "iat": int(time.time())}
+    body = json.dumps(doc, separators=(",", ":"), sort_keys=True).encode()
+    return f"{UPDATE_PREFIX}{tokens.b64e(body)}.{tokens.b64e(signer.sign(body))}"
 
 
 def access_off(db: Session, dev: Device, user: User | None, org: Org | None) -> str:
@@ -340,14 +371,10 @@ def register(app: FastAPI, issue) -> None:
             db.commit()
             return out
         ring = data["settings"].get("update_ring", "everyone")
-        rings = {"pilot": ("pilot", "everyone"), "everyone": ("everyone",)}.get(ring, ())
-        mine = version_tuple(str(state.get("app_version", "")))
-        best = None
-        for r in db.scalars(select(Release).where(Release.org_id == dev.org_id, Release.ring.in_(rings))) if rings else ():
-            if version_tuple(r.version) > mine and (best is None or version_tuple(r.version) > version_tuple(best.version)):
-                best = r
+        best = release_for(db, dev, ring, str(state.get("app_version", "")))
         if best:
-            out["update"] = {"version": best.version, "sha256": best.sha256, "size": best.size, "notes": best.notes}
+            out["update"] = {"version": best.version, "sha256": best.sha256, "size": best.size, "notes": best.notes,
+                             "kind": release_kind(best), "manifest": sign_release(signer(), dev, best)}
         db.commit()
         return out
 
@@ -462,7 +489,10 @@ def register(app: FastAPI, issue) -> None:
     @app.get("/v2/agent/update/{version}")
     async def update_file(version: str, request: Request, db: Session = Depends(get_db)):
         dev, _ = await verify(request, db, 0)
-        r = db.scalar(select(Release).where(Release.org_id == dev.org_id, Release.version == version, Release.ring != "off"))
+        r = db.scalar(select(Release).where(Release.org_id == dev.org_id, Release.version == version))
+        pin = db.get(UpdatePin, dev.id)
+        if r and r.ring == "off" and not (pin and pin.mode == "pin" and pin.version == r.version):
+            r = None  # not offered to anyone yet, and not pinned for this PC
         db.commit()
         if not r or not Path(r.path).exists():
             raise HTTPException(404, "No such release.")

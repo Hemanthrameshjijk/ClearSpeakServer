@@ -203,3 +203,15 @@ class Release(Base):
     size: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     __table_args__ = (UniqueConstraint("org_id", "version"),)
+
+
+class UpdatePin(Base):
+    """The admin's choice for one PC: follow its ring (no row), get one exact version (also older: a roll-back), or
+    stay on what it has (hold)."""
+    __tablename__ = "update_pins"
+    device_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    org_id: Mapped[str] = mapped_column(String(36), index=True)
+    mode: Mapped[str] = mapped_column(String(8))  # pin | hold
+    version: Mapped[str] = mapped_column(String(40), default="")
+    set_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    set_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

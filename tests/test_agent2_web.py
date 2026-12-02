@@ -172,6 +172,45 @@ def test_updates_upload_and_ring(setup):
     assert up["version"] == "1.5.0" and up["sha256"] == hashlib.sha256(b"MZ new build").hexdigest()
 
 
+def test_admin_picks_each_pcs_version_rolls_back_and_holds(setup):
+    """Per PC: install an exact version (also older), hold, or follow the ring; the PC gets a release note signed by the
+    server key, which its SYSTEM updater checks before installing."""
+    import json
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    world, agent, owner = setup
+    up = lambda v: owner.post("/updates", data={"csrf": csrf(owner, "/updates"), "version": v, "ring": "off"},
+                              files={"file": ("ClearSpeak.msi", f"MSI {v}".encode(), "application/octet-stream")})
+    up("0.2.0"), up("0.1.5")
+    beat = lambda v: agent.call("POST", "/v2/agent/heartbeat", {"app_version": v}).json()["update"]
+    assert beat("0.1.0") is None, "offered to nobody yet"
+    page = owner.get("/updates").text
+    assert "0.1.0" in page and "Ring: everyone" in page and "Up to date" in page
+    pick = lambda action, version="": owner.post("/updates/pcs", data={"csrf": csrf(owner, "/updates"), "dev": agent.dev, "action": action,
+                                                                         "version": version}, follow_redirects=False)
+    assert "will get version 0.2.0" in pick("pin", "0.2.0").headers["location"].replace("%20", " ")
+    u = beat("0.1.0")
+    assert u["version"] == "0.2.0" and u["kind"] == "msi"
+    body, sig = u["manifest"][len(api.UPDATE_PREFIX):].split(".")
+    raw = api.tokens.b64d(body)
+    Ed25519PublicKey.from_public_bytes(world["app"].state.keys.public_key()).verify(api.tokens.b64d(sig), raw)
+    doc = json.loads(raw)
+    assert doc["dev"] == agent.dev and doc["version"] == "0.2.0" and doc["sha256"] == hashlib.sha256(b"MSI 0.2.0").hexdigest()
+    assert agent.call("GET", "/v2/agent/update/0.2.0").content == b"MSI 0.2.0", "pinned: downloadable though offered to nobody"
+    assert agent.call("GET", "/v2/agent/update/0.1.5").status_code == 404, "not pinned, not offered"
+    assert "0.2.0 offered" in owner.get("/updates").text
+    agent.call("POST", "/v2/agent/heartbeat", {"app_version": "0.1.0", "update": {"state": "failed", "version": "0.2.0", "error": "disk full"}})
+    assert "failed: disk full" in owner.get("/updates").text
+    assert beat("0.2.0") is None, "has the pinned version"
+    pick("pin", "0.1.5")
+    assert beat("0.2.0")["version"] == "0.1.5", "roll back to an older version"
+    pick("hold")
+    assert beat("0.1.0") is None and "Hold on this version" in owner.get("/updates").text
+    pick("ring")
+    assert beat("0.1.0") is None, "back on the ring, and neither version is offered to it"
+    assert "Pick a version" in owner.post("/updates/pcs", data={"csrf": csrf(owner, "/updates"), "dev": agent.dev, "action": "pin", "version": "9.9"},
+                                          follow_redirects=False).headers["location"].replace("%20", " ")
+
+
 def test_supervisor_sees_only_own_teams_and_no_license_pages(setup):
     world, agent, owner = setup
     with SessionLocal() as db:

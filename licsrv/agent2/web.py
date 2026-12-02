@@ -20,7 +20,7 @@ from .. import service, tokens
 from ..config import settings
 from ..models import AdminUser, Device, Org, User
 from . import api, policy as pol, roles
-from .models import (AdminScope, AgentCommand, AgentEvent, AgentFile, AgentLive, EnrollToken, ListenSession, Policy, Release, Team,
+from .models import (AdminScope, AgentCommand, AgentEvent, AgentFile, AgentLive, EnrollToken, ListenSession, Policy, Release, Team, UpdatePin,
                      Transcript, UserTeam)
 
 
@@ -716,10 +716,88 @@ def register(app: FastAPI, h) -> None:
             return r
         db, admin, _ = s
         rels = db.scalars(select(Release).where(Release.org_id == admin.org_id).order_by(Release.created_at.desc())).all()
+        pcs = update_rows(db, admin)
         versions = defaultdict(int)
-        for lv in db.scalars(select(AgentLive).where(AgentLive.org_id == admin.org_id)):
-            versions[(lv.state or {}).get("app_version") or "?"] += 1
-        return h.page(request, "a2_updates.html", {"_s": s, "rels": rels, "versions": sorted(versions.items()), "msg": msg, "error": error})
+        for p in pcs:
+            versions[p["version"] or "?"] += 1
+        return h.page(request, "a2_updates.html", {"_s": s, "rels": rels, "pcs": pcs, "versions": sorted(versions.items(), key=lambda x: api.version_tuple(x[0]), reverse=True),
+                                                   "msg": msg, "error": error})
+
+    def update_rows(db, admin):
+        """Every PC in scope: what it runs, what the admin chose, what it should get and how its update is going."""
+        allowed = set(roles.users_in_scope(db, admin))
+        nm = names(db, admin.org_id)
+        pins = {p.device_id: p for p in db.scalars(select(UpdatePin).where(UpdatePin.org_id == admin.org_id))}
+        out, rings = [], {}
+        for d in db.scalars(select(Device).where(Device.org_id == admin.org_id, Device.status == "active")):
+            if d.user_id not in allowed:
+                continue
+            lv = db.get(AgentLive, d.id)
+            st = (lv.state if lv else {}) or {}
+            version = str(st.get("app_version") or d.app_version or "")
+            if d.user_id not in rings:
+                org = db.get(Org, d.org_id)
+                rings[d.user_id] = pol.effective(db, org, d.user_id)[0]["settings"].get("update_ring", "everyone")
+            ring = rings[d.user_id]
+            pin = pins.get(d.id)
+            target = api.release_for(db, d, ring, version)
+            upd = st.get("update") if isinstance(st.get("update"), dict) else {}
+            if pin and pin.mode == "hold":
+                choice = "Hold on this version"
+            elif pin and pin.mode == "pin":
+                choice = f"Version {pin.version}"
+            else:
+                choice = f"Ring: {ring}"
+            if target is None:
+                status = "Up to date" if not (pin and pin.mode == "hold") else "Held"
+            else:
+                status = {"downloading": f"Downloading {target.version}", "ready": f"{target.version} waits for the call to end",
+                          "installing": f"Installing {target.version}", "failed": f"{upd.get('version') or target.version} failed: {upd.get('error') or '?'}",
+                          "manual": f"{target.version} offered: the agent clicks Update now"}.get(str(upd.get("state", "")), f"{target.version} offered")
+            out.append({"id": d.id, "person": nm.get(d.user_id, "?"), "code": d.device_code[:9], "version": version, "choice": choice,
+                        "pin": pin.version if pin and pin.mode == "pin" else "", "hold": bool(pin and pin.mode == "hold"),
+                        "target": target.version if target else "", "status": status, "bad": upd.get("state") == "failed",
+                        "online": api.is_online(lv), "last": _aware(lv.last_at) if lv else None})
+        return sorted(out, key=lambda x: (x["person"].lower(), x["code"]))
+
+    @app.post("/updates/pcs")
+    async def updates_pcs(request: Request):
+        form = await request.form()
+        s, r = org_session(request, str(form.get("csrf", "")), manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            ids = [str(x) for x in form.getlist("dev")]
+            action, version = str(form.get("action", "")), str(form.get("version", "")).strip()
+            if not ids:
+                return h.go("/updates", error="Tick at least one PC.")
+            if action not in ("ring", "pin", "hold"):
+                return h.go("/updates", error="Pick what these PCs should do.")
+            if action == "pin" and not db.scalar(select(Release).where(Release.org_id == admin.org_id, Release.version == version)):
+                return h.go("/updates", error="Pick a version that is uploaded.")
+            allowed = set(roles.users_in_scope(db, admin))
+            n = 0
+            for dev_id in ids:
+                d = db.get(Device, dev_id)
+                if not d or d.org_id != admin.org_id or d.user_id not in allowed:
+                    continue
+                pin = db.get(UpdatePin, d.id)
+                if action == "ring":
+                    if pin:
+                        db.delete(pin)
+                else:
+                    if pin is None:
+                        pin = UpdatePin(device_id=d.id, org_id=d.org_id, mode=action)
+                        db.add(pin)
+                    pin.mode, pin.version, pin.set_by, pin.set_at = action, version if action == "pin" else "", admin.id, datetime.now(timezone.utc)
+                n += 1
+            db.commit()
+            h.audit(db, request, admin, "update_choice", "devices", ",".join(ids)[:200], choice=action, version=version, pcs=n)
+            what = {"ring": "follow their ring", "pin": f"get version {version}", "hold": "stay on their version"}[action]
+            return h.go("/updates", f"{n} PC{'s' if n != 1 else ''} will {what}. They pick it up within a minute when online.")
+        finally:
+            db.close()
 
     @app.post("/updates")
     async def updates_upload(request: Request, csrf: str = Form(""), version: str = Form(...), ring: str = Form("pilot"), notes: str = Form(""),
