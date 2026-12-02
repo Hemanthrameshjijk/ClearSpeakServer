@@ -253,3 +253,37 @@ def test_enrolment_respects_the_plan_seats(world, tmp_path, monkeypatch):
     r = second.enrol(tok, windows_user="ACME\seat2")
     assert r.status_code in (402, 403, 409), r.text
     assert "seat" in r.text.lower()
+
+
+def test_switching_off_reaches_the_pc_and_enrolling_again_does_not_undo_it(world, agent):
+    """The admin switches off the person, the license or the organisation: the next heartbeat says so (and carries no
+    commands); revoking the PC answers 401. The same installer cannot quietly bring an admin-blocked PC back."""
+    beat = lambda: agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "app_version": "1.4.0"})
+    assert beat().json()["access"] == {"ok": True, "reason": ""}
+    from licsrv.models import Org
+    with SessionLocal() as db:
+        dev = db.get(Device, agent.dev)
+        org = db.get(Org, dev.org_id)
+        org.status = "suspended"
+        db.commit()
+    assert "suspended" in beat().json()["access"]["reason"]
+    with SessionLocal() as db:
+        db.get(Org, db.get(Device, agent.dev).org_id).status = "active"
+        lic = db.get(License, db.get(Device, agent.dev).license_id)
+        lic.status, lic.revoked_reason = "revoked", "left the company"
+        db.commit()
+    off = beat().json()
+    assert off["access"]["ok"] is False and "revoked" in off["access"]["reason"] and off["commands"] == []
+    # Same installer, same Windows user, same PC: refused, so the admin's switch-off sticks.
+    r = Agent(world["app"]).enrol(make_token(world))
+    assert r.status_code == 403 and "activation code" in r.json()["detail"]
+    with SessionLocal() as db:
+        db.get(User, db.get(Device, agent.dev).user_id).active = False
+        db.commit()
+    assert "switched off your ClearSpeak access" in beat().json()["access"]["reason"]
+    r = Agent(world["app"]).enrol(make_token(world))
+    assert r.status_code == 403 and "switched off your ClearSpeak access" in r.json()["detail"]
+    with SessionLocal() as db:
+        db.get(Device, agent.dev).status = "revoked"
+        db.commit()
+    assert beat().status_code == 401

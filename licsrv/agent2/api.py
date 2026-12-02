@@ -129,6 +129,32 @@ def device_user_org(db: Session, dev: Device) -> tuple[User, Org]:
     return db.get(User, dev.user_id), db.get(Org, dev.org_id)
 
 
+REENROL_REASON = "enrolled again on the same PC"
+
+
+def access_off(db: Session, dev: Device, user: User | None, org: Org | None) -> str:
+    """Why this PC may no longer use ClearSpeak, in words for the agent; "" while it may. Sent with every heartbeat,
+    so switching off a person, a license or the organisation reaches the PC within a minute (revoking the PC itself
+    already makes every request answer 401)."""
+    if org is None or org.status != "active":
+        return "Your organisation's ClearSpeak is suspended. Ask your admin."
+    if user is None or not user.active:
+        return "Your admin switched off your ClearSpeak access."
+    active = db.scalar(select(License.id).where(License.user_id == user.id, License.device_code == dev.device_code,
+                                                License.status == "active").limit(1))
+    if active is None:
+        return "Your admin revoked the license for this PC."
+    return ""
+
+
+def admin_blocked(db: Session, user: User, device_code: str) -> bool:
+    """The admin switched this person's license for this PC off (not a reinstall's own clean-up): enrolling again from
+    the same installer must not quietly bring the PC back. A new activation code from the admin still does."""
+    last = db.scalar(select(License).where(License.user_id == user.id, License.device_code == device_code)
+                     .order_by(License.issued_at.desc()).limit(1))
+    return bool(last and last.status == "revoked" and last.revoked_reason != REENROL_REASON)
+
+
 def policy_for(db: Session, signer, dev: Device) -> tuple[str, int]:
     user, org = device_user_org(db, dev)
     data, ver = pol.effective(db, org, user.id)
@@ -192,8 +218,12 @@ def register(app: FastAPI, issue) -> None:
         except tokens.DeviceCodeError as e:
             raise HTTPException(422, str(e)) from None
         grouped = "-".join("".join(devs)[i:i + 4] for i in range(0, len("".join(devs)), 4))
+        if not user.active:
+            raise HTTPException(403, "Your admin switched off your ClearSpeak access.")
+        if admin_blocked(db, user, grouped):
+            raise HTTPException(403, "Your admin switched ClearSpeak off on this PC. Ask your admin for an activation code.")
         for old in db.scalars(select(License).where(License.user_id == user.id, License.status == "active", License.device_code == grouped)):
-            old.status, old.revoked_reason = "revoked", "enrolled again on the same PC"
+            old.status, old.revoked_reason = "revoked", REENROL_REASON
         for d in db.scalars(select(Device).where(Device.user_id == user.id, Device.device_code == grouped, Device.status == "active")):
             d.status = "revoked"
         db.flush()
@@ -303,7 +333,12 @@ def register(app: FastAPI, issue) -> None:
                 continue  # sent a moment ago; give the PC time to answer
             c.delivered_at = now
             cmds.append({"id": c.id, "type": c.type, "args": c.args or {}})
-        out = {"server_time": int(now.timestamp()), "policy_ver": ver, "commands": cmds, "update": None}
+        off = access_off(db, dev, user, org)
+        out = {"server_time": int(now.timestamp()), "policy_ver": ver, "commands": [] if off else cmds, "update": None,
+               "access": {"ok": not off, "reason": off}}
+        if off:
+            db.commit()
+            return out
         ring = data["settings"].get("update_ring", "everyone")
         rings = {"pilot": ("pilot", "everyone"), "everyone": ("everyone",)}.get(ring, ())
         mine = version_tuple(str(state.get("app_version", "")))
