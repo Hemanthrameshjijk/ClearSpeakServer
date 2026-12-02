@@ -1,6 +1,6 @@
 """update pins: the admin's per-PC update choice
 
-Revision ID: a1b2c3d4e5f6
+Revision ID: b7c8d9e0f1a2
 Revises: f7a8b9c0d1e2
 """
 from typing import Sequence, Union
@@ -8,7 +8,7 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = 'a1b2c3d4e5f6'
+revision: str = 'b7c8d9e0f1a2'
 down_revision: Union[str, Sequence[str], None] = 'f7a8b9c0d1e2'
 branch_labels = None
 depends_on = None
