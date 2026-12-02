@@ -125,6 +125,7 @@ def create_app(signer: KeyProvider, create_tables: bool = False, gateway=None, m
     # An Admin Server makes licenses only while it holds a valid certificate from the Cloud; the admin hears why not.
     problem = getattr(signer, "problem", None)
     service.issue_guard = problem if mode == "onprem" and callable(problem) else None
+    service.mode = mode
 
     from .onprem.link import NotActivated
 

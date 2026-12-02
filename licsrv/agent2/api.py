@@ -26,8 +26,8 @@ from ..db import get_db
 from ..models import AdminUser, AuditLog, Device, License, Org, User
 from . import policy as pol
 from .auth import verify
-from .models import (AgentCommand, AgentEvent, AgentFile, AgentLive, EnrollToken, ListenSession, Release, Transcript, UpdatePin, UserTeam,
-                     WindowsLogin)
+from .models import (AgentCommand, AgentEvent, AgentFile, AgentLive, EnrollToken, ListenSession, Release, Team, Transcript, UpdatePin,
+                     UserTeam, WindowsLogin)
 
 TOKEN_PREFIX = "CSE1-"
 EVENT_TYPES = {"call.summary", "call.quality", "preshift", "exposure", "perf", "error", "status", "inventory"}
@@ -118,6 +118,55 @@ class EnrolIn(BaseModel):
     windows_user: str = Field(default="", max_length=200)
     user_name: str = Field(default="", max_length=200)
     user_email: str = Field(default="", max_length=320)
+    # The person the installer's user picked by name (POST /v2/agent/enrol/person). Empty = found by Windows login.
+    person_name: str = Field(default="", max_length=1000)
+
+
+class TokenIn(BaseModel):
+    enroll_token: str = Field(max_length=100)
+
+
+class PersonIn(BaseModel):
+    enroll_token: str = Field(max_length=100)
+    name: str = Field(default="", max_length=1000)
+
+
+def person_name(text: str) -> str:
+    """A person's name as typed: trimmed, inner spaces collapsed."""
+    return " ".join(text.split())
+
+
+def check_person_name(text: str) -> str:
+    name = person_name(text)
+    if not name:
+        raise HTTPException(422, "Enter your name.")
+    if len(name) > 200:
+        raise HTTPException(422, "Enter a name of at most 200 characters.")
+    return name
+
+
+def people_named(db: Session, org_id: str, name: str) -> list[User]:
+    """Everyone in the organisation with this name, ignoring case and extra spaces."""
+    key = person_name(name).casefold()
+    return [u for u in db.scalars(select(User).where(User.org_id == org_id).order_by(User.created_at)) if person_name(u.name).casefold() == key]
+
+
+USED_UP = "This installer has been used on as many PCs as allowed. Ask your admin."
+
+
+def valid_token(db: Session, request: Request, text: str, check_uses: bool = False) -> EnrollToken:
+    """The enrol token, if it may be used now. A wrong one counts against the network's address, as a wrong sign-in does."""
+    ip = security.client_ip(request)
+    if security.ip_blocked(ip):
+        raise HTTPException(429, "Too many wrong attempts from this network. Try again later.")
+    tok = db.scalar(select(EnrollToken).where(EnrollToken.token_hash == hash_token(text)))
+    now = datetime.now(timezone.utc)
+    if not tok or tok.revoked or (tok.expires_at and _aware(tok.expires_at) <= now):
+        security.ip_failed(ip)
+        raise HTTPException(400, "This installer's enrol token is not valid any more. Ask your admin for a new installer.")
+    if check_uses and tok.max_uses and tok.uses >= tok.max_uses:
+        raise HTTPException(409, USED_UP)
+    return tok
 
 
 def _log(db, request, org_id, action, target_id="", **detail):
@@ -194,11 +243,23 @@ def policy_for(db: Session, signer, dev: Device) -> tuple[str, int]:
 
 def find_or_make_user(db: Session, org_id: str, body: EnrolIn, team_id: str | None) -> User:
     win = body.windows_user.strip().lower()
+    email = body.user_email.strip().lower()
     user = None
-    if win:
+    chosen = person_name(body.person_name)
+    if chosen:
+        # The name typed in the installer decides the person; the Windows login is only linked to them below.
+        chosen = check_person_name(chosen)
+        same = people_named(db, org_id, chosen)
+        if len(same) > 1:
+            raise HTTPException(409, f"Several people are called {chosen}. Ask your admin which one is you, or add your surname.")
+        user = same[0] if same else None
+        if user is None:
+            user = User(org_id=org_id, name=chosen, email=email)
+            db.add(user)
+            db.flush()
+    if user is None and win:
         link = db.get(WindowsLogin, (org_id, win))
         user = db.get(User, link.user_id) if link else None
-    email = body.user_email.strip().lower()
     if user is None and email:
         user = db.scalar(select(User).where(User.org_id == org_id, User.email == email))
     if user is None:
@@ -220,17 +281,32 @@ def register(app: FastAPI, issue) -> None:
         return app.state.keys
 
     # ---- 1. enrolment -----------------------------------------------------------------------------------------
+    @app.post("/v2/agent/enrol/check")
+    def enrol_check(body: TokenIn, request: Request, db: Session = Depends(get_db)):
+        """The installer's first screen: is this the right server, and may this token enrol a PC now? Changes nothing."""
+        tok = valid_token(db, request, body.enroll_token, check_uses=True)
+        org = db.get(Org, tok.org_id)
+        team = db.get(Team, tok.team_id) if tok.team_id else None
+        return {"ok": True, "org": org.name if org else "", "team": team.name if team else ""}
+
+    @app.post("/v2/agent/enrol/person")
+    def enrol_person(body: PersonIn, request: Request, db: Session = Depends(get_db)):
+        """The installer's second screen: is the typed name someone already here, someone new, or several people?
+        Says nothing else about anyone (no list of names). Changes nothing."""
+        tok = valid_token(db, request, body.enroll_token, check_uses=True)
+        name = check_person_name(body.name)
+        same = people_named(db, tok.org_id, name)
+        if len(same) > 1:
+            return {"status": "ambiguous", "name": name}
+        if same:
+            return {"status": "existing", "name": same[0].name, "active": bool(same[0].active)}
+        return {"status": "new", "name": name}
+
     @app.post("/v2/agent/enrol")
     def enrol(body: EnrolIn, request: Request, db: Session = Depends(get_db)):
         ip = security.client_ip(request)
-        if security.ip_blocked(ip):
-            raise HTTPException(429, "Too many wrong attempts from this network. Try again later.")
-        bad = HTTPException(400, "This installer's enrol token is not valid any more. Ask your admin for a new installer.")
-        tok = db.scalar(select(EnrollToken).where(EnrollToken.token_hash == hash_token(body.enroll_token)))
+        tok = valid_token(db, request, body.enroll_token)
         now = datetime.now(timezone.utc)
-        if not tok or tok.revoked or (tok.expires_at and _aware(tok.expires_at) <= now):
-            security.ip_failed(ip)
-            raise bad
         try:
             pub = tokens.b64d(body.device_pubkey)
             Ed25519PublicKey.from_public_bytes(pub)
@@ -240,7 +316,7 @@ def register(app: FastAPI, issue) -> None:
         if tok.max_uses:
             q = q.where(EnrollToken.uses < tok.max_uses)
         if db.execute(q.values(uses=EnrollToken.uses + 1)).rowcount != 1:
-            raise HTTPException(409, "This installer has been used on as many PCs as allowed. Ask your admin.")
+            raise HTTPException(409, USED_UP)
         user = find_or_make_user(db, tok.org_id, body, tok.team_id)
         admin = db.get(AdminUser, tok.created_by)
         # A reinstall on the same PC: the person's old license for this PC is replaced, so it does not take a second seat.

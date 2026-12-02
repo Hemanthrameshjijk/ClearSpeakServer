@@ -36,12 +36,55 @@ Error bodies are `{"detail": "..."}` as everywhere else.
 `POST /v2/agent/enrol` (not signed; the enrol token is the secret)
 
     {"enroll_token": "CSE1-...", "device_code": "...", "device_pubkey": "<b64url 32 bytes>", "app_version": "1.4.0",
-     "hostname": "PC-0042", "windows_user": "ACME\\ravi", "user_name": "Ravi Kumar", "user_email": ""}
+     "hostname": "PC-0042", "windows_user": "ACME\\ravi", "user_name": "Ravi Kumar", "user_email": "",
+     "person_name": "Asha Kumar"}
 
 Returns exactly what `/v1/agent/activate` returns (`device_id, license_id, token, server_time, checkin_hours,
-license_end`) plus `"policy": "<CLNPOL1...>"`. The person is found by `windows_user` (then email), or created with
-`user_name` (or the Windows user name). Seats, plan and the token's limits are checked as for any license. An enrol token
-has a name, features, license days, optional team, use limit and end date, and can be revoked.
+license_end`) plus `"policy": "<CLNPOL1...>"`. Seats, plan and the token's limits are checked as for any license. An
+enrol token has a name, features, license days, optional team, use limit and end date, and can be revoked.
+
+Which person the PC is for:
+
+* `person_name` given (optional; the name typed in the installer, see below): it decides first. Trimmed, inner spaces
+  collapsed, at most 200 characters (422 otherwise). Exactly one person of the organisation with that name (ignoring
+  case and spaces) = that person; none = a new person with that name (and `user_email`); several = 409
+  `"Several people are called <name>. Ask your admin which one is you, or add your surname."`. The `windows_user` is
+  then linked to that person, unless it is already linked to someone.
+* `person_name` empty or missing (as before): found by `windows_user` (then email), or created with `user_name` (or the
+  Windows user name, or the hostname).
+
+Then, either way: a switched-off person is refused (403), a PC the admin switched off is refused (403), the person's old
+license for the same PC is replaced, and the token's team is given to a person without one.
+
+Errors: 400 `"This installer's enrol token is not valid any more. Ask your admin for a new installer."` (unknown,
+revoked or ended token; counts as a wrong attempt from that network), 429 after too many wrong attempts from one network,
+409 `"This installer has been used on as many PCs as allowed. Ask your admin."`, 402/403/503 when no license can be made.
+
+### Installer checks (not signed, change nothing)
+
+The installer asks these before it installs, so the person sees a problem at once. Both validate the token exactly as
+enrol does (same 400 / 429 and the wrong-attempt count) and also answer 409 (the message above) once it is used up.
+
+`POST /v2/agent/enrol/check` `{"enroll_token": "CSE1-..."}` -> `{"ok": true, "org": "<organisation name>", "team":
+"<team name or empty>"}`.
+
+`POST /v2/agent/enrol/person` `{"enroll_token": "CSE1-...", "name": "Asha Kumar"}` ->
+
+    {"status": "existing", "name": "<the person's name as stored>", "active": true}
+    {"status": "new", "name": "<the typed name, tidied>"}
+    {"status": "ambiguous", "name": "<the typed name, tidied>"}
+
+`name` is tidied and matched as `person_name` above; an empty or over-200-character name answers 422
+(`"Enter your name."` / `"Enter a name of at most 200 characters."`). Nothing else about anyone is returned (no list of
+people). `active: false` means the admin switched that person off: enrolling as them will be refused. For `ambiguous`
+the installer asks for a surname or to contact the admin. The app then enrols at its first start with `person_name` =
+the name the installer got back.
+
+### Unlimited seats (on-prem Admin Server)
+
+With `LICSRV_UNLIMITED_SEATS=true` on an Admin Server (`LICSRV_MODE=onprem`), no seat limit refuses an enrolment,
+activation or license (neither the organisation's seats nor the seat count in the certificate). Everything else is
+checked as usual. Ignored on ClearSpeak Cloud. Read at start: restart the server after changing it.
 
 ## 2. Policy
 

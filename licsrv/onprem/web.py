@@ -114,7 +114,7 @@ def register(app: FastAPI, h) -> None:
         ln = link.get_link(db)
         db.commit()
         return h.page(request, "plan.html", {"_s": s, "link": ln, "problem": signer.problem(), "seats_used": service.seats_used(db, ln.org_id) if ln.org_id else 0,
-                                             "msg": msg, "error": error})
+                                             "unlimited": service.unlimited_seats(), "msg": msg, "error": error})
 
     @app.post("/plan/checkin")
     def plan_checkin(request: Request, csrf: str = Form("")):

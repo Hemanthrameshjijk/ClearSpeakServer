@@ -6,7 +6,7 @@
 {% if problem %}<div class="note bad">{{ problem }}</div>{% endif %}
 {% if link.message %}<div class="note warn">{{ link.message }}</div>{% endif %}
 {% set ent = link.entitlement or {} %}
-<div class="grid"><div class="stat"><b>{{ seats_used }} / {{ ent.seats or 0 }}</b><span>seats in use</span></div>
+<div class="grid"><div class="stat"><b>{{ seats_used }} / {{ "Unlimited" if unlimited else (ent.seats or 0) }}</b><span>seats in use</span></div>
 <div class="stat"><b>{{ ent.paid_until[:10] if ent.paid_until else "-" }}</b><span>plan valid until</span></div>
 <div class="stat"><b>{{ link.cert_exp | day }}</b><span>certificate valid until</span></div>
 <div class="stat"><b>{{ link.status }}</b><span>link to ClearSpeak</span></div></div>

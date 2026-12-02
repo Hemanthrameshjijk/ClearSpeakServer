@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Licenses - ClearSpeak{% endblock %}
-{% block head %}<div class="page-head"><div><h1>Licenses</h1><p>{% if st %}{{ st.used }} / {{ st.seats }} seats in use. {% endif %}A license works only on the PC whose Device Code it was made for.</p></div>
+{% block head %}<div class="page-head"><div><h1>Licenses</h1><p>{% if st %}{{ st.used }} / {{ "Unlimited" if st.unlimited else st.seats }} seats in use. {% endif %}A license works only on the PC whose Device Code it was made for.</p></div>
 <a class="btn" href="/licenses/new">Issue license</a></div>{% endblock %}
 {% block body %}
 {% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}

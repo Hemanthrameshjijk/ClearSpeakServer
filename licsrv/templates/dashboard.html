@@ -9,12 +9,12 @@
 <div class="stat"><b>{{ active }}</b><span>active licenses</span></div><div class="stat"><b>{{ platform.revenue | rupees }}</b><span>received so far</span></div></div>
 {% else %}
 <div class="card"><div class="seats">
- <div><div class="num">{{ st.used }}<small> / {{ st.seats }}</small></div><div class="muted small" style="margin-top:6px">{{ st.used }} / {{ st.seats }} seats in use</div></div>
- {% if st.seats %}{{ m.meter(st.used, st.seats) }}{% else %}<p class="muted" style="margin:0">No seats yet. {% if onprem %}Seats come from your ClearSpeak plan: see <a href="/plan">Plan and licence</a>.{% elif is_owner %}<a href="/billing">Buy seats</a>{% else %}Ask the owner to buy seats.{% endif %}</p>{% endif %}
+ <div><div class="num">{{ st.used }}<small> / {{ "Unlimited" if st.unlimited else st.seats }}</small></div><div class="muted small" style="margin-top:6px">{{ st.used }} / {{ "Unlimited" if st.unlimited else st.seats }} seats in use</div></div>
+ {% if st.unlimited %}<p class="muted" style="margin:0">This Admin Server has no seat limit.</p>{% elif st.seats %}{{ m.meter(st.used, st.seats) }}{% else %}<p class="muted" style="margin:0">No seats yet. {% if onprem %}Seats come from your ClearSpeak plan: see <a href="/plan">Plan and licence</a>.{% elif is_owner %}<a href="/billing">Buy seats</a>{% else %}Ask the owner to buy seats.{% endif %}</p>{% endif %}
 </div></div>
 <div class="grid">
  <div class="stat"><b>{{ users }}</b><span>active people</span></div>
- <div class="stat"><b>{{ st.seats - st.used if st.seats > st.used else 0 }}</b><span>seats free</span></div>
+ <div class="stat"><b>{{ "Unlimited" if st.unlimited else (st.seats - st.used if st.seats > st.used else 0) }}</b><span>seats free</span></div>
  <div class="stat"><b>{{ st.paid_until | day }}</b><span>{{ "subscription valid until" if st.valid else "subscription ended" }}</span></div></div>
 {% if st.used == 0 and users == 0 %}<div class="card"><h3>Get your first agent running</h3><ol class="steps">
 <li>Add the people who will use ClearSpeak on the <a href="/users">People</a> page.</li>

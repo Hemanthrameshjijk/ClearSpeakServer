@@ -17,6 +17,8 @@ from .models import AdminUser, License, Org
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # On an Admin Server: a callable returning why licenses cannot be made now ("" = they can). Set by create_app.
 issue_guard = None
+# cloud or onprem, set by create_app.
+mode = "cloud"
 
 
 def aware(d: datetime | None) -> datetime | None:
@@ -30,6 +32,11 @@ def new_temp_password() -> str:
 
 def seats_used(db: Session, org_id: str) -> int:
     return db.scalar(select(func.count()).select_from(License).where(License.org_id == org_id, License.status == "active")) or 0
+
+
+def unlimited_seats() -> bool:
+    """LICSRV_UNLIMITED_SEATS on an Admin Server: no seat limit stops a license. No effect on ClearSpeak Cloud."""
+    return mode == "onprem" and settings.unlimited_seats
 
 
 def apply_pending(org: Org) -> None:
@@ -55,6 +62,7 @@ def org_state(db: Session, org: Org) -> dict:
     return {
         "seats": seats_now(org), "used": seats_used(db, org.id), "paid_until": until,
         "pending_seats": org.pending_seats if pending else None, "pending_from": aware(org.pending_from) if pending else None,
+        "unlimited": unlimited_seats(),
         "valid": bool(org.status == "active" and until and until > now),
         "days_left": max(0, (until - now).days) if until else 0,
         "price_paise": org.seat_price_paise or settings.seat_price_paise,
@@ -154,7 +162,7 @@ def check_can_issue(db: Session, org: Org, features: list[str], days: int, repla
         raise HTTPException(403, f"Your plan does not include: {', '.join(bad)}.")
     used = seats_used(db, org.id) - (1 if replacing is not None and replacing.status == "active" else 0)
     seats = seats_now(org)
-    if used >= seats:
+    if used >= seats and not unlimited_seats():
         raise HTTPException(402, f"All {seats} seats are in use. Add seats on the Billing page or revoke a license.")
     if issue_guard is not None:
         days = min(days, org.token_days or days)  # an Admin Server's certificate caps every license's length

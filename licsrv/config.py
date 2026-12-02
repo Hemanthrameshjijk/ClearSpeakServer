@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     cloud_url: str = "https://clearspeak.quantanex.io"
     server_key_file: Path = Path("server.key")
     server_checkin_hours: int = 12
+    # On-prem only: no seat limit stops licenses being made (neither the organisation's seats nor the seats in the
+    # certificate from the Cloud). Seats used are still counted and reported. Ignored in cloud mode.
+    unlimited_seats: bool = False
     # Agent API v2: where uploaded logs, recordings and releases are kept, and how long data stays (days).
     data_dir: Path = Path("data")
     keep_events_days: int = 365

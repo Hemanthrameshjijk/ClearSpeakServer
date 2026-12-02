@@ -34,6 +34,16 @@ The same code runs as either, chosen by `LICSRV_MODE`:
   code). It makes its own key, signs its agents' licenses under the certificate from the Cloud and checks in daily
   (`licsrv/onprem/`). Install bundle: `deploy/onprem/`; its image leaves the Cloud code out.
 
+Settings are `LICSRV_*` environment variables or lines in `.env` in the folder the server starts in (all of them are in
+`licsrv/config.py`; they are read once at start, so restart the server after a change). Ones worth knowing:
+
+* `LICSRV_MODE`: `cloud` or `onprem` (above).
+* `LICSRV_UNLIMITED_SEATS` (default `false`): **on-prem Admin Server only.** `true` lets the server issue licenses with no
+  seat limit: neither the organisation's seats nor the seat count in the certificate from the Cloud stops activation,
+  enrolment or issuing by hand. Seats used are still counted, shown and reported at check-in; the pages show the limit
+  as "Unlimited". Ignored in `cloud` mode. On the Windows install, add `LICSRV_UNLIMITED_SEATS=true` to
+  `C:\ClearSpeakAdmin\.env` and restart the scheduled task "ClearSpeak Admin Server".
+
 Shared by both: `licsrv/*.py` (people, licenses, devices, the agent API, the portal pages). The licence chain is in
 `docs/token-spec.md`; `scripts/make_cloud_key.py` makes the Cloud's online key so the root key can stay offline.
 `LICSRV_EXPECTED_PUBLIC_KEY` (the root public key in the app) is required in both modes.
