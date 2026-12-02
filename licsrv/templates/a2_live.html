@@ -6,9 +6,9 @@
 <div class="stat"><b>{{ counts.amber + counts.red }}</b><span>need attention</span></div><div class="stat"><b>{{ counts.grey }}</b><span>offline</span></div></div>
 <div class="card flush">{% if rows %}<div class="tbl"><table class="stack" style="font-variant-numeric:tabular-nums"><tr><th>Agent</th><th>Status</th><th>Call app</th><th>Features on</th><th>Version</th><th>Last seen</th><th class="actions"><span class="sr">Actions</span></th></tr>
 {% for r in rows %}<tr><td class="person"><b>{{ r.person }}</b>{% if r.team %}<div class="muted small">{{ r.team }}</div>{% endif %}</td>
-<td data-l="Status"><span class="tag {{ {'green': 'ok', 'blue': 'ok', 'amber': 'warn', 'red': 'bad', 'grey': ''}[r.colour] }}" title="{{ r.colour }}">{{ r.label }}</span></td>
+<td data-l="Status"><span class="tag {{ {'green': 'ok', 'blue': 'ok', 'amber': 'warn', 'red': 'bad', 'grey': ''}[r.colour] }}" title="{{ r.colour }}">{{ r.label }}</span>{% if r.problem %}<div class="small" style="color:var(--bad,#b42318);max-width:240px">{{ r.problem }}</div>{% elif r.colour == 'red' %}<div class="muted small">Reason not sent: update ClearSpeak on this PC</div>{% endif %}</td>
 <td data-l="Call app">{{ r.call_app or "-" }}</td><td data-l="Features">{{ r.features | map("feature_short") | join(", ") or "-" }}{% if r.voice %}<div class="muted small">{{ r.voice }}</div>{% endif %}</td>
-<td data-l="Version">{{ r.version or "?" }}</td><td data-l="Last seen">{{ r.last.strftime("%d %b, %H:%M:%S") if r.last else "never" }}</td>
+<td data-l="Version">{{ r.version or "?" }}</td><td data-l="Last seen">{% if r.last %}<time class="local" datetime="{{ r.last.isoformat() }}">{{ r.last.strftime("%d %b, %H:%M:%S") }} UTC</time>{% else %}never{% endif %}</td>
 <td class="actions"><details class="menu"><summary>Actions</summary><div class="menu-panel">
 {% if r.in_call and can_listen %}<form method="post" action="/live/{{ r.id }}/listen"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sm">Listen to this call</button></form>{% endif %}
 <form method="post" action="/live/{{ r.id }}/command"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="message"><h4>Message</h4><div class="row"><input name="text" maxlength="500" placeholder="Shown in ClearSpeak" style="flex:1;min-width:0"><button class="sm">Send</button></div></form>
@@ -22,6 +22,15 @@
   /* Swap in fresh rows every 5 s, but only when something changed and never while the admin is using the table:
      a menu open, typing in a form, or the mouse on an Actions button (a swap there would eat the click). */
   var box = document.getElementById('live'), last = null, busy = false;
+  /* Times arrive in UTC; show them in this browser's time zone. */
+  function localTimes() {
+    box.querySelectorAll('time.local').forEach(function (t) {
+      var d = new Date(t.getAttribute('datetime')); if (isNaN(d)) return;
+      t.textContent = d.toLocaleString(undefined, {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit'});
+      t.title = d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+    });
+  }
+  localTimes();
   function inUse() {
     var a = document.activeElement;
     return box.querySelector('details[open]') || box.querySelector('td.actions:hover') || (a && a.closest && a.closest('#live form'));
@@ -33,7 +42,7 @@
       if (r.redirected || !r.ok) { if (r.redirected) location.reload(); return null; }  /* signed out: show the sign-in page, not inside the table */
       return r.text();
     }).then(function (t) {
-      if (t && t !== last && !inUse()) { last = t; box.innerHTML = t; }
+      if (t && t !== last && !inUse()) { last = t; box.innerHTML = t; localTimes(); }
     }).catch(function () {}).then(function () { busy = false; });
   }
   setInterval(refresh, 5000);

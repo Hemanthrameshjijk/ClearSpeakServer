@@ -92,6 +92,12 @@ def test_live_page_commands_and_listen(setup):
     world, agent, owner = setup
     agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "in_call": True, "call_app": "Teams", "features": {"nc": True}, "app_version": "1.4.0"})
     page = owner.get("/live").text
+    assert 'class="local"' in page, "times are sent in UTC for the browser to show locally"
+    agent.call("POST", "/v2/agent/heartbeat", {"state": "error", "problem": "no virtual microphone (cable or driver missing)", "app_version": "1.4.0"})
+    assert "no virtual microphone" in owner.get("/live").text, "the reason is shown under Error"
+    agent.call("POST", "/v2/agent/heartbeat", {"state": "error", "app_version": "1.4.0"})
+    assert "Reason not sent" in owner.get("/live").text
+    agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "in_call": True, "call_app": "Teams", "features": {"nc": True}, "app_version": "1.4.0"})
     assert "In call" in page and "Teams" in page and "Listen to this call" in page
     owner.post(f"/live/{agent.dev}/command", data={"csrf": csrf(owner, "/live"), "type": "message", "text": "Hello"})
     cmds = agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"}).json()["commands"]

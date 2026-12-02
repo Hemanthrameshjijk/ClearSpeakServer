@@ -366,6 +366,7 @@ def register(app: FastAPI, h) -> None:
             out.append({"id": d.id, "person": nm.get(d.user_id, "?"), "team": tn.get(member.get(d.user_id, ""), ""), "colour": colour, "label": label,
                         "online": online, "in_call": bool(st.get("in_call")) and online, "call_app": st.get("call_app", ""), "features": feats,
                         "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version,
+                        "problem": str(st.get("problem") or "")[:200] if colour == "red" else "",
                         "last": _aware(lv.last_at) if lv else _aware(d.last_seen_at), "ip": lv.ip if lv else d.last_ip})
         order = {"red": 0, "amber": 1, "green": 2, "blue": 3, "grey": 4}
         return sorted(out, key=lambda x: (order[x["colour"]], x["person"]))
