@@ -24,6 +24,12 @@ from .models import (AdminScope, AgentCommand, AgentEvent, AgentFile, AgentLive,
                      Transcript, UserTeam)
 
 
+def hm(seconds: float) -> str:
+    """Seconds as h:mm (talk time)."""
+    m = int(round((seconds or 0) / 60))
+    return f"{m // 60}:{m % 60:02d}"
+
+
 def _aware(d):
     return d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)
 
@@ -582,7 +588,7 @@ def register(app: FastAPI, h) -> None:
         rows = []
         for uid, p in per.items():
             secs = p["seconds"] or 0
-            rows.append({"person": nm.get(uid, "?"), "calls": p["calls"], "minutes": round(secs / 60),
+            rows.append({"uid": uid, "person": nm.get(uid, "?"), "calls": p["calls"], "minutes": round(secs / 60), "hours": hm(secs),
                          "nc": round(100 * p["nc"] / secs) if secs else 0, "bvc": round(100 * p["bvc"] / secs) if secs else 0,
                          "accent": round(100 * p["accent"] / secs) if secs else 0, "preshift": f"{p['pre_ok']}/{p['pre_all']}" if p["pre_all"] else "-",
                          "dose": round(p["dose"]), "errors": p["errors"]})
@@ -595,6 +601,95 @@ def register(app: FastAPI, h) -> None:
         total = {"calls": sum(x["calls"] for x in rows), "minutes": sum(x["minutes"] for x in rows), "agents": len(rows)}
         return h.page(request, "a2_reports.html", {"_s": s, "rows": rows, "days": days, "total": total,
                                                    "daily": sorted(((k, v["calls"], round(v["seconds"] / 60)) for k, v in daily.items()))})
+
+    @app.get("/reports/person/{user_id}", response_class=HTMLResponse)
+    def report_person(user_id: str, request: Request, days: int = 30, export: int = 0):
+        """One agent: what ClearSpeak runs with now, talk time per day, how much of it each feature was on, and every
+        call (app, length, features, accent voice, microphone, recording)."""
+        s, r = org_session(request)
+        if r:
+            return r
+        db, admin, _ = s
+        user = db.get(User, user_id)
+        if not user or user.org_id != admin.org_id or user_id not in set(roles.users_in_scope(db, admin)):
+            h.deny(db, "That person is not one of yours.")
+        days = max(1, min(days, 366))
+        since = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000)
+        q = select(AgentEvent).where(AgentEvent.org_id == admin.org_id, AgentEvent.user_id == user_id, AgentEvent.ts >= since,
+                                     AgentEvent.type.in_(["call.summary", "preshift", "exposure", "error"])).order_by(AgentEvent.ts.desc())
+        calls, daily = [], defaultdict(lambda: {"calls": 0, "seconds": 0.0, "nc": 0.0, "bvc": 0.0, "accent": 0.0})
+        tot = {"calls": 0, "seconds": 0.0, "nc": 0.0, "bvc": 0.0, "accent": 0.0, "pre_ok": 0, "pre_all": 0, "dose": 0.0, "errors": 0}
+        voices, apps = defaultdict(float), defaultdict(int)
+        for e in db.scalars(q):
+            b = e.body or {}
+            if e.type == "call.summary":
+                secs = float(b.get("duration_s") or 0)
+                pct = b.get("features_pct") or {}
+                f = {}
+                for k in ("nc", "bvc", "accent"):
+                    try:
+                        f[k] = max(0.0, min(100.0, float(pct.get(k) or 0)))
+                    except (TypeError, ValueError):
+                        f[k] = 0.0
+                day = datetime.fromtimestamp(e.ts / 1000, timezone.utc).strftime("%Y-%m-%d")
+                for bucket in (tot, daily[day]):
+                    bucket["calls"] += 1
+                    bucket["seconds"] += secs
+                    for k in ("nc", "bvc", "accent"):
+                        bucket[k] += secs * f[k] / 100
+                voice = str(b.get("accent_voice") or "")
+                if voice and f["accent"] > 0:
+                    voices[voice] += secs * f["accent"] / 100
+                app_names = [str(a) for a in (b.get("apps") or []) if a][:3]
+                for a in app_names:
+                    apps[a] += 1
+                calls.append({"id": str(b.get("call_id") or ""), "ts": e.ts, "secs": secs, "apps": ", ".join(app_names), "f": f,
+                              "voice": voice, "mic": str(b.get("mic") or "")})
+            elif e.type == "preshift":
+                tot["pre_all"] += 1
+                tot["pre_ok"] += 1 if str(b.get("verdict", "")).lower() in ("good", "ok", "pass", "ready") else 0
+            elif e.type == "exposure":
+                try:
+                    tot["dose"] = max(tot["dose"], float(b.get("dose_pct") or 0))
+                except (TypeError, ValueError):
+                    pass
+            else:
+                tot["errors"] += 1
+        share = lambda b, k: round(100 * b[k] / b["seconds"]) if b["seconds"] else 0
+        if export:
+            db.close()
+            head = ["start (UTC)", "minutes", "call app", "noise %", "background voices %", "accent %", "accent voice", "microphone"]
+            return _csv([head] + [[datetime.fromtimestamp(c["ts"] / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), round(c["secs"] / 60, 1),
+                                   c["apps"], round(c["f"]["nc"]), round(c["f"]["bvc"]), round(c["f"]["accent"]), c["voice"], c["mic"]] for c in calls],
+                        f"clearspeak-{api.safe(user.name or 'agent', 40)}-{days}d.csv")
+        recs = {}
+        ids = [c["id"] for c in calls if c["id"]]
+        if ids:
+            for f in db.scalars(select(AgentFile).where(AgentFile.org_id == admin.org_id, AgentFile.kind == "recording",
+                                                         AgentFile.complete.is_(True), AgentFile.call_id.in_(ids[:500]))):
+                recs[f.call_id] = f.id
+        now_pcs = []
+        for d in db.scalars(select(Device).where(Device.org_id == admin.org_id, Device.user_id == user_id, Device.status == "active")):
+            lv = db.get(AgentLive, d.id)
+            st = (lv.state if lv else {}) or {}
+            feats = st.get("features") if isinstance(st.get("features"), dict) else {}
+            now_pcs.append({"code": d.device_code[:9], "online": api.is_online(lv), "in_call": bool(st.get("in_call")) and api.is_online(lv),
+                            "nc": bool(feats.get("nc")), "bvc": bool(feats.get("bvc")), "accent": bool(feats.get("accent")),
+                            "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version, "call_app": st.get("call_app", ""),
+                            "state": st.get("state", ""), "problem": str(st.get("problem") or "")[:200],
+                            "last": _aware(lv.last_at) if lv else _aware(d.last_seen_at)})
+        summary = {"calls": tot["calls"], "hours": hm(tot["seconds"]), "avg": hm(tot["seconds"] / tot["calls"]) if tot["calls"] else "0:00",
+                   "nc": share(tot, "nc"), "bvc": share(tot, "bvc"), "accent": share(tot, "accent"),
+                   "preshift": f"{tot['pre_ok']}/{tot['pre_all']}" if tot["pre_all"] else "-", "dose": round(tot["dose"]), "errors": tot["errors"],
+                   "active_days": len(daily), "per_day": hm(tot["seconds"] / len(daily)) if daily else "0:00"}
+        day_rows = [{"day": k, "calls": v["calls"], "hours": hm(v["seconds"]), "nc": share(v, "nc"), "bvc": share(v, "bvc"), "accent": share(v, "accent")}
+                    for k, v in sorted(daily.items(), reverse=True)]
+        tid = user_team_map(db, admin.org_id).get(user_id)
+        team = (db.get(Team, tid).name if tid and db.get(Team, tid) else "")
+        return h.page(request, "a2_report_person.html", {
+            "_s": s, "user": user, "team": team, "days": days, "summary": summary, "days_list": day_rows, "calls": calls[:300],
+            "more": max(0, len(calls) - 300), "recs": recs, "pcs": now_pcs, "can_listen": "listen" in roles.rights(db, admin),
+            "voices": sorted(((v, hm(sec)) for v, sec in voices.items()), key=lambda x: x[0]), "apps": sorted(apps.items(), key=lambda x: -x[1])[:5]})
 
     # ---- recordings ------------------------------------------------------------------------------------------------------
     @app.get("/recordings", response_class=HTMLResponse)

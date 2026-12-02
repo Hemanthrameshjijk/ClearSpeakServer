@@ -213,6 +213,30 @@ def test_admin_picks_each_pcs_version_rolls_back_and_holds(setup):
                                           follow_redirects=False).headers["location"].replace("%20", " ")
 
 
+def test_person_report_shows_settings_talk_time_features_and_calls(setup):
+    import time as _t
+    world, agent, owner = setup
+    now = int(_t.time() * 1000)
+    ev = lambda i, secs, nc, bvc, acc: {"id": f"cs{i}", "seq": i, "type": "call.summary", "ts": now - i * 60_000,
+                                        "body": {"call_id": f"call-{i}", "duration_s": secs, "apps": ["eyeBeam.exe"],
+                                                 "features_pct": {"nc": nc, "bvc": bvc, "accent": acc}, "accent_voice": "american_male_1",
+                                                 "mic": "Jabra Evolve 20"}}
+    agent.call("POST", "/v2/agent/events", {"events": [ev(1, 1800, 100, 50, 100), ev(2, 1800, 100, 0, 0)]})
+    agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "features": {"nc": True, "bvc": False, "accent": True}, "accent_voice": "american_male_1",
+                                              "app_version": "0.2.0"})
+    with SessionLocal() as db:
+        uid = db.get(Device, agent.dev).user_id
+    rep = owner.get("/reports").text
+    assert f"/reports/person/{uid}" in rep and "1:00" in rep, "one hour of talk, linked to the person"
+    page = owner.get(f"/reports/person/{uid}").text
+    assert "1:00" in page and "0:30 each" in page, "talk time and average call"
+    assert "100%" in page and "25%" in page and "50%" in page, "noise 100%, background voices 25%, accent 50% of talk time"
+    assert "american_male_1" in page and "Jabra Evolve 20" in page and "eyeBeam.exe" in page and "0.2.0" in page
+    csv = owner.get(f"/reports/person/{uid}?export=1").text
+    assert csv.splitlines()[0].startswith("start (UTC),minutes,call app") and len(csv.strip().splitlines()) == 3
+    assert owner.get("/reports/person/not-a-person").status_code in (403, 404)
+
+
 def test_supervisor_sees_only_own_teams_and_no_license_pages(setup):
     world, agent, owner = setup
     with SessionLocal() as db:

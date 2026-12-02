@@ -1,0 +1,50 @@
+{% extends "base.html" %}{% block title %}{{ user.name }} - Reports - ClearSpeak{% endblock %}
+{% block head %}<div class="page-head"><div><p class="small"><a href="/reports?days={{ days }}">&larr; Reports</a></p><h1>{{ user.name }}</h1><p>{% if team %}{{ team }} &middot; {% endif %}What ClearSpeak runs with now, talk time, how much of it each feature was on, and every call, from what this person's PCs sent.</p></div></div>{% endblock %}
+{% block body %}
+<div class="card"><form method="get" class="row" style="align-items:flex-end">
+<div><label for="dy">Period</label><select id="dy" name="days">{% for d, label in [(1, "Today and yesterday"), (7, "Last 7 days"), (30, "Last 30 days"), (90, "Last 90 days"), (365, "Last year")] %}<option value="{{ d }}" {{ "selected" if days == d }}>{{ label }}</option>{% endfor %}</select></div>
+<button class="alt">Show</button><button class="alt" name="export" value="1">Export calls (CSV)</button></form></div>
+
+<div class="card"><h3>Now</h3>
+{% if pcs %}<div class="tbl"><table class="stack"><tr><th>PC</th><th>Status</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Version</th><th>Last seen</th></tr>
+{% for p in pcs %}<tr><td class="mono small">{{ p.code }}…</td>
+<td data-l="Status">{% if not p.online %}<span class="tag">Offline</span>{% elif p.state == "error" %}<span class="tag bad">Error</span>{% if p.problem %}<div class="small">{{ p.problem }}</div>{% endif %}{% elif p.in_call %}<span class="tag ok">In call{{ " (" ~ p.call_app ~ ")" if p.call_app }}</span>{% else %}<span class="tag ok">Online</span>{% endif %}</td>
+<td data-l="Noise">{{ "On" if p.nc else "Off" }}</td><td data-l="Background voices">{{ "On" if p.bvc else "Off" }}</td>
+<td data-l="Accent">{{ "On" if p.accent else "Off" }}{% if p.accent and p.voice %}<div class="muted small">{{ p.voice }}</div>{% endif %}</td>
+<td data-l="Version">{{ p.version or "?" }}</td>
+<td data-l="Last seen">{% if p.last %}<time class="local" datetime="{{ p.last.isoformat() }}">{{ p.last.strftime("%d %b, %H:%M") }} UTC</time>{% else %}never{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">No PC of this person has connected to this server.</p>{% endif %}</div>
+
+<div class="grid">
+<div class="stat"><b>{{ summary.hours }}</b><span>talk time (h:mm)</span></div>
+<div class="stat"><b>{{ summary.calls }}</b><span>calls, {{ summary.avg }} each on average</span></div>
+<div class="stat"><b>{{ summary.per_day }}</b><span>talk per working day ({{ summary.active_days }} day{{ "s" if summary.active_days != 1 }})</span></div>
+<div class="stat"><b>{{ summary.errors }}</b><span>errors reported</span></div></div>
+
+<div class="card"><h3>Features during calls</h3><p class="muted small">Share of talk time each feature was on.</p>
+{% for label, v in [("Noise cancellation", summary.nc), ("Background voice removal", summary.bvc), ("Accent", summary.accent)] %}
+<div style="margin:10px 0"><div class="row" style="justify-content:space-between"><span>{{ label }}</span><b>{{ v }}%</b></div>
+<div style="height:8px;border-radius:4px;background:var(--off-bg)"><div style="height:8px;border-radius:4px;width:{{ v }}%;background:var(--primary)"></div></div></div>{% endfor %}
+<p class="small">{% if voices %}Accent voices used: {% for v, t in voices %}<b>{{ v }}</b> ({{ t }}){{ ", " if not loop.last }}{% endfor %}. {% endif %}
+{% if apps %}Call apps: {% for a, n in apps %}{{ a }} ({{ n }}){{ ", " if not loop.last }}{% endfor %}. {% endif %}
+Pre-shift checks passed: {{ summary.preshift }}. Highest hearing dose: {{ summary.dose }}%.</p></div>
+
+{% if days_list %}<div class="card"><h3>Per day</h3><div class="tbl"><table><tr><th>Day</th><th>Calls</th><th>Talk (h:mm)</th><th>Noise</th><th>Background voices</th><th>Accent</th></tr>
+{% for d in days_list %}<tr><td>{{ d.day }}</td><td>{{ d.calls }}</td><td>{{ d.hours }}</td><td>{{ d.nc }}%</td><td>{{ d.bvc }}%</td><td>{{ d.accent }}%</td></tr>{% endfor %}</table></div></div>{% endif %}
+
+<div class="card flush">{% if calls %}<div class="tbl"><table class="stack"><tr><th>Call</th><th>Length</th><th>App</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Microphone</th><th></th></tr>
+{% for c in calls %}<tr><td><time class="local-ms" data-ms="{{ c.ts }}">{{ c.ts | ms_utc }} UTC</time></td><td data-l="Length">{{ c.secs | mmss }}</td><td data-l="App">{{ c.apps or "-" }}</td>
+<td data-l="Noise">{{ c.f.nc | round | int }}%</td><td data-l="Background voices">{{ c.f.bvc | round | int }}%</td>
+<td data-l="Accent">{{ c.f.accent | round | int }}%{% if c.voice and c.f.accent > 0 %}<div class="muted small">{{ c.voice }}</div>{% endif %}</td>
+<td data-l="Microphone" class="small">{{ c.mic or "-" }}</td>
+<td>{% if recs.get(c.id) %}<a href="/recordings/{{ recs[c.id] }}">Recording</a>{% endif %}</td></tr>{% endfor %}</table></div>
+{% if more %}<p class="muted small" style="padding:0 16px 12px">{{ more }} older calls are in the CSV export.</p>{% endif %}
+{% else %}<div class="empty"><b>No calls in this period</b>Calls show up here once this person's ClearSpeak sends its call summaries.</div>{% endif %}</div>
+<script>
+document.querySelectorAll('time.local').forEach(function (t) {
+  var d = new Date(t.getAttribute('datetime')); if (!isNaN(d)) t.textContent = d.toLocaleString(undefined, {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'});
+});
+document.querySelectorAll('time.local-ms').forEach(function (t) {
+  var d = new Date(Number(t.dataset.ms)); if (!isNaN(d)) t.textContent = d.toLocaleString(undefined, {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'});
+});
+</script>{% endblock %}
