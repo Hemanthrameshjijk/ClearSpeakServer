@@ -192,7 +192,9 @@ def test_admin_picks_each_pcs_version_rolls_back_and_holds(setup):
     assert u["version"] == "0.2.0" and u["kind"] == "msi"
     body, sig = u["manifest"][len(api.UPDATE_PREFIX):].split(".")
     raw = api.tokens.b64d(body)
-    Ed25519PublicKey.from_public_bytes(world["app"].state.keys.public_key()).verify(api.tokens.b64d(sig), raw)
+    key = api.tokens.b64d(TestClient(world["app"]).get("/v2/updater/key").json()["key"])
+    assert key == world["app"].state.keys.public_key(), "the updater fetches the same key"
+    Ed25519PublicKey.from_public_bytes(key).verify(api.tokens.b64d(sig), raw)
     doc = json.loads(raw)
     assert doc["dev"] == agent.dev and doc["version"] == "0.2.0" and doc["sha256"] == hashlib.sha256(b"MSI 0.2.0").hexdigest()
     assert agent.call("GET", "/v2/agent/update/0.2.0").content == b"MSI 0.2.0", "pinned: downloadable though offered to nobody"

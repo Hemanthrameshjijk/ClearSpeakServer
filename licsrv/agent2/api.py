@@ -486,6 +486,12 @@ def register(app: FastAPI, issue) -> None:
         return {"continue": True}
 
     # ---- 9. updates ---------------------------------------------------------------------------------------------------------
+    @app.get("/v2/updater/key")
+    def updater_key():
+        """This server's signing key, for the PCs' SYSTEM updater: it reaches this server only at the address IT set in
+        HKLM, over HTTPS, and installs only releases signed with this key (see the app's updater.rs). Public."""
+        return {"key": tokens.b64e(signer().public_key()), "alg": "ed25519"}
+
     @app.get("/v2/agent/update/{version}")
     async def update_file(version: str, request: Request, db: Session = Depends(get_db)):
         dev, _ = await verify(request, db, 0)
