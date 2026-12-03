@@ -98,7 +98,7 @@ def test_live_page_commands_and_listen(setup):
     agent.call("POST", "/v2/agent/heartbeat", {"state": "error", "app_version": "1.4.0"})
     assert "Reason not sent" in owner.get("/live").text
     agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "in_call": True, "call_app": "Teams", "features": {"nc": True}, "app_version": "1.4.0"})
-    assert "In call" in page and "Teams" in page and "Listen to this call" in page
+    assert "In a call" in page and "Teams" in page and "Listen to this call" in page
     owner.post(f"/live/{agent.dev}/command", data={"csrf": csrf(owner, "/live"), "type": "message", "text": "Hello"})
     cmds = agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"}).json()["commands"]
     assert cmds[0]["type"] == "message" and cmds[0]["args"]["text"] == "Hello"
@@ -256,7 +256,7 @@ def test_supervisor_sees_only_own_teams_and_no_license_pages(setup):
         sc = db.query(AdminScope).join(AdminUser, AdminUser.id == AdminScope.admin_id).filter(AdminUser.role == "supervisor").one()
         sc.team_ids = [day]
         db.commit()
-    assert "In call" in sup_night.get("/live").text
+    assert "In a call" in sup_night.get("/live").text
     r = sup_night.post(f"/live/{agent.dev}/listen", data={"csrf": csrf(sup_night, "/live")}, follow_redirects=False)
     assert "right to listen" in r.headers["location"].replace("%20", " ")
 

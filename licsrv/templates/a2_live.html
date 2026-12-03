@@ -1,52 +1,151 @@
 {% extends "a2_bare.html" if fragment else "base.html" %}{% block title %}Live agents - ClearSpeak{% endblock %}
-{% block head %}{% if not fragment %}<div class="page-head"><div><h1>Live agents</h1><p>Every PC as it is now. Green = in a call, blue = online, amber = needs attention, red = error, grey = offline (no heartbeat for 90 seconds). Refreshes by itself.</p></div></div>{% endif %}{% endblock %}
+{#- Every PC as it is now (licsrv/agent2/web.py live_rows). Click a row: its card on the right has the actions. The #live block
+    is fetched again every 5 s (?fragment=1); search, team and tab filters run in the browser. -#}
+{% block head %}{% if not fragment %}
+<style>
+.live-up{display:inline-flex;align-items:center;gap:8px;color:var(--muted);margin-top:4px}
+.live-up::before{content:"";width:8px;height:8px;border-radius:50%;background:#1F9D63}
+.live-up.stale::before{background:#D9822B}
+.live-tools .search{min-width:260px}
+#live .seg{margin-bottom:18px;flex-wrap:wrap}
+#live .pcell a{display:block}
+#live .pcell span.avatar{display:grid;font-size:13px;color:var(--primary)} /* base: ".pcell span" would make it a block */
+.detail .hd span.avatar{font-size:16px;color:var(--primary)}
+#live .feats{margin:0}
+.detail .tag{margin-bottom:14px}
+.detail .why{margin:-8px 0 14px}
+.detail form.listen{margin-bottom:16px} .detail form.listen button{width:100%;min-height:46px}
+.detail dl.facts{margin-bottom:16px}
+.detail .msg{display:flex;gap:10px;margin-bottom:12px} .detail .msg input{flex:1;min-width:0}
+.detail .btn-grid form{display:block;margin:0} .detail .btn-grid button,.detail .btn-grid .btn{width:100%}
+.detail .foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:14px;font-size:13.5px;color:var(--muted)}
+</style>
+<div class="page-head"><div><h1>Live agents</h1><span class="live-up" id="live-up" role="status">Updated just now</span></div>
+<div class="acts live-tools">
+ <label class="search" style="margin:0"><span class="sr">Search agent or PC</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+  <input type="search" id="live-q" placeholder="Search agent or PC" autocomplete="off"></label>
+ {% if teams %}<select id="live-team" aria-label="Team"><option value="">All teams</option>{% for t in teams %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}
+  {% if no_team %}<option value="-">No team</option>{% endif %}</select>{% endif %}
+</div></div>
+{% endif %}{% endblock %}
 {% block body %}
 {% if not fragment %}{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}<div id="live">{% endif %}
-<div class="grid"><div class="stat"><b>{{ counts.green }}</b><span>in a call</span></div><div class="stat"><b>{{ counts.blue }}</b><span>online</span></div>
-<div class="stat"><b>{{ counts.amber + counts.red }}</b><span>need attention</span></div><div class="stat"><b>{{ counts.grey }}</b><span>offline</span></div></div>
-<div class="card flush">{% if rows %}<div class="tbl"><table class="stack" style="font-variant-numeric:tabular-nums"><tr><th>Agent</th><th>Status</th><th>Call app</th><th>Features on</th><th>Version</th><th>Last seen</th><th class="actions"><span class="sr">Actions</span></th></tr>
-{% for r in rows %}<tr><td class="person"><b>{{ r.person }}</b>{% if r.team %}<div class="muted small">{{ r.team }}</div>{% endif %}</td>
-<td data-l="Status"><span class="tag {{ {'green': 'ok', 'blue': 'ok', 'amber': 'warn', 'red': 'bad', 'grey': ''}[r.colour] }}" title="{{ r.colour }}">{{ r.label }}</span>{% if r.problem %}<div class="small" style="color:var(--bad,#b42318);max-width:240px">{{ r.problem }}</div>{% elif r.colour == 'red' %}<div class="muted small">Reason not sent: update ClearSpeak on this PC</div>{% endif %}</td>
-<td data-l="Call app">{{ r.call_app or "-" }}</td><td data-l="Features">{{ r.features | map("feature_short") | join(", ") or "-" }}{% if r.voice %}<div class="muted small">{{ r.voice }}</div>{% endif %}</td>
-<td data-l="Version">{{ r.version or "?" }}</td><td data-l="Last seen">{% if r.last %}<time class="local" datetime="{{ r.last.isoformat() }}">{{ r.last.strftime("%d %b, %H:%M:%S") }} UTC</time>{% else %}never{% endif %}</td>
-<td class="actions"><details class="menu"><summary>Actions</summary><div class="menu-panel">
-{% if r.in_call and can_listen %}<form method="post" action="/live/{{ r.id }}/listen"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sm">Listen to this call</button></form>{% endif %}
-<form method="post" action="/live/{{ r.id }}/command"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="message"><h4>Message</h4><div class="row"><input name="text" required maxlength="500" placeholder="Shown in ClearSpeak" aria-label="Message" style="flex:1;min-width:0"><button class="sm">Send</button></div></form>
-<form method="post" action="/live/{{ r.id }}/command"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="refresh_policy"><button class="alt sm">Refresh rules now</button></form>
-{% if can_manage %}<form method="post" action="/live/{{ r.id }}/command" onsubmit="return confirm('Ask this PC to upload its logs now?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="collect_logs"><button class="alt sm">Collect logs</button></form>
-<form method="post" action="/live/{{ r.id }}/command" onsubmit="return confirm('Sign this PC out of ClearSpeak?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="sign_out"><button class="bad sm">Sign out</button></form>{% endif %}
-<a class="small" href="/live/{{ r.id }}/commands">Sent actions</a></div></details></td></tr>{% endfor %}</table></div>
+{%- macro ini(name) -%}{%- set nm = (name or "").split() -%}{{ ((nm[0][:1] ~ (nm[-1][:1] if nm | length > 1 else nm[0][1:2])) if nm else "?") | upper }}{%- endmacro -%}
+{%- set tagcls = {'green': 'call', 'blue': 'ok', 'amber': 'warn', 'red': 'bad', 'grey': ''} -%}
+{%- set fnames = [("nc", "Noise"), ("bvc", "Voices"), ("accent", "Accent")] -%}
+<nav class="seg" id="live-tabs" aria-label="Show">
+ <a href="#" data-state="all" class="on">All<b>{{ rows | length }}</b></a>
+ <a href="#" data-state="call">In a call<b>{{ tabs.call }}</b></a>
+ <a href="#" data-state="online">Online<b>{{ tabs.online }}</b></a>
+ <a href="#" data-state="attention">Need attention<b>{{ tabs.attention }}</b></a>
+ <a href="#" data-state="offline">Offline<b>{{ tabs.offline }}</b></a>
+</nav>
+<div class="cols">
+<div class="card flush">{% if rows %}<div class="tbl"><table class="stack"><thead><tr><th>Agent</th><th>Status</th><th>Call app</th><th>Features</th><th>Last seen</th></tr></thead>
+<tbody id="live-rows">
+{% for r in rows %}<tr data-id="{{ r.id }}" data-href="/live?pc={{ r.id }}" data-state="{{ r.state }}" data-team="{{ r.team_id or '-' }}"
+ data-q="{{ (r.person ~ ' ' ~ r.team ~ ' ' ~ r.code ~ ' ' ~ (r.call_app or '')) | lower }}"{% if r.id == selected %} class="sel"{% endif %}>
+<td><div class="pcell"><span class="avatar" aria-hidden="true">{{ ini(r.person) }}</span><a href="/live?pc={{ r.id }}"><b>{{ r.person }}</b><span>{{ r.team or "No team" }}</span></a></div></td>
+<td data-l="Status"><span class="tag {{ tagcls[r.colour] }}">{{ r.label }}</span>{% if r.problem %}<span class="why{{ ' warn' if r.colour == 'amber' }}">{{ r.problem }}</span>{% elif r.colour == 'red' %}<span class="why">Reason not sent: update ClearSpeak on this PC</span>{% endif %}</td>
+<td data-l="Call app">{{ r.call_app or "-" }}</td>
+<td data-l="Features">{% if r.feat_map %}<div class="feats">{% for k, label in fnames %}<span class="chip feat{{ '' if r.feat_map.get(k) else ' off' }}" title="{{ label }} {{ 'on' if r.feat_map.get(k) else 'off' }}">{{ label }}</span>{% endfor %}</div>{% else %}-{% endif %}</td>
+<td data-l="Last seen" class="muted">{% if r.online and r.ago is not none and r.ago < 15 %}now{% elif r.online and r.ago is not none %}{{ r.ago }} s ago{% elif r.last %}<time class="local" datetime="{{ r.last.isoformat() }}">{{ r.last.strftime("%d %b, %H:%M") }} UTC</time>{% else %}never{% endif %}</td>
+</tr>{% endfor %}</tbody></table></div>
+<div class="empty" id="live-rows-none" hidden><b>No agents match</b>Try another tab, team or search.</div>
 {% else %}<div class="empty"><b>No PCs yet</b>PCs show up here once ClearSpeak connects to this server.</div>{% endif %}</div>
+
+<div>{% for r in rows %}
+<section class="card detail" data-for="{{ r.id }}" aria-label="{{ r.person }}"{% if r.id != selected %} hidden{% endif %}>
+ <div class="hd"><span class="avatar" aria-hidden="true">{{ ini(r.person) }}</span><div><b>{{ r.person }}</b><span>{{ r.team or "No team" }}</span></div></div>
+ <span class="tag {{ tagcls[r.colour] }}">{{ r.label }}</span>{% if r.problem %}<span class="why{{ ' warn' if r.colour == 'amber' }}">{{ r.problem }}</span>{% endif %}
+ {% if r.in_call and can_listen %}<form class="listen" method="post" action="/live/{{ r.id }}/listen"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.5"/><rect x="16.5" y="14" width="4" height="6" rx="1.5"/></svg>Listen to this call</button></form>{% endif %}
+ <dl class="facts"><dt>Call app</dt><dd>{{ r.call_app or "-" }}</dd><dt>Accent voice</dt><dd>{{ r.voice or "-" }}</dd>
+  <dt>Version</dt><dd><code>{{ r.version or "?" }}</code></dd><dt>PC</dt><dd><span class="code">{{ r.code }}</span></dd>
+  <dt>Last seen</dt><dd>{% if r.last %}<time class="local" datetime="{{ r.last.isoformat() }}">{{ r.last.strftime("%d %b, %H:%M") }} UTC</time>{% else %}never{% endif %}</dd></dl>
+ <form class="msg" method="post" action="/live/{{ r.id }}/command"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="message">
+  <input name="text" required maxlength="500" placeholder="Message shown in ClearSpeak" aria-label="Message to {{ r.person }}">
+  <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Send</button></form>
+ <div class="btn-grid">
+  <form method="post" action="/live/{{ r.id }}/command"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="refresh_policy">
+   <button class="alt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg>Refresh rules now</button></form>
+  {% if can_manage %}<form method="post" action="/live/{{ r.id }}/command" onsubmit="return confirm('Ask this PC to upload its logs now?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="collect_logs">
+   <button class="alt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Collect logs</button></form>{% endif %}
+  <a class="btn alt" href="/reports/person/{{ r.uid }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16V10M12 16V5M17 16v-4"/></svg>Report</a>
+  {% if can_manage %}<form method="post" action="/live/{{ r.id }}/command" onsubmit="return confirm('Sign this PC out of ClearSpeak?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="sign_out">
+   <button class="danger-alt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l-4 4 4 4M6 12h10"/></svg>Sign out PC</button></form>{% endif %}
+ </div>
+ <div class="foot"><span>Every action is written to the audit log.</span><a href="/live/{{ r.id }}/commands">Sent actions</a></div>
+</section>{% endfor %}</div>
+</div>
 {% if not fragment %}</div>
 <script>
 (function () {
-  /* Swap in fresh rows every 5 s, but only when something changed and never while the admin is using the table:
-     a menu open, typing in a form, or the mouse on an Actions button (a swap there would eat the click). */
-  var box = document.getElementById('live'), last = null, busy = false;
+  var box = document.getElementById('live'), q = document.getElementById('live-q'), team = document.getElementById('live-team'),
+      up = document.getElementById('live-up'), last = null, busy = false, okAt = Date.now(), tab = 'all';
+  var first = box.querySelector('tr.sel'), sel = first ? first.dataset.id : '';
   /* Times arrive in UTC; show them in this browser's time zone. */
   function localTimes() {
     box.querySelectorAll('time.local').forEach(function (t) {
       var d = new Date(t.getAttribute('datetime')); if (isNaN(d)) return;
-      t.textContent = d.toLocaleString(undefined, {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit'});
+      t.textContent = d.toLocaleString(undefined, {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'});
       t.title = d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
     });
   }
-  localTimes();
+  /* Search and team pick the rows the tabs count; the tab then picks what is shown. */
+  function apply() {
+    var text = (q && q.value || '').trim().toLowerCase(), tm = team ? team.value : '', n = {all: 0, call: 0, online: 0, attention: 0, offline: 0}, shown = 0;
+    box.querySelectorAll('#live-rows tr[data-id]').forEach(function (r) {
+      var match = (!text || r.dataset.q.indexOf(text) >= 0) && (!tm || r.dataset.team === tm);
+      if (match) { n.all++; n[r.dataset.state]++; }
+      var ok = match && (tab === 'all' || r.dataset.state === tab);
+      r.hidden = !ok; if (ok) shown++;
+    });
+    box.querySelectorAll('#live-tabs a').forEach(function (a) {
+      a.classList.toggle('on', a.dataset.state === tab); var b = a.querySelector('b'); if (b) b.textContent = n[a.dataset.state];
+    });
+    var none = document.getElementById('live-rows-none'); if (none) none.hidden = shown > 0;
+  }
+  function select(id, push) {
+    var row = id && box.querySelector('tr[data-id="' + id + '"]');
+    if (!row) { row = box.querySelector('#live-rows tr[data-id]:not([hidden])') || box.querySelector('#live-rows tr[data-id]'); id = row ? row.dataset.id : ''; }
+    sel = id;
+    box.querySelectorAll('#live-rows tr[data-id]').forEach(function (r) { r.classList.toggle('sel', r.dataset.id === id); });
+    box.querySelectorAll('.detail[data-for]').forEach(function (c) { c.hidden = c.dataset.for !== id; });
+    if (push && id && history.replaceState) history.replaceState(null, '', '/live?pc=' + encodeURIComponent(id));
+  }
+  box.addEventListener('click', function (e) {
+    var a = e.target.closest('#live-tabs a');
+    if (a) { e.preventDefault(); tab = a.dataset.state; apply(); return; }
+    var r = e.target.closest('#live-rows tr[data-id]');
+    if (r) { e.preventDefault(); select(r.dataset.id, true); }
+  });
+  if (q) q.addEventListener('input', apply);
+  if (team) team.addEventListener('change', apply);
+  /* Never swap while the admin is using the card: typing a message, or the mouse on its buttons (a swap would eat the click). */
   function inUse() {
     var a = document.activeElement;
-    return box.querySelector('details[open]') || box.querySelector('td.actions:hover') || (a && a.closest && a.closest('#live form'));
+    return box.querySelector('.detail:hover') || (a && a.closest && a.closest('#live form'));
   }
   function refresh() {
     if (busy || document.hidden || inUse()) return;
     busy = true;
-    fetch('/live?fragment=1', {credentials: 'same-origin', cache: 'no-store'}).then(function (r) {
+    fetch('/live?fragment=1&pc=' + encodeURIComponent(sel || ''), {credentials: 'same-origin', cache: 'no-store'}).then(function (r) {
       if (r.redirected || !r.ok) { if (r.redirected) location.reload(); return null; }  /* signed out: show the sign-in page, not inside the table */
       return r.text();
     }).then(function (t) {
-      if (t && t !== last && !inUse()) { last = t; box.innerHTML = t; localTimes(); }
+      if (t == null) return;
+      okAt = Date.now();
+      if (t !== last && !inUse()) { last = t; box.innerHTML = t; localTimes(); apply(); select(sel, false); }
     }).catch(function () {}).then(function () { busy = false; });
   }
-  setInterval(refresh, 5000);
+  function tick() {
+    var s = Math.round((Date.now() - okAt) / 1000);
+    up.textContent = s < 2 ? 'Updated just now' : 'Updated ' + (s < 60 ? s + ' s' : Math.floor(s / 60) + ' min') + ' ago';
+    up.classList.toggle('stale', s > 20);
+  }
+  localTimes(); apply(); select(sel, false);
+  setInterval(refresh, 5000); setInterval(tick, 1000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
 })();
 </script>{% endif %}

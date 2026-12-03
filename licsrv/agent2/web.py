@@ -82,7 +82,9 @@ def register(app: FastAPI, h) -> None:
 
     # ---- teams and roles ----------------------------------------------------------------------------------------
     @app.get("/teams", response_class=HTMLResponse)
-    def teams_page(request: Request, msg: str = "", error: str = ""):
+    def teams_page(request: Request, msg: str = "", error: str = "", open: str = "", invite: str = "", name: str = "", email: str = ""):
+        """Admins and teams. `open` reopens a side panel after a form (put = Put agents in teams); `invite`, `name`,
+        `email` reopen Invite admin with what was typed (from /team on an Admin Server)."""
         s, r = org_session(request, manage=True)
         if r:
             return r
@@ -90,13 +92,19 @@ def register(app: FastAPI, h) -> None:
         org_id = admin.org_id
         people = db.scalars(select(User).where(User.org_id == org_id, User.active.is_(True)).order_by(User.name)).all()
         staff = db.scalars(select(AdminUser).where(AdminUser.org_id == org_id).order_by(AdminUser.role, AdminUser.email)).all()
+        # Owner first, then admins, supervisors, auditors; switched-off sign-ins last.
+        staff = sorted(staff, key=lambda a: (not a.active, roles.ROLES.index(a.role) if a.role in roles.ROLES else 9, (a.name or a.email).lower()))
         scopes = {a.id: roles.scope_of(db, a) for a in staff}
+        member = user_team_map(db, org_id)
         counts = defaultdict(int)
-        for t in user_team_map(db, org_id).values():
+        for t in member.values():
             counts[t] += 1
-        return h.page(request, "a2_teams.html", {"_s": s, "teams": teams_of(db, org_id), "people": people, "member": user_team_map(db, org_id),
-                                                 "staff": staff, "scopes": scopes, "counts": counts, "role_names": roles.ROLE_NAMES,
-                                                 "rights": roles.RIGHTS, "msg": msg, "error": error})
+        own_rules = set(db.scalars(select(Policy.scope_id).where(Policy.org_id == org_id, Policy.scope == "team")))
+        no_team = [p for p in people if p.id not in member]
+        return h.page(request, "a2_teams.html", {"_s": s, "teams": teams_of(db, org_id), "people": sorted(people, key=lambda p: p.id in member),
+                                                 "member": member, "staff": staff, "scopes": scopes, "counts": counts, "role_names": roles.ROLE_NAMES,
+                                                 "rights": roles.RIGHTS, "own_rules": own_rules, "no_team": len(no_team), "open": open,
+                                                 "invite": invite == "1", "fv": {"name": name, "email": email}, "msg": msg, "error": error})
 
     @app.post("/teams")
     def teams_add(request: Request, csrf: str = Form(""), name: str = Form(...)):
@@ -142,7 +150,7 @@ def register(app: FastAPI, h) -> None:
             db.close()
 
     @app.post("/teams/assign")
-    def teams_assign(request: Request, csrf: str = Form(""), user_id: str = Form(...), team_id: str = Form("")):
+    def teams_assign(request: Request, csrf: str = Form(""), user_id: str = Form(...), team_id: str = Form(""), open: str = Form("")):
         s, r = org_session(request, csrf, manage=True)
         if r:
             return r
@@ -167,7 +175,7 @@ def register(app: FastAPI, h) -> None:
                 pol.touch(db, admin.org_id, [user.id], admin.id)
             db.commit()
             h.audit(db, request, admin, "team_assign", "user", user.id, team_id=team_id)
-            return h.go("/teams", f"{user.name} moved.")
+            return h.go("/teams", f"{user.name} moved.", open="put" if open == "put" else "")
         finally:
             db.close()
 
@@ -262,10 +270,24 @@ def register(app: FastAPI, h) -> None:
         if preview:
             data, ver = pol.effective(db, org, preview)
             prev = {"user": next((p for p in people if p.id == preview), None), "data": data, "ver": ver}
-        return h.page(request, "a2_policies.html", {"_s": s, "scope": scope, "sid": sid, "level": level, "above": above, "teams": teams_of(db, org.id),
+        teams = teams_of(db, org.id)
+        team_counts = defaultdict(int)
+        for p in people:
+            if member.get(p.id):
+                team_counts[member[p.id]] += 1
+        tname = {t.id: t.name for t in teams}
+        if scope == "org":
+            scope_name, above_name = "Whole organisation", "Default"
+        elif scope == "team":
+            scope_name, above_name = tname.get(sid, ""), "Organisation"
+        else:
+            scope_name = next((p.name for p in people if p.id == sid), "")
+            above_name = tname.get(member.get(sid, ""), "") or "Organisation"
+        return h.page(request, "a2_policies.html", {"_s": s, "scope": scope, "sid": sid, "level": level, "above": above, "teams": teams,
                                                     "people": people, "features": tokens.FEATURES, "plan": org.features or [], "settings_spec": pol.SETTINGS,
                                                     "labels": pol.SETTING_LABELS, "value_labels": pol.VALUE_LABELS, "show": pol.show_value,
-                                                    "affected": affected, "prev": prev, "msg": msg, "error": error})
+                                                    "affected": affected, "prev": prev, "msg": msg, "error": error, "team_counts": team_counts,
+                                                    "scope_name": scope_name, "above_name": above_name})
 
     @app.post("/policies")
     async def policies_save(request: Request):
@@ -402,6 +424,7 @@ def register(app: FastAPI, h) -> None:
         member = user_team_map(db, admin.org_id)
         tn = {t.id: t.name for t in teams_of(db, admin.org_id)}
         lives = {lv.device_id: lv for lv in db.scalars(select(AgentLive).where(AgentLive.org_id == admin.org_id))}
+        now = datetime.now(timezone.utc)
         out = []
         for d in db.scalars(select(Device).where(Device.org_id == admin.org_id, Device.status == "active")):
             if d.user_id not in allowed:
@@ -410,26 +433,29 @@ def register(app: FastAPI, h) -> None:
             st = (lv.state if lv else {}) or {}
             online = api.is_online(lv)
             if not online:
-                colour, label = "grey", "Offline"
+                colour, label, state = "grey", "Offline", "offline"
             elif st.get("state") == "error":
-                colour, label = "red", "Error"
+                colour, label, state = "red", "Error", "attention"
             elif st.get("in_call"):
-                colour, label = "green", "In call"
+                colour, label, state = "green", "In a call", "call"
             elif st.get("state") == "attention":
-                colour, label = "amber", "Needs attention"
+                colour, label, state = "amber", "Check", "attention"
             else:
-                colour, label = "blue", "Online"
-            feats = [f for f, on in (st.get("features") or {}).items() if on] if isinstance(st.get("features"), dict) else []
-            out.append({"id": d.id, "person": nm.get(d.user_id, "?"), "team": tn.get(member.get(d.user_id, ""), ""), "colour": colour, "label": label,
+                colour, label, state = "blue", "Online", "online"
+            fmap = {k: bool(v) for k, v in st["features"].items()} if isinstance(st.get("features"), dict) else {}
+            feats = [f for f, on in fmap.items() if on]
+            last = _aware(lv.last_at) if lv else _aware(d.last_seen_at)
+            out.append({"id": d.id, "uid": d.user_id, "person": nm.get(d.user_id, "?"), "team_id": member.get(d.user_id, ""),
+                        "team": tn.get(member.get(d.user_id, ""), ""), "colour": colour, "label": label, "state": state,
                         "online": online, "in_call": bool(st.get("in_call")) and online, "call_app": st.get("call_app", ""), "features": feats,
-                        "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version,
-                        "problem": str(st.get("problem") or "")[:200] if colour == "red" else "",
-                        "last": _aware(lv.last_at) if lv else _aware(d.last_seen_at), "ip": lv.ip if lv else d.last_ip})
+                        "feat_map": fmap, "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version,
+                        "problem": str(st.get("problem") or "")[:200] if colour in ("red", "amber") else "", "code": d.device_code[:9],
+                        "last": last, "ago": int((now - last).total_seconds()) if last else None, "ip": lv.ip if lv else d.last_ip})
         order = {"red": 0, "amber": 1, "green": 2, "blue": 3, "grey": 4}
         return sorted(out, key=lambda x: (order[x["colour"]], x["person"]))
 
     @app.get("/live", response_class=HTMLResponse)
-    def live_page(request: Request, fragment: int = 0, msg: str = "", error: str = ""):
+    def live_page(request: Request, fragment: int = 0, msg: str = "", error: str = "", pc: str = ""):
         s, r = org_session(request)
         if r:
             return r
@@ -438,7 +464,12 @@ def register(app: FastAPI, h) -> None:
             h.deny(db, "Auditors cannot open Live agents.")
         rows = live_rows(db, admin)
         counts = {k: sum(1 for x in rows if x["colour"] == k) for k in ("green", "blue", "amber", "red", "grey")}
-        ctx = {"_s": s, "rows": rows, "counts": counts, "can_manage": roles.can_manage(admin), "can_listen": "listen" in roles.rights(db, admin),
+        tabs = {k: sum(1 for x in rows if x["state"] == k) for k in ("call", "online", "attention", "offline")}
+        scope = roles.team_filter(db, admin)
+        teams = [t for t in teams_of(db, admin.org_id) if scope is None or t.id in scope]
+        selected = pc if any(x["id"] == pc for x in rows) else (rows[0]["id"] if rows else "")
+        ctx = {"_s": s, "rows": rows, "counts": counts, "tabs": tabs, "teams": teams, "no_team": any(not x["team_id"] for x in rows),
+               "selected": selected, "can_manage": roles.can_manage(admin), "can_listen": "listen" in roles.rights(db, admin),
                "msg": msg, "error": error, "fragment": bool(fragment)}
         return h.page(request, "a2_live.html", ctx)
 
@@ -457,16 +488,16 @@ def register(app: FastAPI, h) -> None:
         try:
             d = device_in_scope(db, admin, device_id)
             if type not in ("message", "collect_logs", "sign_out", "refresh_policy"):
-                return h.go("/live", error="Unknown action.")
+                return h.go("/live", error="Unknown action.", pc=d.id)
             if type in ("sign_out", "collect_logs") and not roles.can_manage(admin):
-                return h.go("/live", error="Only the owner or an admin can do that.")
+                return h.go("/live", error="Only the owner or an admin can do that.", pc=d.id)
             args = {"text": " ".join(text.split())[:500]} if type == "message" else {}
             if type == "message" and not args["text"]:
-                return h.go("/live", error="Type a message.")
+                return h.go("/live", error="Type a message.", pc=d.id)
             api.queue_command(db, d, type, args, admin)
             db.commit()
             h.audit(db, request, admin, f"command_{type}", "device", d.id, **args)
-            return h.go("/live", "Sent. The PC gets it within about 15 seconds if it is online, or when it comes online.")
+            return h.go("/live", "Sent. The PC gets it within about 15 seconds if it is online, or when it comes online.", pc=d.id)
         finally:
             db.close()
 
@@ -479,7 +510,7 @@ def register(app: FastAPI, h) -> None:
         try:
             d = device_in_scope(db, admin, device_id)
             if "listen" not in roles.rights(db, admin):
-                return h.go("/live", error="You do not have the right to listen to calls.")
+                return h.go("/live", error="You do not have the right to listen to calls.", pc=d.id)
             sess = ListenSession(org_id=d.org_id, device_id=d.id, created_by=admin.id)
             db.add(sess)
             db.flush()
@@ -596,14 +627,21 @@ def register(app: FastAPI, h) -> None:
 
     # ---- reports ------------------------------------------------------------------------------------------------------
     @app.get("/reports", response_class=HTMLResponse)
-    def reports_page(request: Request, days: int = 7, export: int = 0):
+    def reports_page(request: Request, days: int = 7, export: int = 0, team: str = ""):
         s, r = org_session(request)
         if r:
             return r
         db, admin, _ = s
         days = max(1, min(days, 366))
-        since = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000)
+        now = datetime.now(timezone.utc)
+        since = int((now - timedelta(days=days)).timestamp() * 1000)
         allowed = set(roles.users_in_scope(db, admin))
+        tmap = user_team_map(db, admin.org_id)
+        limit = roles.team_filter(db, admin)
+        team_names = {t.id: t.name for t in teams_of(db, admin.org_id)}
+        team_choices = {k: v for k, v in team_names.items() if limit is None or k in limit}
+        if team:
+            allowed = {u for u in allowed if tmap.get(u) == team}
         nm = names(db, admin.org_id)
         per = defaultdict(lambda: {"calls": 0, "seconds": 0, "nc": 0.0, "bvc": 0.0, "accent": 0.0, "pre_ok": 0, "pre_all": 0, "dose": 0.0, "errors": 0})
         daily = defaultdict(lambda: {"calls": 0, "seconds": 0})
@@ -642,15 +680,45 @@ def register(app: FastAPI, h) -> None:
             rows.append({"uid": uid, "person": nm.get(uid, "?"), "calls": p["calls"], "minutes": round(secs / 60), "hours": hm(secs),
                          "nc": round(100 * p["nc"] / secs) if secs else 0, "bvc": round(100 * p["bvc"] / secs) if secs else 0,
                          "accent": round(100 * p["accent"] / secs) if secs else 0, "preshift": f"{p['pre_ok']}/{p['pre_all']}" if p["pre_all"] else "-",
-                         "dose": round(p["dose"]), "errors": p["errors"]})
+                         "pre_ok": p["pre_ok"], "pre_all": p["pre_all"], "dose": round(p["dose"]), "errors": p["errors"],
+                         "team": team_names.get(tmap.get(uid, ""), "")})
         rows.sort(key=lambda x: -x["minutes"])
         if export:
             db.close()
-            head = ["person", "calls", "talk minutes", "noise %", "background voices %", "accent %", "pre-shift passed", "max hearing dose %", "errors"]
-            return _csv([head] + [[x["person"], x["calls"], x["minutes"], x["nc"], x["bvc"], x["accent"], x["preshift"], x["dose"], x["errors"]] for x in rows],
-                        f"clearspeak-report-{days}d.csv")
-        total = {"calls": sum(x["calls"] for x in rows), "minutes": sum(x["minutes"] for x in rows), "agents": len(rows)}
-        return h.page(request, "a2_reports.html", {"_s": s, "rows": rows, "days": days, "total": total,
+            head = ["person", "calls", "talk minutes", "noise %", "background voices %", "accent %", "pre-shift passed", "max hearing dose %", "errors", "team"]
+            return _csv([head] + [[x["person"], x["calls"], x["minutes"], x["nc"], x["bvc"], x["accent"], x["preshift"], x["dose"], x["errors"], x["team"]]
+                                  for x in rows], f"clearspeak-report-{days}d.csv")
+        # Headline numbers: talk-time shares across everyone, pre-shift checks passed, the same length of time before.
+        secs_all = sum(p["seconds"] for p in per.values())
+        pre_all, pre_ok = sum(p["pre_all"] for p in per.values()), sum(p["pre_ok"] for p in per.values())
+        before = sum(1 for (u,) in db.execute(select(AgentEvent.user_id).where(
+            AgentEvent.org_id == admin.org_id, AgentEvent.type == "call.summary", AgentEvent.ts >= since - days * 86_400_000,
+            AgentEvent.ts < since)) if u in allowed)
+        calls_now = sum(x["calls"] for x in rows)
+        total = {"calls": calls_now, "minutes": sum(x["minutes"] for x in rows), "agents": len(rows), "hours": hm(secs_all),
+                 "talk_h": round(secs_all / 3600), "avg": f"{int(secs_all / calls_now) // 60}:{int(secs_all / calls_now) % 60:02d}" if calls_now else "0:00",
+                 "accent": round(100 * sum(p["accent"] for p in per.values()) / secs_all) if secs_all else None,
+                 "preshift": round(100 * pre_ok / pre_all) if pre_all else None, "pre_all": pre_all,
+                 "dose80": sum(1 for x in rows if x["dose"] >= 80), "before": before,
+                 "change": round(100 * (calls_now - before) / before) if before else None}
+        # Calls per day (per week beyond a month), every day shown even without calls.
+        weekly = days > 31
+        buckets, d0 = {}, (now - timedelta(days=days)).date()
+        for i in range((now.date() - d0).days + 1):
+            d = d0 + timedelta(days=i)
+            k = (d - timedelta(days=d.weekday())) if weekly else d
+            buckets.setdefault(k.isoformat(), {"calls": 0, "seconds": 0.0, "accent": 0.0})
+        for k, v in daily.items():
+            d = datetime.strptime(k, "%Y-%m-%d").date()
+            b = buckets.get(((d - timedelta(days=d.weekday())) if weekly else d).isoformat())
+            if b is not None:
+                b["calls"] += v["calls"]
+                b["seconds"] += v["seconds"]
+        top = max((v["calls"] for v in buckets.values()), default=0) or 1
+        chart = [{"day": k, "label": ("w/c " if weekly else "") + datetime.strptime(k, "%Y-%m-%d").strftime("%a %d" if not weekly else "%d %b"),
+                  "calls": v["calls"], "h": round(100 * v["calls"] / top)} for k, v in sorted(buckets.items())]
+        return h.page(request, "a2_reports.html", {"_s": s, "rows": rows, "days": days, "total": total, "team": team, "teams": team_choices,
+                                                   "chart": chart, "weekly": weekly,
                                                    "daily": sorted(((k, v["calls"], round(v["seconds"] / 60)) for k, v in daily.items()))})
 
     @app.get("/reports/person/{user_id}", response_class=HTMLResponse)
@@ -745,6 +813,9 @@ def register(app: FastAPI, h) -> None:
     # ---- recordings ------------------------------------------------------------------------------------------------------
     @app.get("/recordings", response_class=HTMLResponse)
     def recordings_page(request: Request, user: str = "", since: str = "", until: str = "", q: str = "", min_s: int = 0):
+        if app.state.mode == "onprem":  # the Calls page shows recordings with their calls (same filters)
+            qs = request.url.query
+            return h.go("/calls" + (f"?{qs}" if qs else ""))
         s, r = org_session(request)
         if r:
             return r
@@ -783,6 +854,12 @@ def register(app: FastAPI, h) -> None:
             return r
         db, admin, _ = s
         f = recording(db, admin, rec_id)
+        if app.state.mode == "onprem":  # one page per call: recording, transcript and summary together
+            from ..ui2.calls import call_key
+
+            db.close()
+            qs = request.url.query
+            return h.go(f"/calls/{call_key(f.device_id, f.call_id, rec_id=f.id)}" + (f"?{qs}" if qs else ""))
         t = db.scalar(select(Transcript).where(Transcript.device_id == f.device_id, Transcript.call_id == f.call_id))
         summary = call_summary(db, f)
         return h.page(request, "a2_recording.html", {"_s": s, "f": f, "t": t, "person": names(db, admin.org_id).get(f.user_id, "?"),
@@ -842,7 +919,7 @@ def register(app: FastAPI, h) -> None:
         db, admin, _ = s
         try:
             f = recording(db, admin, rec_id)
-            if "delete" not in roles.rights(db, admin):
+            if "delete" not in roles.rights(db, admin) or admin.role == "auditor":
                 return h.go(f"/recordings/{rec_id}", error="You do not have the right to delete recordings.")
             if f.legal_hold:
                 return h.go(f"/recordings/{rec_id}", error="This recording is on legal hold.")
@@ -866,8 +943,34 @@ def register(app: FastAPI, h) -> None:
         versions = defaultdict(int)
         for p in pcs:
             versions[p["version"] or "?"] += 1
-        return h.page(request, "a2_updates.html", {"_s": s, "rels": rels, "pcs": pcs, "versions": sorted(versions.items(), key=lambda x: api.version_tuple(x[0]), reverse=True),
-                                                   "msg": msg, "error": error})
+        versions = sorted(versions.items(), key=lambda x: api.version_tuple(x[0]), reverse=True)
+        # Per release: PCs running it, PCs offered it (waiting) and PCs whose install of it failed.
+        stats = {r.version: {"installed": 0, "waiting": 0, "failed": 0} for r in rels}
+        for p in pcs:
+            if p["version"] in stats:
+                stats[p["version"]]["installed"] += 1
+            if p["bad"] and p["fail_version"] in stats:
+                stats[p["fail_version"]]["failed"] += 1
+            elif p["target"] in stats:
+                stats[p["target"]]["waiting"] += 1
+        newest = versions[0][0] if versions and versions[0][0] != "?" else ""
+        newest_pct = round(100 * versions[0][1] / len(pcs)) if newest and pcs else 0
+        # PCs that need a hand: a failed install, offered but offline for over a day, or waiting for the agent's click.
+        now = datetime.now(timezone.utc)
+        hands = []
+        for p in pcs:
+            if p["bad"]:
+                why = f"Install of {p['fail_version'] or p['target']} failed: {p['upd_error'] or 'no reason sent'}"
+            elif p["target"] and not p["online"] and p["last"] and now - p["last"] > timedelta(days=1):
+                n = (now - p["last"]).days
+                why = f"PC offline for {n} day{'s' if n != 1 else ''}; {p['target']} waits for it"
+            elif p["target"] and p["upd_state"] == "manual":
+                why = f"Waiting for the agent to click Update now ({p['target']})"
+            else:
+                continue
+            hands.append({**p, "why": why})
+        return h.page(request, "a2_updates.html", {"_s": s, "rels": rels, "pcs": pcs, "versions": versions, "stats": stats, "newest": newest,
+                                                   "newest_pct": newest_pct, "hands": hands, "msg": msg, "error": error})
 
     def update_rows(db, admin):
         """Every PC in scope: what it runs, what the admin chose, what it should get and how its update is going."""
@@ -903,7 +1006,9 @@ def register(app: FastAPI, h) -> None:
             out.append({"id": d.id, "person": nm.get(d.user_id, "?"), "code": d.device_code[:9], "version": version, "choice": choice,
                         "pin": pin.version if pin and pin.mode == "pin" else "", "hold": bool(pin and pin.mode == "hold"),
                         "target": target.version if target else "", "status": status, "bad": upd.get("state") == "failed",
-                        "online": api.is_online(lv), "last": _aware(lv.last_at) if lv else None})
+                        "online": api.is_online(lv), "last": _aware(lv.last_at) if lv else None, "upd_state": str(upd.get("state") or ""),
+                        "fail_version": str(upd.get("version") or (target.version if target else "")) if upd.get("state") == "failed" else "",
+                        "upd_error": str(upd.get("error") or "")[:160]})
         return sorted(out, key=lambda x: (x["person"].lower(), x["code"]))
 
     @app.post("/updates/pcs")

@@ -4,11 +4,14 @@ owner once the activation code from ClearSpeak has worked, so the code is what p
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy import func, select
 
 from .. import security, service
+from ..config import settings
 from ..db import SessionLocal
 from ..models import AdminUser
 from . import link
@@ -113,8 +116,18 @@ def register(app: FastAPI, h) -> None:
         db = s[0]
         ln = link.get_link(db)
         db.commit()
+        ent = ln.entitlement or {}
+        try:
+            paid_until = datetime.fromisoformat(ent["paid_until"]) if ent.get("paid_until") else None
+        except ValueError:
+            paid_until = None
+        now = datetime.now(timezone.utc)
+        aware = lambda d: d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)  # noqa: E731 - SQLite drops the zone
         return h.page(request, "plan.html", {"_s": s, "link": ln, "problem": signer.problem(), "seats_used": service.seats_used(db, ln.org_id) if ln.org_id else 0,
-                                             "unlimited": service.unlimited_seats(), "msg": msg, "error": error})
+                                             "unlimited": service.unlimited_seats(), "paid_until": paid_until,
+                                             "plan_left": (aware(paid_until) - now).days if paid_until else None,
+                                             "cert_left": (aware(ln.cert_exp) - now).days if ln.cert_exp else None,
+                                             "checkin_hours": settings.server_checkin_hours, "msg": msg, "error": error})
 
     @app.post("/plan/checkin")
     def plan_checkin(request: Request, csrf: str = Form("")):

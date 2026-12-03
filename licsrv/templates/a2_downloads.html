@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Downloads - ClearSpeak{% endblock %}
-{% block head %}<div class="page-head"><div><h1>Downloads</h1><p>Installer settings for ClearSpeak on your agents' PCs. A PC installed with one finds this server and gets its license by itself: no code to type. Push it with GPO, Intune or SCCM.</p></div></div>{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Downloads</h1><p>Installer settings for ClearSpeak on your agents' PCs. A PC installed with one finds this server and gets its license by itself: no code to type. Push it with GPO, Intune or SCCM.</p></div>{% if onprem %}<a class="btn alt" href="/agents/add">Back to Add agents</a>{% endif %}</div>{% endblock %}
 {% block body %}
 {% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
 {% if made %}<div class="card"><div class="note ok"><span><b>Installer setting "{{ made.row.name }}" made.</b> The enrol token is shown only now: save the file before leaving this page.</span></div>

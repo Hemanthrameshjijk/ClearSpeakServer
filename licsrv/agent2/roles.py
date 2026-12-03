@@ -22,10 +22,10 @@ RIGHTS = ("listen", "download", "delete")
 LIMITED = ("supervisor", "auditor")
 
 # Pages a Supervisor / Auditor may open (anything else answers 403). Sign-in, account and static files are always open.
-_ALWAYS = ("/login", "/logout", "/password", "/security", "/static/", "/healthz", "/v1/auth/", "/v1/me", "/v2/agent/")
+_ALWAYS = ("/login", "/logout", "/password", "/security", "/settings", "/static/", "/healthz", "/v1/auth/", "/v1/me", "/v2/agent/")
 _ALLOWED = {
-    "supervisor": ("/live", "/listen", "/reports", "/recordings"),
-    "auditor": ("/logs", "/reports", "/recordings"),
+    "supervisor": ("/live", "/listen", "/reports", "/recordings", "/calls", "/alerts"),
+    "auditor": ("/logs", "/reports", "/recordings", "/calls", "/alerts"),
 }
 
 

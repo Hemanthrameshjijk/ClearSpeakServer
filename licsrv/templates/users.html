@@ -17,7 +17,7 @@
   <td data-l="Employee ID">{{ u.employee_id or "—" }}</td>
   <td data-l="Status">{% if u.active %}<span class="tag ok">Active</span>{% else %}<span class="tag">Switched off</span>{% endif %}</td>
   <td class="actions">{% if u.active %}<a class="btn alt sm" href="/licenses/new?user_id={{ u.id }}">Issue license</a>
-   <form class="inline" method="post" action="/users/{{ u.id }}/deactivate" onsubmit="return confirm('Switch {{ u.name | e }} off and revoke their licenses?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost sm">Switch off</button></form>{% endif %}</td></tr>{% endfor %}
+   <form class="inline" method="post" action="/users/{{ u.id }}/deactivate" onsubmit="return confirm({{ ('Switch ' ~ u.name ~ ' off and revoke their licenses?') | tojson | forceescape }})"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost sm">Switch off</button></form>{% endif %}</td></tr>{% endfor %}
  </tbody></table></div>
  <div class="empty" id="people-none" hidden><b>No one matches</b>Try another name, email or ID.</div>
 {% else %}

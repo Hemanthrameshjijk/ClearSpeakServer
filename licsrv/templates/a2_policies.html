@@ -1,35 +1,133 @@
 {% extends "base.html" %}{% block title %}Policies - ClearSpeak{% endblock %}
-{% block head %}<div class="page-head"><div><h1>Policies</h1><p>Decide what agents may use. The organisation's rules apply to everyone; a team's rules beat them, and a person's own rules beat the team's. Nothing goes beyond your plan. PCs check the signed policy, so a changed settings file unlocks nothing.</p></div></div>{% endblock %}
+{% block head %}<style>
+.pol{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:1100px){.pol{grid-template-columns:1fr}}
+.scopes{list-style:none;margin:10px 0 14px;padding:0}
+.scopes a{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:10px;color:var(--text);text-decoration:none;font-weight:500}
+.scopes a:hover{background:var(--soft)} .scopes a.on{background:var(--primary-soft);color:var(--primary);font-weight:600}
+.scopes a span{color:var(--muted);font-weight:500} .scopes a.on span{color:var(--primary)}
+.pgrid{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+.prow{display:grid;grid-template-columns:minmax(150px,1fr) auto minmax(110px,auto);gap:16px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.pgrid .prow{grid-template-columns:minmax(140px,1fr) auto}
+.pgrid .pabove{grid-column:1 / -1;margin-top:-10px;text-align:left;font-size:12.5px} .pgrid .pabove::before{content:"Without a rule here: "}
+.pname b{display:block;font-weight:600} .pname span{display:block;font-size:13px;color:var(--muted)}
+.pabove{color:var(--muted);font-size:13.5px;text-align:right}
+.pctl{justify-self:end;text-align:right}
+.segr{display:inline-flex;flex-wrap:wrap;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+.segr label{position:relative;margin:0;font-weight:500;font-size:14px;color:var(--muted-strong);padding:5px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
+.segr label.inh{color:var(--muted);font-style:italic}
+.segr input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.segr label:has(input:checked){background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.segr label:has(input:focus-visible){box-shadow:var(--focus)}
+.segr label:has(input:disabled){opacity:.5;cursor:not-allowed}
+.newpc{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--muted-strong);margin:4px 0 0}
+details.pw>summary{list-style:none;cursor:pointer;display:inline-flex} details.pw>summary::-webkit-details-marker{display:none}
+.pw-box{text-align:left;margin-top:10px;width:300px;max-width:100%}
+.pw-box input[type=password]{width:100%}
+label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--text);margin-top:8px}
+.savebar{position:sticky;bottom:16px;z-index:10;display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#17213D;color:#C9D2E3;border-radius:12px;padding:14px 18px;margin-top:4px;box-shadow:0 10px 30px rgba(15,25,50,.25)}
+.savebar b{color:#fff} .savebar .grow{flex:1;min-width:200px}
+.savebar button.alt{background:#fff;color:#17213D;border-color:#fff}
+.preview dl.facts{grid-template-columns:max-content 1fr max-content 1fr;margin:0}
+@media (max-width:1700px){.pgrid{grid-template-columns:1fr}.pgrid .prow{grid-template-columns:minmax(150px,1fr) auto minmax(110px,auto)}.pgrid .pabove{grid-column:auto;margin:0;text-align:right;font-size:13.5px}.pgrid .pabove::before{content:none}}
+@media (max-width:900px){.preview dl.facts{grid-template-columns:max-content 1fr}.prow,.pgrid .prow{grid-template-columns:1fr}.pctl{justify-self:start;text-align:left}.pabove{text-align:left}}
+</style>
+<div class="page-head"><div><h1>Policies</h1><p>A person's rules beat their team's, and a team's beat the organisation's. Never beyond your plan; PCs check the signed policy.</p></div>
+<div class="acts">
+ <form method="get" action="/policies" class="inline"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="id" value="{{ sid if scope != 'org' else '' }}">
+  <select name="preview" aria-label="Preview what a person gets" onchange="this.form.submit()"><option value="">Preview what a person gets...</option>{% for p in people %}<option value="{{ p.id }}" {{ "selected" if prev and prev.user and prev.user.id == p.id }}>{{ p.name }}</option>{% endfor %}</select>
+  <noscript><button class="alt">Preview</button></noscript></form>
+ <form method="post" action="/policies/refresh" class="inline" onsubmit="return confirm('Ask every PC to fetch its rules now?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt" title="PCs pick up saved rules by themselves within about 15 seconds while ClearSpeak runs; use this if a PC seems to have missed a change.">Refresh rules on all PCs now</button></form>
+</div></div>{% endblock %}
 {% block body %}
+{%- macro segr(name, options, current, disabled=false, label="") -%}
+<div class="segr" role="radiogroup"{% if label %} aria-label="{{ label }}"{% endif %}>{% for v, text in options %}<label{{ ' class="inh"' if v == "inherit" }}><input type="radio" name="{{ name }}" value="{{ v }}" {{ "checked" if current == v }} {{ "disabled" if disabled }}><span>{{ text }}</span></label>{% endfor %}</div>
+{%- endmacro -%}
+{%- macro setting(k) -%}
+{%- set it = "Default" if scope == "org" else "As above" -%}
+{%- set spec = settings_spec[k] -%}{%- set mine = (level.settings or {}).get(k) -%}
+<div class="prow">
+ <div class="pname">{% if k == "settings_password_hash" %}<b>App's admin password</b><span>{{ ("Set here: " ~ show(k, mine)) if mine is not none else ("As above: " ~ show(k, above.settings[k])) }}</span>
+  {% else %}<b>{{ labels[k] }}</b>{% endif %}</div>
+ <div class="pctl">
+ {%- if k == "settings_password_hash" -%}
+  <details class="pw"><summary class="btn alt sm">Change</summary><div class="pw-box">
+   <label for="apw">Set the app's admin password</label>
+   <input id="apw" name="app_password" type="password" autocomplete="new-password" minlength="8" maxlength="200" placeholder="blank = keep as it is">
+   <div class="hint">8 to 200 characters. The app gets a hash of it; it is never shown here.</div>
+   <label class="chk"><input type="checkbox" name="app_password_builtin"> Use the built-in password</label>
+  </div></details>
+ {%- elif spec[1].__name__ == "bool" -%}
+  {{ segr("s_" ~ k, [("inherit", it), ("true", "Yes"), ("false", "No")], "true" if mine is sameas true else ("false" if mine is sameas false else "inherit"), false, labels[k]) }}
+ {%- elif spec[2] and spec[1].__name__ == "str" and k == "recording" -%}
+  <select name="s_{{ k }}" aria-label="{{ labels[k] }}"><option value="inherit">{{ it }}</option>{% for v in spec[2] %}<option value="{{ v }}" {{ "selected" if mine == v }}>{{ value_labels.get(k, {}).get(v, v) }}</option>{% endfor %}</select>
+ {%- elif spec[2] and spec[1].__name__ == "str" -%}
+  {%- set opts = [("inherit", it)] -%}{%- for v in spec[2] -%}{%- set _ = opts.append((v, value_labels.get(k, {}).get(v, v))) -%}{%- endfor -%}
+  {{ segr("s_" ~ k, opts, mine if mine is not none else "inherit", false, labels[k]) }}
+ {%- else -%}
+  <input name="s_{{ k }}" type="number" min="{{ spec[2][0] }}" max="{{ spec[2][1] }}" value="{{ mine if mine is not none else '' }}" placeholder="{{ it | lower }}" aria-label="{{ labels[k] }}" style="width:130px">
+ {%- endif -%}
+ </div>
+ <div class="pabove">{{ show(k, above.settings[k]) }}</div>
+</div>
+{%- endmacro -%}
+{%- set it = "Default" if scope == "org" else "As above" -%}
 {% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
-<div class="card"><form method="get" action="/policies" class="row" style="align-items:flex-end">
-<div><label for="sc">Rules for</label><select id="sc" name="scope" onchange="this.form.submit()"><option value="org" {{ "selected" if scope == "org" }}>Whole organisation</option><option value="team" {{ "selected" if scope == "team" }}>A team</option><option value="user" {{ "selected" if scope == "user" }}>One person</option></select></div>
-{% if scope == "team" %}<div><label for="id">Team</label><select id="id" name="id" onchange="this.form.submit()"><option value="">Pick a team</option>{% for t in teams %}<option value="{{ t.id }}" {{ "selected" if sid == t.id }}>{{ t.name }}</option>{% endfor %}</select></div>{% endif %}
-{% if scope == "user" %}<div><label for="id">Person</label><select id="id" name="id" onchange="this.form.submit()"><option value="">Pick a person</option>{% for p in people %}<option value="{{ p.id }}" {{ "selected" if sid == p.id }}>{{ p.name }}</option>{% endfor %}</select></div>{% endif %}
-<noscript><button class="alt">Show</button></noscript></form></div>
+{% if prev %}<div class="card preview"><div class="card-head"><h3 class="sec-title">Preview: what {{ prev.user.name if prev.user else "this person" }} gets</h3><span class="aside">Policy version {{ prev.ver }} · <a href="/policies{{ ('?scope=' ~ scope ~ '&id=' ~ sid) if scope != 'org' else '' }}">Close</a></span></div>
+<dl class="facts">{% for f, rule in prev.data.features.items() %}<dt>{{ f | feature }}</dt><dd>{{ {"agent": "Agent chooses", "on": "On, locked", "off": "Off"}[rule.mode] }}</dd>{% endfor %}
+{% for k, v in prev.data.settings.items() %}<dt>{{ labels[k] }}</dt><dd>{{ show(k, v) }}</dd>{% endfor %}</dl></div>{% endif %}
+
+<div class="pol">
+<div class="card">
+ <h3 class="sec-title">Rules for</h3>
+ <ul class="scopes">
+  <li><a href="/policies" class="{{ 'on' if scope == 'org' }}">Whole organisation <span>{{ people | length }}</span></a></li>
+  {% for t in teams %}<li><a href="/policies?scope=team&id={{ t.id }}" class="{{ 'on' if scope == 'team' and sid == t.id }}">{{ t.name }} <span>{{ team_counts[t.id] }}</span></a></li>{% endfor %}
+  {% if scope == "user" and sid and scope_name %}<li><a href="/policies?scope=user&id={{ sid }}" class="on">{{ scope_name }} <span>1</span></a></li>{% endif %}
+ </ul>
+ {% if not teams %}<p class="muted small">No teams yet. <a href="/teams">Add teams</a> to give a group its own rules.</p>{% endif %}
+ <form method="get" action="/policies"><input type="hidden" name="scope" value="user">
+  <label for="one" class="sr">One person</label>
+  <select id="one" name="id" onchange="this.form.submit()" style="width:100%"><option value="">One person...</option>{% for p in people %}<option value="{{ p.id }}" {{ "selected" if scope == "user" and sid == p.id }}>{{ p.name }}</option>{% endfor %}</select>
+  <noscript><button class="alt sm" style="margin-top:8px">Show</button></noscript></form>
+</div>
+
+<div>
 {% if sid %}
-<form method="post" action="/policies" onsubmit="return confirm('Save these rules? This change reaches {{ affected }} {{ "person" if affected == 1 else "people" }}.')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="sid" value="{{ sid }}">
-<div class="card"><h3>Features</h3><p class="muted small">This change reaches {{ affected }} {{ "person" if affected == 1 else "people" }}. "As above" keeps the {{ "default (agent chooses)" if scope == "org" else "rule from the level above" }}.</p>
-<div class="tbl"><table><tr><th>Feature</th><th>Rule</th><th>On for a new PC</th><th>Above this level</th></tr>
-{% for f in features %}{% set mine = (level.features or {}).get(f) %}{% set up = above.features[f] %}<tr><td>{{ f | feature }}{% if f not in plan %}<div class="small muted">Not in your plan</div>{% endif %}</td>
-<td><select name="f_{{ f }}" {{ "disabled" if f not in plan }}><option value="inherit">As above</option>{% for m, label in [("agent", "Agent chooses"), ("on", "On, locked"), ("off", "Off (hidden)")] %}<option value="{{ m }}" {{ "selected" if mine and mine.mode == m }}>{{ label }}</option>{% endfor %}</select></td>
-<td><input type="checkbox" name="d_{{ f }}" aria-label="On for a new PC" {{ "checked" if (mine.default if mine and "default" in mine else up.get("default", true)) }}></td>
-<td class="muted small">{{ {"agent": "Agent chooses", "on": "On, locked", "off": "Off"}[up.mode] }}</td></tr>{% endfor %}</table></div></div>
-<div class="card"><h3>App and data</h3><div class="tbl"><table><tr><th>Setting</th><th>Value</th><th>Above this level</th></tr>
-{% for k, spec in settings_spec.items() %}{% set mine = (level.settings or {}).get(k) %}<tr><td>{% if k == "settings_password_hash" %}<label for="apw">Set the app's admin password</label>{% else %}{{ labels[k] }}{% endif %}</td><td>
-{% if k == "settings_password_hash" %}<input id="apw" name="app_password" type="password" autocomplete="new-password" minlength="8" maxlength="200" placeholder="blank = keep as it is" style="width:220px">
-<div class="small muted">Now at this level: {{ show(k, mine) if mine is not none else "as above" }}</div>
-<label style="display:inline-block;margin-top:4px;color:inherit"><input type="checkbox" name="app_password_builtin"> Use the built-in password</label>
-{% elif spec[1].__name__ == "bool" %}<select name="s_{{ k }}"><option value="inherit">As above</option><option value="true" {{ "selected" if mine is sameas true }}>Yes</option><option value="false" {{ "selected" if mine is sameas false }}>No</option></select>
-{% elif spec[2] and spec[1].__name__ == "str" %}<select name="s_{{ k }}"><option value="inherit">As above</option>{% for v in spec[2] %}<option value="{{ v }}" {{ "selected" if mine == v }}>{{ value_labels.get(k, {}).get(v, v) }}</option>{% endfor %}</select>
-{% else %}<input name="s_{{ k }}" type="number" min="{{ spec[2][0] }}" max="{{ spec[2][1] }}" value="{{ mine if mine is not none else '' }}" placeholder="as above" style="width:120px">{% endif %}
-</td><td class="muted small">{{ show(k, above.settings[k]) }}</td></tr>{% endfor %}</table></div>
-<button style="margin-top:12px">Save rules</button></div></form>
+<form id="rules" method="post" action="/policies" onsubmit="return confirm('Save these rules? This change reaches {{ affected }} {{ "person" if affected == 1 else "people" }}.')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="sid" value="{{ sid }}">
+<div class="card">
+ <div class="card-head" style="margin-bottom:4px"><h3 class="sec-title">Features · {{ scope_name }}</h3><span class="aside">Right column: {{ "the default" if scope == "org" else ("what the organisation sets" if above_name == "Organisation" else "what " ~ above_name ~ " sets") }}</span></div>
+ {% for f in features %}{% set mine = (level.features or {}).get(f) %}{% set up = above.features[f] %}
+ <div class="prow">
+  <div class="pname"><b>{{ f | feature }}</b>{% if f not in plan %}<span>Not in your plan</span>{% else %}
+   <label class="newpc"><input type="checkbox" name="d_{{ f }}" {{ "checked" if (mine.default if mine and "default" in mine else up.get("default", true)) }}> On for a new PC</label>{% endif %}</div>
+  <div class="pctl">{{ segr("f_" ~ f, [("inherit", it), ("agent", "Agent chooses"), ("on", "On, locked"), ("off", "Off")], mine.mode if mine else "inherit", f not in plan, f | feature) }}</div>
+  <div class="pabove">{{ {"agent": "Agent chooses", "on": "On, locked", "off": "Off"}[up.mode] }}</div>
+ </div>{% endfor %}
+</div>
+{%- set calls = ["transcription", "call_recording", "recording", "transcript_upload", "show_listen_notice"] -%}
+{%- set appk = ["settings_password", "settings_password_hash", "can_quit", "preshift", "update_ring"] -%}
+<div class="pgrid">
+ <div class="card"><h3 class="sec-title">Calls</h3>{% for k in calls if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
+ <div class="card"><h3 class="sec-title">App</h3>{% for k in appk if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
+</div>
+<div class="card"><h3 class="sec-title">Logs and storage on the PC</h3>{% for k in settings_spec if k not in calls and k not in appk %}{{ setting(k) }}{% endfor %}</div>
+<div class="savebar" role="region" aria-label="Save"><span class="grow" id="dirty"><b>No unsaved changes</b> · saving reaches {{ affected }} {{ "person" if affected == 1 else "people" }} within about 15 seconds</span>
+ <button type="button" class="alt" id="discard">Discard</button><button>Save rules</button></div>
+</form>
+{% else %}
+<div class="card"><div class="empty"><b>{{ "Pick a team" if scope == "team" else "Pick a person" }}</b>Choose on the left whose rules to change.</div></div>
 {% endif %}
-<div class="card"><h3>Send the rules now</h3><p class="muted small">PCs pick up saved rules by themselves within about 15 seconds while ClearSpeak is running. Use this if a PC seems to have missed a change.</p>
-<form method="post" action="/policies/refresh" onsubmit="return confirm('Ask every PC to fetch its rules now?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt">Refresh rules on all PCs now</button></form></div>
-<div class="card"><h3>Preview what a person gets</h3><form method="get" action="/policies" class="row"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="id" value="{{ sid if scope != 'org' else '' }}">
-<select name="preview"><option value="">Pick a person</option>{% for p in people %}<option value="{{ p.id }}" {{ "selected" if prev and prev.user and prev.user.id == p.id }}>{{ p.name }}</option>{% endfor %}</select><button class="alt">Preview</button></form>
-{% if prev %}<dl class="facts" style="margin-top:12px">{% for f, rule in prev.data.features.items() %}<dt>{{ f | feature }}</dt><dd>{{ {"agent": "Agent chooses", "on": "On, locked", "off": "Off"}[rule.mode] }}</dd>{% endfor %}
-{% for k, v in prev.data.settings.items() %}<dt>{{ labels[k] }}</dt><dd>{{ show(k, v) }}</dd>{% endfor %}<dt>Policy version</dt><dd>{{ prev.ver }}</dd></dl>{% endif %}</div>
+</div>
+</div>
+<script>
+(function(){
+ var f=document.getElementById("rules");if(!f)return;var out=document.getElementById("dirty");var tail=out.innerHTML.split("</b>")[1];
+ function changed(el){if(el.type==="radio"||el.type==="checkbox")return el.checked!==el.defaultChecked;if(el.tagName==="SELECT")return [].some.call(el.options,function(o){return o.selected!==o.defaultSelected});return el.value!==el.defaultValue}
+ function count(){var names={};[].forEach.call(f.elements,function(el){if(el.name&&el.type!=="hidden"&&changed(el))names[el.name]=1});var n=Object.keys(names).length;
+  out.innerHTML="<b>"+(n?n+" unsaved change"+(n===1?"":"s"):"No unsaved changes")+"</b>"+tail}
+ f.addEventListener("input",count);f.addEventListener("change",count);
+ document.getElementById("discard").addEventListener("click",function(){f.reset();count()});
+})();
+</script>
 {% endblock %}

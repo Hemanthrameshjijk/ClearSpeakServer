@@ -1,0 +1,64 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Add agents - ClearSpeak{% endblock %}
+{% block head %}<style>
+.method .card-head h3{font-size:18px}
+.inst td.num,.inst th.num{text-align:right}
+.inst td.actions{display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.cmd-wrap{padding:16px 22px 20px;border-top:1px solid var(--line)}
+.cmd-wrap .lbl{color:var(--muted);font-size:14px;margin-bottom:8px}
+</style>
+<div class="page-head"><div><h1>Add agents</h1>
+<p>{% if st %}{% if st.unlimited %}Unlimited seats{% else %}{{ [st.seats - st.used, 0] | max }} seat{{ "s" if st.seats - st.used != 1 }} free{% endif %}{% endif %}</p></div></div>{% endblock %}
+{% block body %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+<div class="methods">
+ <section class="method best" aria-labelledby="mt-inst">
+  <div class="card-head"><h3 id="mt-inst">Installer</h3><span class="tag call">Best for many PCs</span></div>
+  <ol><li>Make an installer setting below.</li><li>Push the MSI with GPO, Intune or SCCM.</li><li>Each PC enrols by itself and joins its team.</li></ol>
+  <button type="button" data-open="#new-installer">New installer setting</button>
+ </section>
+ <section class="method" aria-labelledby="mt-code">
+  <div class="card-head"><h3 id="mt-code">Activation code</h3><span class="tag">One PC</span></div>
+  <ol><li>Make a one-time code for a person.</li><li>They type it in ClearSpeak on their PC.</li><li>The PC activates and checks in.</li></ol>
+  <a class="btn alt" href="/activate">Make a code</a>
+ </section>
+ <section class="method" aria-labelledby="mt-off">
+  <div class="card-head"><h3 id="mt-off">Offline license</h3><span class="tag">No network</span></div>
+  <ol><li>Copy the PC's Device Code from ClearSpeak.</li><li>Paste it here to make a license file.</li><li>Give the file to the agent to import.</li></ol>
+  <a class="btn alt" href="/licenses/new">Issue license</a>
+ </section>
+</div>
+
+<div class="card flush">
+ <div class="card-head"><h2 class="sec-title">Installer settings</h2><span class="aside">The enrol token is shown once when you make one</span></div>
+{% if rows %}
+ <div class="tbl"><table class="stack inst"><thead><tr><th>Name</th><th>Team for new people</th><th>Features</th><th class="num">PCs</th><th>Status</th><th class="actions"><span class="sr">Actions</span></th></tr></thead><tbody>
+ {% for r in rows %}{% set t = r.t %}<tr>
+  <td><b>{{ t.name }}</b><div class="small muted">Made {{ t.created_at | day }} · {{ t.days }}-day licenses{% if t.expires_at %} · stops {{ t.expires_at | day }}{% endif %}</div></td>
+  <td data-l="Team for new people">{{ r.team }}</td>
+  <td data-l="Features"><div class="feats">{% for f in features %}<span class="chip feat{{ '' if f in t.features else ' off' }}" title="{{ f | feature }}">{{ short.get(f, f) }}</span>{% endfor %}</div></td>
+  <td data-l="PCs" class="num">{{ t.uses }}{{ " / " ~ t.max_uses if t.max_uses }}</td>
+  <td data-l="Status"><span class="tag {{ r.status[1] }}">{{ r.status[0] }}</span></td>
+  <td class="actions"><button type="button" class="alt sm" data-copy="#install-cmd" title="The silent install command. Put this setting's enrol token in place of [TOKEN].">Copy command</button>
+   {% if not t.revoked %}<form class="inline" method="post" action="/downloads/{{ t.id }}/revoke" onsubmit="return confirm('Revoke? New installs with it are refused; PCs already set up keep working.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger-alt sm">Revoke</button></form>{% endif %}</td>
+ </tr>{% endfor %}
+ </tbody></table></div>
+{% else %}
+ <div class="empty"><b>No installer settings yet</b><p>Make one to push ClearSpeak to many PCs at once.</p><button type="button" data-open="#new-installer">New installer setting</button></div>
+{% endif %}
+ <div class="cmd-wrap"><div class="lbl">Silent install command</div>
+  <div class="cmd"><code id="install-cmd">{{ command }}</code><button type="button" class="alt" data-copy="#install-cmd">Copy</button></div>
+  <p class="muted small" style="margin:8px 0 0">[TOKEN] is the enrol token shown once when the installer setting is made. The .exe installer and agent.json are on <a href="/downloads">Downloads</a>.</p></div>
+</div>
+
+{% call m.drawer("new-installer", "New installer setting", "PCs installed with it find this server and get their license by themselves.", "/downloads", "Make installer setting", busy="Making...") %}
+ <div class="field"><label for="nm">Name<span class="req">*</span></label><input id="nm" name="name" required maxlength="120" placeholder="e.g. Floor 2 PCs" autocomplete="off"><div class="err">Enter a name.</div></div>
+ <div class="field"><label for="tm">Put new people in team</label><select id="tm" name="team_id"><option value="">No team</option>{% for t in team_list %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></div>
+ <div class="field"><label>Features</label>{{ m.feature_options(features, features) }}</div>
+ <div class="two">
+  <div class="field"><label for="dy">License length (days)</label><input id="dy" name="days" type="number" required min="1" max="400" value="90" style="width:110px"></div>
+  <div class="field"><label for="mu">Most PCs (0 = up to your seats)</label><input id="mu" name="max_uses" type="number" min="0" value="0" style="width:110px"></div>
+ </div>
+ <div class="field"><label for="vd">Stops working after (days, 0 = never)</label><input id="vd" name="valid_days" type="number" min="0" max="3650" value="0" style="width:110px"></div>
+ <div class="note"><span>The enrol token, agent.json and the install commands are shown once, on the next page. Save them before leaving it.</span></div>
+{% endcall %}
+{% endblock %}

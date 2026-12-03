@@ -1,0 +1,7 @@
+{# People / PCs / Licenses tabs of the Agents page (Admin Server). Include with `tab` set to people, pcs or licenses. #}
+{%- set tc = tab_counts if tab_counts is defined and tab_counts else agents_tab_counts(admin.org_id) -%}
+<nav class="seg" aria-label="Agents">
+ <a href="/agents" class="{{ 'on' if tab == 'people' }}"{% if tab == 'people' %} aria-current="page"{% endif %}>People<b>{{ tc.people }}</b></a>
+ <a href="/devices" class="{{ 'on' if tab == 'pcs' }}"{% if tab == 'pcs' %} aria-current="page"{% endif %}>PCs<b>{{ tc.pcs }}</b></a>
+ <a href="/licenses" class="{{ 'on' if tab == 'licenses' }}"{% if tab == 'licenses' %} aria-current="page"{% endif %}>Licenses<b>{{ tc.licenses }}</b></a>
+</nav>

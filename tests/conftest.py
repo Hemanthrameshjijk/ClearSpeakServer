@@ -55,3 +55,12 @@ def login(world, who="super"):
     assert r.status_code == 200, r.text
     client.headers.update({"x-csrf-token": r.json()["csrf"]})
     return client
+
+
+@pytest.fixture(autouse=True)
+def _fresh_overview_cache():
+    """The Overview keeps its call figures for 30 s; every test starts without them."""
+    from licsrv.ui2 import overview
+
+    overview._CACHE.clear()
+    yield

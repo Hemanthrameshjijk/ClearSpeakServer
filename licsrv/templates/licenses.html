@@ -3,8 +3,9 @@
 <a class="btn" href="/licenses/new">Issue license</a></div>{% endblock %}
 {% block body %}
 {% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+{% if onprem and admin.org_id %}<div style="margin-bottom:14px">{% set tab = "licenses" %}{% include "ui2_agents_tabs.html" %}</div>{% endif %}
 <div class="card flush"><div class="card-head">
-<nav class="seg" aria-label="Filter licenses">{% for key, label in [("", "All"), ("active", "Active"), ("replaced", "Replaced"), ("revoked", "Revoked")] %}<a href="/licenses{{ '?status=' ~ key if key }}" class="{{ 'on' if status == key }}"{{ ' aria-current="page"' if status == key }}>{{ label }}</a>{% endfor %}</nav>
+<nav class="seg" aria-label="Filter licenses">{% for key, label in [("", "All"), ("active", "Active"), ("replaced", "Replaced"), ("revoked", "Revoked")] %}<a href="/licenses{{ '?status=' ~ key if key }}" class="{{ 'on' if status == key }}"{% if status == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 <span class="muted small">{{ licenses | length }} shown</span></div>
 {% if licenses %}<div class="tbl"><table class="stack"><tr><th>Person</th><th>Device Code</th><th>Ends</th><th>Status</th><th class="actions"><span class="sr">Actions</span></th></tr>
 {% for l in licenses %}<tr>

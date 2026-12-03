@@ -1,0 +1,98 @@
+{% extends "base.html" %}{% block title %}Settings - ClearSpeak{% endblock %}
+{% block head %}<style>
+.utabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin:-6px 0 22px;flex-wrap:wrap}
+.utabs a{padding:10px 16px;color:var(--muted-strong);text-decoration:none;font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
+.utabs a.on{color:var(--primary);border-bottom-color:var(--primary)}
+.set-rows{list-style:none;margin:0;padding:0}
+.set-rows li{display:flex;gap:16px;align-items:center;justify-content:space-between;padding:14px 0;border-top:1px solid var(--line)}
+.set-rows li:first-child{border-top:0}
+.set-rows li b{display:block;font-weight:600} .set-rows li span.s{display:block;font-size:13.5px;color:var(--muted)}
+.set-rows li .v{font-weight:500;white-space:nowrap}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:900px){.form-grid{grid-template-columns:1fr}}
+.form-grid input,.form-grid textarea{width:100%}
+</style>
+<div class="page-head"><div><h1>Settings</h1><p>{% if boss %}For the whole organisation, and your own sign-in{% else %}Your own sign-in{% endif %}</p></div></div>
+{% set labels = {"general": "General", "account": "Your account", "data": "Data and privacy"} %}
+<nav class="utabs" aria-label="Settings">{% for t in tabs %}<a href="/settings?tab={{ t }}" class="{{ 'on' if t == tab }}"{% if t == tab %} aria-current="page"{% endif %}>{{ labels[t] }}</a>{% endfor %}</nav>
+{% endblock %}
+{% block body %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+
+{% if tab == "general" %}
+<div class="cols wide-side">
+ <div class="card"><div class="card-head"><h3 class="sec-title">Organisation</h3></div>
+  <ul class="set-rows">
+   <li><div><b>Name</b><span class="s">Comes from your ClearSpeak plan; shown on the sign-in page and in this portal.</span></div><span class="v">{{ org.name }}</span></li>
+   <li><div><b>Edition</b><span class="s">This portal runs on your own server; call data stays on your network.</span></div><span class="v">{{ "Enterprise on-prem" if org.edition == "onprem" else (org.edition | capitalize) }}</span></li>
+   <li><div><b>Features in your plan</b><span class="s">What licences for agents may include.</span></div><span class="v">{% for f in org.features or [] %}<span class="chip feat">{{ f | feature_short }}</span> {% else %}-{% endfor %}</span></li>
+   <li><div><b>Longest licence</b><span class="s">The longest licence this server may make for a PC.</span></div><span class="v">{{ org.token_days }} days</span></li>
+  </ul>
+  {% if is_owner %}<p class="muted small" style="margin:14px 0 0">To change the name, seats or features, contact ClearSpeak. See <a href="/plan">Plan and licence</a>.</p>{% endif %}
+ </div>
+ <div class="card"><div class="card-head"><h3 class="sec-title">Agents' PCs</h3>{% if not is_owner %}<span class="aside">Only the owner can change these</span>{% endif %}</div>
+  {% if is_owner %}
+  <form method="post" action="/settings/agents"><input type="hidden" name="csrf" value="{{ csrf }}">
+   <ul class="set-rows">
+    <li><div><label for="gd" style="color:inherit"><b>Days a PC may stay offline</b></label><span class="s">After this, ClearSpeak stops until it checks in.</span></div>
+     <input id="gd" name="grace_days" type="number" min="1" max="30" required value="{{ org.grace_days }}" style="width:90px"></li>
+    <li style="display:block"><label for="am" style="color:inherit"><b>Message to every agent</b></label><span class="s" style="margin-bottom:8px">Shown in ClearSpeak at the next check-in. Leave empty for none.</span>
+     <textarea id="am" name="message" rows="3" maxlength="500" style="width:100%">{{ org.agent_message }}</textarea></li>
+   </ul>
+   <button style="margin-top:12px">Save changes</button>
+  </form>
+  {% else %}
+  <ul class="set-rows">
+   <li><div><b>Days a PC may stay offline</b><span class="s">After this, ClearSpeak stops until it checks in.</span></div><span class="v">{{ org.grace_days }}</span></li>
+   <li><div><b>Message to every agent</b><span class="s">{{ org.agent_message or "None" }}</span></div></li>
+  </ul>
+  {% endif %}
+ </div>
+</div>
+{% endif %}
+
+{% if tab == "account" %}
+{%- set nm = (admin.name or admin.email.split("@")[0]).split() -%}
+<div class="cols wide-side">
+ <div class="card"><div class="card-head"><h3 class="sec-title">Signed in as</h3></div>
+  <div class="pcell" style="margin-bottom:16px"><span class="avatar">{{ ((nm[0][:1] ~ (nm[-1][:1] if nm | length > 1 else nm[0][1:2])) if nm else "?") | upper }}</span>
+   <div><b>{{ admin.name or admin.email }}</b><span>{{ admin.email }} · {{ role_names.get(admin.role, admin.role) }}</span></div></div>
+  <h3 class="sec-title" style="margin:20px 0 12px">Change password</h3>
+  <form method="post" action="/password" style="max-width:460px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/settings">
+   <div class="field"><label for="pc">Current password</label><input id="pc" name="current" type="password" required autocomplete="current-password" style="width:100%"></div>
+   <div class="field"><label for="pn">New password</label><input id="pn" name="new" type="password" required minlength="12" autocomplete="new-password" style="width:100%"></div>
+   <div class="field"><label for="pa">New password again</label><input id="pa" name="again" type="password" required minlength="12" autocomplete="new-password" style="width:100%"></div>
+   <p class="muted small">At least 12 characters. Your other devices are signed out when it changes.</p>
+   <button>Save password</button>
+  </form>
+ </div>
+ <div class="card"><div class="card-head"><h3 class="sec-title">Security, in short</h3></div>
+  <ul class="set-rows">
+   <li><div><b>Passwords</b><span class="s">At least 12 characters; new sign-ins choose their own at first sign-in.</span></div></li>
+   <li><div><b>Sign out after</b><span class="s">A sign-in lasts at most this long, then sign in again.</span></div><span class="v">{{ cfg.session_hours }} h</span></li>
+   <li><div><b>Wrong passwords</b><span class="s">The sign-in is locked for {{ cfg.lockout_minutes }} minutes after this many in a row.</span></div><span class="v">{{ cfg.max_failed_logins }}</span></li>
+   <li><div><b>Per network address</b><span class="s">This many wrong sign-ins within {{ cfg.login_ip_window_minutes }} minutes blocks that address for a while.</span></div><span class="v">{{ cfg.max_failed_logins_per_ip }}</span></li>
+   <li><div><b>Secure cookies</b><span class="s">The portal is used over HTTPS only.</span></div>{% if cfg.cookie_secure %}<span class="tag ok">On</span>{% else %}<span class="tag warn">Off</span>{% endif %}</li>
+  </ul>
+  <p class="muted small" style="margin:12px 0 0">Set by the server's settings file (.env). Your role decides what you can open; only the owner changes admins.</p>
+ </div>
+</div>
+{% endif %}
+
+{% if tab == "data" %}
+<div class="cols wide-side">
+ <div class="card"><div class="card-head"><h3 class="sec-title">Kept for</h3><span class="aside">Then deleted by the clean-up worker, once an hour</span></div>
+  <ul class="set-rows">{% for name, days in keep %}<li><b>{{ name }}</b><span class="v">{{ days }} days</span></li>{% endfor %}</ul>
+  <p class="muted small" style="margin:12px 0 0">Recordings on legal hold are never deleted. The days are set in the server's settings file (LICSRV_KEEP_..._DAYS).</p>
+ </div>
+ <div class="card"><div class="card-head"><h3 class="sec-title">Where data is</h3></div>
+  <ul class="set-rows">
+   <li><div><b>Call data</b><span class="s">Recordings, transcripts, call summaries and PC logs stay on this server, on your network.</span></div></li>
+   <li><div><b>Sent to ClearSpeak Cloud</b><span class="s">Only seat counts and server health, at each check-in.</span></div></li>
+   <li><div><b>Who can listen, download, delete</b><span class="s">Given per sign-in on <a href="/teams">Admins and teams</a>. Every listen, download and delete is in the audit log.</span></div></li>
+  </ul>
+  <p style="margin:12px 0 0"><a href="/server">Storage used on this server</a></p>
+ </div>
+</div>
+{% endif %}
+{% endblock %}

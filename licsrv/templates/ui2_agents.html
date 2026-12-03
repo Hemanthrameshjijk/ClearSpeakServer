@@ -1,0 +1,131 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Agents - ClearSpeak{% endblock %}
+{% block head %}<style>
+.pcell span.avatar{display:grid;font-size:13px;color:var(--primary)}
+.agents-bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between;padding:16px 22px;border-bottom:1px solid var(--line)}
+.agents-bar form{display:flex;gap:10px;flex-wrap:wrap;align-items:center;flex:1;justify-content:flex-end}
+.agents-bar .search{max-width:320px}
+.agents-bar select{width:auto;min-width:150px}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 22px;border-top:1px solid var(--line);color:var(--muted)}
+.pager .btns{display:flex;gap:8px}
+.pager .btn[aria-disabled="true"]{opacity:.45;pointer-events:none}
+.mg-sec{border-top:1px solid var(--line);padding:16px 0} .mg-sec:first-of-type{border-top:0;padding-top:0}
+.mg-sec h3{font-size:15px;margin:0 0 10px}
+.pc-box{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.pc-box .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;margin-bottom:8px}
+.pc-box details{border-top:1px solid var(--line);padding:8px 0} .pc-box details summary{cursor:pointer;font-weight:600;font-size:14px}
+.pc-box details form{margin-top:8px}
+</style>
+<div class="page-head"><div><h1>Agents</h1>
+<p>{% if st %}{% if st.unlimited %}{{ st.used }} seats in use · unlimited plan{% else %}{{ st.used }} of {{ st.seats }} seats in use{% endif %}{% endif %}</p></div>
+<div class="acts">
+ <a class="btn alt" href="{{ export_url }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Export CSV</a>
+ <button type="button" class="alt" data-open="#add-person">Add person</button>
+ <a class="btn" href="/agents/add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add agents</a>
+</div></div>{% endblock %}
+{% block body %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error and not add_open %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+<div class="card flush">
+ <div class="agents-bar">
+  {% set tab = "people" %}{% include "ui2_agents_tabs.html" %}
+  <form method="get" action="/agents" role="search">
+   <label class="search"><span class="sr">Search people</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg>
+    <input type="search" name="q" value="{{ q }}" placeholder="Name, email or employee ID" autocomplete="off"></label>
+   <label class="sr" for="f-team">Team</label>
+   <select id="f-team" name="team" onchange="this.form.submit()"><option value="">All teams</option><option value="none" {{ "selected" if team == "none" }}>No team</option>
+    {% for t in team_list %}<option value="{{ t.id }}" {{ "selected" if team == t.id }}>{{ t.name }}</option>{% endfor %}</select>
+   <label class="sr" for="f-status">Status</label>
+   <select id="f-status" name="status" onchange="this.form.submit()"><option value="">Any status</option>
+    {% for k, label in statuses %}<option value="{{ k }}" {{ "selected" if status == k }}>{{ label }}</option>{% endfor %}</select>
+   <noscript><button class="alt sm">Filter</button></noscript>
+  </form>
+ </div>
+{% if rows %}
+ <div class="tbl"><table class="stack"><thead><tr><th>Person</th><th>Team</th><th>PCs</th><th>Features</th><th>Status</th><th>License ends</th><th class="actions"><span class="sr">Manage</span></th></tr></thead>
+ <tbody id="people">
+ {% for p in rows %}<tr>
+  <td><div class="pcell"><span class="avatar">{{ p.initials }}</span><div><b>{{ p.name }}</b><span>{{ p.email or (p.employee_id and "ID " ~ p.employee_id) or "No email" }}</span></div></div></td>
+  <td data-l="Team">{{ p.team }}</td>
+  <td data-l="PCs">{{ p.pcs_label }}</td>
+  <td data-l="Features">{% if p.feats %}<div class="feats">{% for f in features %}<span class="chip feat{{ '' if f in p.feats else ' off' }}" title="{{ f | feature }}{{ '' if f in p.feats else ' (off)' }}">{{ short.get(f, f) }}</span>{% endfor %}</div>{% else %}<span class="muted">-</span>{% endif %}</td>
+  <td data-l="Status"><span class="tag {{ p.status_cls }}">{{ p.status_label }}</span></td>
+  <td data-l="License ends">{{ p.ends | day if p.ends else "-" }}</td>
+  <td class="actions"><button type="button" class="alt sm" data-open="#m-{{ p.id }}">Manage</button></td>
+ </tr>{% endfor %}
+ </tbody></table></div>
+{% elif filtered %}
+ <div class="empty"><b>No one matches</b><a href="/agents">Clear the filters</a> or try another name, email or ID.</div>
+{% else %}
+ <div class="empty"><b>No people yet</b><p>Add agents with an installer setting, an activation code or an offline license.</p><a class="btn" href="/agents/add">Add agents</a></div>
+{% endif %}
+ <div class="pager"><span>{{ rows | length }} of {{ total }}{% if pages > 1 %} · page {{ page }} of {{ pages }}{% endif %}</span>
+  <div class="btns"><a class="btn alt sm" href="{{ prev_url or '#' }}"{% if not prev_url %} aria-disabled="true" tabindex="-1"{% endif %}>Previous</a>
+  <a class="btn alt sm" href="{{ next_url or '#' }}"{% if not next_url %} aria-disabled="true" tabindex="-1"{% endif %}>Next</a></div></div>
+</div>
+
+{# One management side panel per person shown. Each action posts to the existing route. #}
+{% for p in rows %}
+<dialog class="drawer" id="m-{{ p.id }}" aria-labelledby="m-{{ p.id }}-title">
+ <div class="drawer-head"><div class="pcell"><span class="avatar">{{ p.initials }}</span><div><h2 id="m-{{ p.id }}-title">{{ p.name }}</h2>
+  <p>{{ p.email or "No email" }}{% if p.employee_id %} · ID {{ p.employee_id }}{% endif %}</p></div></div>
+  <button type="button" class="x" data-close aria-label="Close">&times;</button></div>
+ <div class="drawer-body">
+  <dl class="facts"><dt>Status</dt><dd><span class="tag {{ p.status_cls }}">{{ p.status_label }}</span></dd><dt>Team</dt><dd>{{ p.team }}</dd>
+   <dt>PCs</dt><dd>{{ p.pcs_label }}</dd><dt>License ends</dt><dd>{{ p.ends | day if p.ends else "-" }}</dd></dl>
+
+  {% if p.active %}
+  <div class="mg-sec"><h3>Team</h3>
+   <form method="post" action="/teams/assign" class="row"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="user_id" value="{{ p.id }}">
+    <div style="flex:1"><label class="sr" for="tm-{{ p.id }}">Team</label><select id="tm-{{ p.id }}" name="team_id" style="width:100%"><option value="">No team</option>
+     {% for t in team_list %}<option value="{{ t.id }}" {{ "selected" if p.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select></div>
+    <button class="alt sm">Move</button></form>
+   {% if not team_list %}<p class="muted small" style="margin:8px 0 0">No teams yet. Make them in <a href="/teams">Admins and teams</a>.</p>{% endif %}</div>
+  {% endif %}
+
+  <div class="mg-sec"><h3>PCs and licenses</h3>
+  {% for x in p.licenses %}{% set l = x.lic %}
+   <div class="pc-box">
+    <div class="top"><div><span class="code">{{ l.device_code }}</span>
+     <div class="muted small">{% if x.dev %}Activated online · ClearSpeak {{ x.dev.app_version or "?" }}{% if x.dev.last_seen_at %} · last check-in {{ x.dev.last_seen_at.strftime("%d %b %Y, %H:%M") }} UTC{% endif %}{% else %}Offline license file{% endif %}</div>
+     {{ m.feature_chips(l.features, true) }}</div>
+     <div style="text-align:right">{% if x.dev %}{% if x.online %}<span class="tag ok">Online</span>{% else %}<span class="tag warn">Offline</span>{% endif %}<br>{% endif %}
+      <span class="small muted">{{ m.expires(l.expires_at) }}</span></div></div>
+    <div class="row" style="margin-bottom:6px"><a class="btn alt sm" href="/licenses/{{ l.id }}/file">Download license file</a></div>
+    <details><summary>Renew on the same PC</summary>
+     <form method="post" action="/licenses/{{ l.id }}/renew" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input name="days" type="number" value="90" min="1" max="400" style="width:90px" aria-label="Days from today"><span class="muted small">days from today</span><button class="sm">Renew</button></form></details>
+    <details><summary>Change features</summary>
+     <form method="post" action="/licenses/{{ l.id }}/change"><input type="hidden" name="csrf" value="{{ csrf }}">
+      {% for f in features %}<label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--text)"><input type="checkbox" name="features" value="{{ f }}" {{ "checked" if f in l.features }}> {{ f | feature }}</label>{% endfor %}
+      <div class="row" style="margin-top:8px"><input name="days" type="number" value="90" min="1" max="400" style="width:90px" aria-label="Days from today"><span class="muted small">days</span><button class="alt sm">Make new license</button></div></form></details>
+    <details><summary>Moved to a new PC</summary>
+     <form method="post" action="/licenses/{{ l.id }}/replace-device"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <p class="muted small" style="margin:0 0 8px">Paste the Device Code from the new PC. The old PC stops being licensed; the days left carry over.</p>
+      <div class="row"><input name="device_code" required placeholder="XXXX-XXXX-XXXX-..." autocomplete="off" spellcheck="false" class="mono" style="flex:1;min-width:0" aria-label="New Device Code"><button class="alt sm">Move</button></div></form></details>
+    <details><summary>Revoke</summary>
+     {% if x.dev %}<form method="post" action="/devices/{{ x.dev.id }}/revoke" class="row" onsubmit="return confirm('Revoke this PC? ClearSpeak on it stops at its next check-in and the seat is freed now.')">
+     {% else %}<form method="post" action="/licenses/{{ l.id }}/revoke" class="row" onsubmit="return confirm('Revoke this license? The seat is freed now.')">{% endif %}
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input name="reason" placeholder="Reason, e.g. left the company" style="flex:1;min-width:0" aria-label="Reason"><button class="bad sm">Revoke</button></form></details>
+   </div>
+  {% else %}
+   <p class="muted">{% if p.pending_code %}An activation code is waiting to be typed in on their PC.{% elif p.active %}No PC yet.{% else %}Switched off. No PC is licensed.{% endif %}</p>
+  {% endfor %}
+  {% if p.active %}<div class="btn-grid"><a class="btn alt" href="/activate?user_id={{ p.id }}">Make activation code</a><a class="btn alt" href="/licenses/new?user_id={{ p.id }}">Issue offline license</a></div>{% endif %}
+  </div>
+
+  {% if p.active %}<div class="mg-sec"><h3>Switch off</h3>
+   <p class="muted small">Revokes all their licenses and frees the seats. Their history stays.</p>
+   <form method="post" action="/users/{{ p.id }}/deactivate" onsubmit="return confirm({{ ('Switch ' ~ p.name ~ ' off and revoke their licenses?') | tojson | forceescape }})"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger-alt">Switch off {{ p.name }}</button></form></div>{% endif %}
+ </div>
+ <div class="drawer-foot"><span class="grow"></span><button type="button" class="alt" data-close>Close</button></div>
+</dialog>
+{% endfor %}
+
+{% call m.drawer("add-person", "Add a person", "An agent who will use ClearSpeak on their PC.", "/users", "Add person", open=add_open, error=error, busy="Adding...") %}
+ <div class="field"><label for="p-name">Full name<span class="req">*</span></label><input id="p-name" name="name" required maxlength="200" value="{{ fv.name or '' }}" placeholder="As it should appear on the license" autocomplete="off"><div class="err">Enter a name.</div></div>
+ <div class="two">
+  <div class="field"><label for="p-email">Email</label><input id="p-email" name="email" type="email" value="{{ fv.email or '' }}" placeholder="Optional" autocomplete="off"><div class="err">Enter a valid email address, or leave it empty.</div></div>
+  <div class="field"><label for="p-emp">Employee ID</label><input id="p-emp" name="employee_id" maxlength="100" value="{{ fv.employee_id or '' }}" placeholder="Optional" autocomplete="off"></div>
+ </div>
+ <div class="note"><span>Next, give them a PC: <b>Manage</b>, then make an activation code or issue an offline license. PCs set up with an installer setting add their person by themselves.</span></div>
+{% endcall %}
+{% endblock %}

@@ -1,11 +1,11 @@
 {% extends "base.html" %}{% block title %}{{ user.name }} - Reports - ClearSpeak{% endblock %}
-{% block head %}<div class="page-head"><div><p class="small"><a href="/reports?days={{ days }}">&larr; Reports</a></p><h1>{{ user.name }}</h1><p>{% if team %}{{ team }} &middot; {% endif %}What ClearSpeak runs with now, talk time, how much of it each feature was on, and every call, from what this person's PCs sent.</p></div></div>{% endblock %}
+{% block head %}<a href="/reports?days={{ days }}" style="display:inline-block;margin-bottom:8px;text-decoration:none">&larr; Reports</a>
+<div class="page-head"><div class="pcell"><span class="avatar" style="width:48px;height:48px;font-size:16px">{% set nm = user.name.split() %}{{ ((nm[0][:1] ~ (nm[-1][:1] if nm | length > 1 else nm[0][1:2])) if nm else "?") | upper }}</span><span><h1>{{ user.name }}</h1><p>{% if team %}{{ team }} &middot; {% endif %}What ClearSpeak runs with now, talk time, how much of it each feature was on, and every call.</p></span></div>
+<div class="acts"><nav class="seg" aria-label="Period">{% for d, label in [(1, "24 hours"), (7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year")] %}<a href="?days={{ d }}" class="{{ 'on' if days == d }}">{{ label }}</a>{% endfor %}</nav>
+{% if onprem %}<a class="btn alt" href="/calls?user={{ user.id }}&amp;days={{ days if days in (1, 7, 30, 90) else 90 }}">Calls</a>{% endif %}
+<a class="btn alt" href="?days={{ days }}&amp;export=1">Export calls (CSV)</a></div></div>{% endblock %}
 {% block body %}
-<div class="card"><form method="get" class="row" style="align-items:flex-end">
-<div><label for="dy">Period</label><select id="dy" name="days">{% for d, label in [(1, "Today and yesterday"), (7, "Last 7 days"), (30, "Last 30 days"), (90, "Last 90 days"), (365, "Last year")] %}<option value="{{ d }}" {{ "selected" if days == d }}>{{ label }}</option>{% endfor %}</select></div>
-<button class="alt">Show</button><button class="alt" name="export" value="1">Export calls (CSV)</button></form></div>
-
-<div class="card"><h3>Now</h3>
+<div class="card"><h3 class="sec-title" style="margin-bottom:12px">Now</h3>
 {% if pcs %}<div class="tbl"><table class="stack"><tr><th>PC</th><th>Status</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Version</th><th>Last seen</th></tr>
 {% for p in pcs %}<tr><td class="mono small">{{ p.code }}…</td>
 <td data-l="Status">{% if not p.online %}<span class="tag">Offline</span>{% elif p.state == "error" %}<span class="tag bad">Error</span>{% if p.problem %}<div class="small">{{ p.problem }}</div>{% endif %}{% elif p.in_call %}<span class="tag ok">In call{{ " (" ~ p.call_app ~ ")" if p.call_app }}</span>{% else %}<span class="tag ok">Online</span>{% endif %}</td>
@@ -15,21 +15,21 @@
 <td data-l="Last seen">{% if p.last %}<time class="local" datetime="{{ p.last.isoformat() }}">{{ p.last.strftime("%d %b, %H:%M") }} UTC</time>{% else %}never{% endif %}</td></tr>{% endfor %}</table></div>
 {% else %}<p class="muted">No PC of this person has connected to this server.</p>{% endif %}</div>
 
-<div class="grid">
-<div class="stat"><b>{{ summary.hours }}</b><span>talk time (h:mm)</span></div>
-<div class="stat"><b>{{ summary.calls }}</b><span>calls, {{ summary.avg }} each on average</span></div>
-<div class="stat"><b>{{ summary.per_day }}</b><span>talk per working day ({{ summary.active_days }} day{{ "s" if summary.active_days != 1 }})</span></div>
-<div class="stat"><b>{{ summary.errors }}</b><span>errors reported</span></div></div>
+<div class="kpis">
+<div class="kpi"><span class="lbl"><i class="ok"></i>Talk time</span><b>{{ summary.hours }}</b><span class="n">h:mm</span></div>
+<div class="kpi"><span class="lbl"><i class="call"></i>Calls</span><b>{{ summary.calls }}</b><span class="n">{{ summary.avg }} each on average</span></div>
+<div class="kpi"><span class="lbl"><i class="call"></i>Talk per working day</span><b>{{ summary.per_day }}</b><span class="n">{{ summary.active_days }} day{{ "s" if summary.active_days != 1 }}</span></div>
+<div class="kpi"><span class="lbl"><i class="{{ 'bad' if summary.errors else 'off' }}"></i>Errors</span><b>{{ summary.errors }}</b><span class="n">reported by the PC</span></div></div>
 
-<div class="card"><h3>Features during calls</h3><p class="muted small">Share of talk time each feature was on.</p>
+<div class="card"><h3 class="sec-title" style="margin-bottom:4px">Features during calls</h3><p class="muted small">Share of talk time each feature was on.</p>
 {% for label, v in [("Noise cancellation", summary.nc), ("Background voice removal", summary.bvc), ("Accent", summary.accent)] %}
 <div style="margin:10px 0"><div class="row" style="justify-content:space-between"><span>{{ label }}</span><b>{{ v }}%</b></div>
-<div style="height:8px;border-radius:4px;background:var(--off-bg)"><div style="height:8px;border-radius:4px;width:{{ v }}%;background:var(--primary)"></div></div></div>{% endfor %}
+<span class="pbar{{ ' warn' if 0 < v < 80 }}" style="height:8px"><i style="width:{{ v }}%"></i></span></div>{% endfor %}
 <p class="small">{% if voices %}Accent voices used: {% for v, t in voices %}<b>{{ v }}</b> ({{ t }}){{ ", " if not loop.last }}{% endfor %}. {% endif %}
 {% if apps %}Call apps: {% for a, n in apps %}{{ a }} ({{ n }}){{ ", " if not loop.last }}{% endfor %}. {% endif %}
 Pre-shift checks passed: {{ summary.preshift }}. Highest hearing dose: {{ summary.dose }}%.</p></div>
 
-{% if days_list %}<div class="card"><h3>Per day</h3><div class="tbl"><table><tr><th>Day</th><th>Calls</th><th>Talk (h:mm)</th><th>Noise</th><th>Background voices</th><th>Accent</th></tr>
+{% if days_list %}<div class="card"><h3 class="sec-title" style="margin-bottom:12px">Per day</h3><div class="tbl"><table><tr><th>Day</th><th>Calls</th><th>Talk (h:mm)</th><th>Noise</th><th>Background voices</th><th>Accent</th></tr>
 {% for d in days_list %}<tr><td>{{ d.day }}</td><td>{{ d.calls }}</td><td>{{ d.hours }}</td><td>{{ d.nc }}%</td><td>{{ d.bvc }}%</td><td>{{ d.accent }}%</td></tr>{% endfor %}</table></div></div>{% endif %}
 
 <div class="card flush">{% if calls %}<div class="tbl"><table class="stack"><tr><th>Call</th><th>Length</th><th>App</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Microphone</th><th></th></tr>

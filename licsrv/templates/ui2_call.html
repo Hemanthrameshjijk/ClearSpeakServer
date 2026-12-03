@@ -1,0 +1,167 @@
+{% extends "base.html" %}{% block title %}Call by {{ person }} - ClearSpeak{% endblock %}
+{% block head %}<style>
+.back{display:inline-block;margin-bottom:8px;text-decoration:none}
+.player{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;align-items:center}
+.play{width:56px;height:56px;border-radius:50%;padding:0;min-height:0}
+.play svg{width:22px;height:22px;fill:currentColor}
+.wave{display:flex;align-items:center;gap:3px;height:64px;cursor:pointer;min-width:0}
+.wave i{flex:1 1 0;min-width:2px;border-radius:99px;background:var(--line-strong);opacity:.8}
+.wave i.caller{background:#A9B6CC} .wave i.agent{background:#BFD0F5}
+.wave i.done{background:var(--primary);opacity:1}
+.wave.flat{cursor:default}
+.clock{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:15px;white-space:nowrap}
+.pctl{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px}
+.pctl .seg button{min-height:0;padding:5px 14px;border:0;border-radius:8px;background:none;color:var(--muted-strong);font-weight:500;font-size:14px}
+.pctl .seg button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.trx{list-style:none;margin:0;padding:0}
+.trx li{display:grid;grid-template-columns:52px 96px minmax(0,1fr);gap:12px;align-items:baseline;padding:10px 12px;border-radius:10px;cursor:pointer}
+.trx li:hover{background:var(--soft)} .trx li.now{background:var(--primary-soft)}
+.trx .at{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:13.5px;color:var(--muted)}
+.who-tag{justify-self:start}
+.who-tag.caller{background:var(--off-bg);color:var(--off)}
+.mk{display:inline-block;background:var(--off-bg);color:var(--muted-strong);border-radius:6px;padding:0 7px;font-size:13px;margin:0 2px}
+.trx mark{background:var(--warn-bg);color:var(--warn);border-radius:4px;padding:0 2px}
+.about{list-style:none;margin:0;padding:0}
+.about li{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:13px 0;border-top:1px solid var(--line)}
+.about li:first-child{border-top:0}
+.about b{font-weight:600;display:block} .about small{display:block;color:var(--muted)} .about .v{text-align:right;white-space:nowrap}
+.missing{display:flex;gap:12px;align-items:flex-start;padding:4px 0}
+.missing svg{width:22px;height:22px;flex:none;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;margin-top:2px}
+.missing b{display:block}
+</style>
+<a class="back" href="/calls">&larr; Calls</a>
+<div class="page-head"><div><h1>Call by {{ person }}</h1>
+<p>{% if c.ts %}<time class="when" data-ms="{{ c.ts }}">{{ c.ts | ms_utc }} UTC</time>{% else %}Time not known{% endif %}{% if c.secs %} &middot; {{ c.secs // 60 }} min {{ c.secs % 60 }} s{% endif %}{% if team %} &middot; {{ team }}{% endif %}{% if c.apps %} &middot; {{ c.apps }}{% endif %}</p></div>
+<div class="acts">
+{% if c.audio and "download" in rights %}<a class="btn alt" href="/recordings/{{ c.rec.id }}/audio?download=1"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download</a>{% endif %}
+{% if c.rec and can_manage %}<form method="post" action="/recordings/{{ c.rec.id }}/hold" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>{{ "Remove legal hold" if c.hold else "Legal hold" }}</button></form>
+{% elif c.hold %}<span class="tag warn">Legal hold</span>{% endif %}
+{% if c.rec and can_delete and not c.hold %}<form method="post" action="/recordings/{{ c.rec.id }}/delete" class="inline" onsubmit="return confirm('Delete this recording for good? The summary and transcript stay.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt" style="color:var(--bad);border-color:var(--bad-bg)">Delete</button></form>{% endif %}
+</div></div>{% endblock %}
+{% block body %}
+{% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad">{{ error }}</div>{% endif %}
+
+<div class="card">
+{% if c.audio and "listen" in rights %}
+ <audio id="au" preload="metadata" src="/recordings/{{ c.rec.id }}/audio"></audio>
+ <div class="player">
+  <button class="play" id="pb" type="button" aria-label="Play"><svg viewBox="0 0 24 24" id="pi"><path d="M8 5v14l11-7z"/></svg></button>
+  <div class="wave{{ ' flat' if not segs }}" id="wv" title="Click to jump; bars show who was speaking (from the transcript)">{% for b in bars %}<i class="{{ b.who }}" style="height:{{ b.h }}%"></i>{% endfor %}</div>
+  <span class="clock"><span id="cur">0:00</span> / <span id="dur">{{ c.secs | mmss }}</span></span>
+ </div>
+ <div class="pctl">
+  <div class="seg" id="ch" role="group" aria-label="Channels"><button type="button" class="on" data-v="both">Both</button><button type="button" data-v="agent">Agent</button><button type="button" data-v="caller">Caller</button></div>
+  <div class="seg" id="sp" role="group" aria-label="Speed">{% for v in ["0.75", "1", "1.25", "1.5"] %}<button type="button" data-v="{{ v }}" class="{{ 'on' if v == '1' }}">{{ v }}&times;</button>{% endfor %}</div>
+ </div>
+{% elif c.audio %}
+ <div class="missing"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><div><b>A recording is kept for this call</b><span class="muted">You do not have the right to listen to recordings. The owner can give it on Admins and teams.</span></div></div>
+{% elif c.uploading %}
+ <div class="missing"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><div><b>The recording is still arriving</b><span class="muted">{{ c.rec.parts | length }} of {{ c.rec.parts_total }} parts received. The PC sends the rest when it can reach this server.</span></div></div>
+{% else %}
+ <div class="missing"><svg viewBox="0 0 24 24"><path d="M3 3l18 18M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M19 11a7 7 0 0 1-1.1 3.8M5 11a7 7 0 0 0 11.2 5.6M12 18v3"/></svg><div><b>No recording for this call</b>
+ <span class="muted">{% if pol_rec == "never" %}Sending recordings to this server is off in this person's policy.{% elif pol_rec == "agent" %}This person's policy sends a recording only when the agent records the call; none arrived for this one.{% else %}This person's policy sends recordings, but none arrived for this call. It may have been deleted, or removed after the retention period.{% endif %}</span></div></div>
+{% endif %}
+</div>
+
+<div class="cols wide-side">
+<div class="card">
+ <div class="card-head"><h3 class="sec-title">Transcript</h3>
+ {% if segs %}<label class="search" style="margin:0"><span class="sr">Find in this call</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="find" placeholder="Find in this call" value="{{ q }}" autocomplete="off"></label>{% endif %}</div>
+ {% if segs %}<ol class="trx" id="trx">{% for g in segs %}<li data-t="{{ g.ms / 1000 }}"><span class="at">{{ g.at | mmss }}</span><span class="tag who-tag {{ 'call' if g.speaker == 'agent' else 'caller' }}">{{ "Agent" if g.speaker == "agent" else "Caller" }}</span>
+  <span class="tx">{% for p in g.parts %}{{ p }}{% if not loop.last %}<span class="mk">masked</span>{% endif %}{% endfor %}</span></li>{% endfor %}</ol>
+  <p class="muted small" id="nofind" hidden style="padding:8px 12px">No line has those words.</p>
+  <p class="muted small" style="margin:12px 12px 0">Card numbers, phone numbers and similar are masked on this server before the transcript is stored.</p>
+ {% else %}<div class="missing"><svg viewBox="0 0 24 24"><path d="M5 5h14v10H9l-4 4z"/><path d="M3 3l18 18"/></svg><div><b>No transcript for this call</b>
+  <span class="muted">{% if not pol_tr %}Sending transcripts to this server is off in this person's policy.{% elif c.t %}The PC sent an empty transcript (no speech was recognised).{% else %}This person's policy sends transcripts, but none arrived for this call. Transcription on the PC may have been off.{% endif %}</span></div></div>{% endif %}
+</div>
+
+<div class="card">
+ <h3 class="sec-title" style="margin-bottom:10px">About this call</h3>
+ <ul class="about">
+  <li><span class="pcell"><span class="avatar">{{ pinit }}</span><span><b>{{ person }}</b><span>{{ team or "No team" }}{% if pc %} &middot; PC {{ pc }}&hellip;{% endif %}</span></span></span><a class="v small" href="/reports/person/{{ c.user_id }}">Report</a></li>
+  {% if c.summary %}
+  <li><span><b>Noise removal</b></span><span class="v">{{ c.f.nc | round | int }}% of the call</span></li>
+  <li><span><b>Background voices</b></span><span class="v">{{ c.f.bvc | round | int }}% of the call</span></li>
+  <li><span><b>Accent</b>{% if c.voice %}<small>{{ c.voice }}</small>{% endif %}</span><span class="v">{{ c.f.accent | round | int }}% of the call</span></li>
+  {% endif %}
+  {% if quality.latency_p95_ms is defined %}<li><span><b>Added delay (95%)</b></span><span class="v">{{ quality.latency_p95_ms }} ms</span></li>{% endif %}
+  {% if quality.dropouts is defined %}<li><span><b>Audio dropouts</b></span><span class="v">{{ quality.dropouts }}</span></li>{% endif %}
+  {% if quality.clipping_pct is defined %}<li><span><b>Clipping</b></span><span class="v">{{ quality.clipping_pct }}%</span></li>{% endif %}
+  {% if c.mic %}<li><span><b>Microphone</b></span><span class="v small" style="white-space:normal">{{ c.mic }}</span></li>{% endif %}
+  {% if not c.summary %}<li><span class="muted">The PC has not sent this call's summary (features used, call app) yet.</span></li>{% endif %}
+  <li><span><b>Recording</b></span><span class="v">{% if c.audio %}<span class="chip feat">Audio</span>{% elif c.uploading %}<span class="tag warn">Arriving</span>{% else %}<span class="muted">None</span>{% endif %}{% if c.hold %} <span class="tag warn">Legal hold</span>{% endif %}</span></li>
+  <li><span><b>Transcript</b></span><span class="v">{% if c.has_t %}<span class="chip feat">{{ segs | length }} lines</span>{% else %}<span class="muted">None</span>{% endif %}</span></li>
+ </ul>
+</div>
+</div>
+<script>
+(function () {
+  document.querySelectorAll('time.when').forEach(function (t) {
+    var d = new Date(Number(t.dataset.ms)); if (isNaN(d)) return;
+    var now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(), day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    var hm = d.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'});
+    t.textContent = day === today ? 'Today ' + hm : day === today - 864e5 ? 'Yesterday ' + hm : d.toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'}) + ', ' + hm;
+  });
+  var lines = Array.prototype.slice.call(document.querySelectorAll('#trx li'));
+  var find = document.getElementById('find');
+  function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function mark(q) {
+    var shown = 0;
+    lines.forEach(function (li) {
+      var tx = li.querySelector('.tx');
+      if (!tx.dataset.html) tx.dataset.html = tx.innerHTML;
+      tx.innerHTML = tx.dataset.html;
+      var ok = !q || tx.textContent.toLowerCase().indexOf(q.toLowerCase()) >= 0;
+      li.hidden = !ok; if (ok) shown++;
+      if (q && ok) {
+        var re = new RegExp('(' + esc(q) + ')', 'ig');
+        tx.childNodes.forEach(function (n) {
+          if (n.nodeType !== 3 || !re.test(n.nodeValue)) return; re.lastIndex = 0;
+          var span = document.createElement('span'); span.textContent = n.nodeValue;
+          span.innerHTML = span.innerHTML.replace(re, '<mark>$1</mark>'); n.replaceWith(span);
+        });
+      }
+    });
+    var none = document.getElementById('nofind'); if (none) none.hidden = shown > 0;
+  }
+  if (find) { find.addEventListener('input', function () { mark(find.value.trim()); }); if (find.value) mark(find.value.trim()); }
+
+  var au = document.getElementById('au'); if (!au) return;
+  var pb = document.getElementById('pb'), pi = document.getElementById('pi'), wv = document.getElementById('wv');
+  var bars = wv.querySelectorAll('i'), cur = document.getElementById('cur'), dur = document.getElementById('dur');
+  function mmss(s) { s = Math.floor(s || 0); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
+  function total() { return isFinite(au.duration) && au.duration > 0 ? au.duration : {{ c.secs or 0 }}; }
+  pb.onclick = function () { if (au.paused) au.play(); else au.pause(); };
+  au.addEventListener('play', function () { pi.innerHTML = '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>'; pb.setAttribute('aria-label', 'Pause'); });
+  au.addEventListener('pause', function () { pi.innerHTML = '<path d="M8 5v14l11-7z"/>'; pb.setAttribute('aria-label', 'Play'); });
+  au.addEventListener('loadedmetadata', function () { if (isFinite(au.duration)) dur.textContent = mmss(au.duration); });
+  au.addEventListener('timeupdate', function () {
+    var t = au.currentTime, n = Math.round(bars.length * t / (total() || 1));
+    cur.textContent = mmss(t);
+    bars.forEach(function (b, i) { b.classList.toggle('done', i < n); });
+    var on = null; lines.forEach(function (li) { if (parseFloat(li.dataset.t) <= t) on = li; });
+    lines.forEach(function (li) { li.classList.toggle('now', li === on && !au.paused); });
+  });
+  wv.addEventListener('click', function (e) {
+    var r = wv.getBoundingClientRect(); au.currentTime = Math.max(0, (e.clientX - r.left) / r.width) * total(); if (au.paused) au.play();
+  });
+  lines.forEach(function (li) { li.addEventListener('click', function () { au.currentTime = parseFloat(li.dataset.t); au.play(); }); });
+  document.querySelectorAll('#sp button').forEach(function (b) {
+    b.onclick = function () { au.playbackRate = parseFloat(b.dataset.v); document.querySelectorAll('#sp button').forEach(function (x) { x.classList.toggle('on', x === b); }); };
+  });
+  // Agent on the left channel, caller on the right (how the PC records); Web Audio mutes one side.
+  var ctx = null, gl, gr;
+  document.querySelectorAll('#ch button').forEach(function (b) {
+    b.onclick = function () {
+      if (!ctx) {
+        ctx = new (window.AudioContext || window.webkitAudioContext)();
+        var src = ctx.createMediaElementSource(au), split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
+        gl = ctx.createGain(); gr = ctx.createGain(); src.connect(split); split.connect(gl, 0); split.connect(gr, 1);
+        gl.connect(merge, 0, 0); gl.connect(merge, 0, 1); gr.connect(merge, 0, 0); gr.connect(merge, 0, 1); merge.connect(ctx.destination);
+      }
+      gl.gain.value = b.dataset.v === 'caller' ? 0 : 1; gr.gain.value = b.dataset.v === 'agent' ? 0 : 1;
+      document.querySelectorAll('#ch button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    };
+  });
+})();
+</script>{% endblock %}

@@ -181,26 +181,34 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         return page(request, "password.html", {"_s": s, "msg": msg, "error": error, "forced": s[1].must_change_password})
 
     @app.post("/password")
-    def password_change(request: Request, csrf: str = Form(""), current: str = Form(...), new: str = Form(...), again: str = Form(...)):
+    def password_change(request: Request, csrf: str = Form(""), current: str = Form(...), new: str = Form(...), again: str = Form(...),
+                        back: str = Form("")):
         s = need(request, csrf)
         if not s:
             return login_redirect()
         db, admin, _ = s
+        # The Settings page asks for the answer to come back to it; no other address is followed (no open redirect).
+        home = "/settings" if back == "/settings" and not admin.must_change_password else ""
+
+        def fail(text):
+            return go(home, error=text, tab="account") if home else go("/password", error=text)
+
         try:
             if not security.check_password(admin.password_hash, current):
-                return go("/password", error="The current password is wrong.")
+                return fail("The current password is wrong.")
             if new != again:
-                return go("/password", error="The two new passwords differ.")
+                return fail("The two new passwords differ.")
             if len(new) < 12:
-                return go("/password", error="Use at least 12 characters.")
+                return fail("Use at least 12 characters.")
             if new == current:
-                return go("/password", error="Choose a password you have not used before.")
+                return fail("Choose a password you have not used before.")
             admin.password_hash = security.hash_password(new)
             admin.must_change_password = False
             security.end_sessions(admin)  # signed out everywhere else
             db.commit()
             audit(db, request, admin, "password_change")
-            resp = go("/", "Password changed. Other devices are signed out.")
+            done = "Password changed. Other devices are signed out."
+            resp = go(home, done, tab="account") if home else go("/", done)
             cookie, _ = security.make_session(admin)  # this browser stays signed in
             resp.set_cookie(security.COOKIE, cookie, httponly=True, samesite="strict", secure=settings.cookie_secure, max_age=settings.session_hours * 3600)
             return resp
@@ -215,6 +223,9 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             return login_redirect()
         if (r := gate(s)) is not None:
             return r
+        if app.state.mode == "onprem" and s[1].org_id is not None:
+            s[0].close()  # on an Admin Server the account is part of Settings
+            return go("/settings", msg, error=error, tab="account")
         return page(request, "security.html", {"_s": s, "msg": msg, "error": error})
 
     # ---- dashboard ----------------------------------------------------------------------------------------
@@ -226,6 +237,8 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         if (r := gate(s)) is not None:
             return r
         db, admin, _ = s
+        if app.state.mode == "onprem" and admin.org_id is not None and getattr(app.state, "ui2_overview", None):
+            return app.state.ui2_overview(request, s, msg)  # Admin Server: the new Overview (licsrv/ui2/overview.py)
         now = datetime.now(timezone.utc)
         users = db.scalar(scoped(select(func.count()).select_from(User).where(User.active.is_(True)), admin, User.org_id))
         active = db.scalar(scoped(select(func.count()).select_from(License).where(License.status == "active"), admin, License.org_id))
@@ -403,6 +416,10 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         return page(request, "credentials.html", {"_s": s, "who": t, "org": None, "temp": temp, "back": "/staff", "login_url": settings.public_url + "/login"})
 
     # ---- team (owner / super) -----------------------------------------------------------------------------
+    def team_home(admin) -> str:
+        """Where the team pages lead back to: Admins and teams on an Admin Server, else Team."""
+        return "/teams" if app.state.mode == "onprem" and admin.org_id is not None else "/team"
+
     def team_org(s, org_id: str):
         db, admin, _ = s
         oid = admin.org_id or org_id
@@ -422,6 +439,9 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         if (r := gate(s)) is not None:
             return r
         org = team_org(s, org_id)
+        if app.state.mode == "onprem" and s[1].org_id is not None:
+            s[0].close()  # on an Admin Server the owner's admins are on Admins and teams
+            return go("/teams", msg, error=error, invite=add, name=name, email=email)
         rows = s[0].scalars(select(AdminUser).where(AdminUser.org_id == org.id).order_by(AdminUser.role.desc(), AdminUser.email)).all()
         return page(request, "team.html", {"_s": s, "org": org, "team": rows, "msg": msg, "error": error, "add_open": add == "1", "fv": {"name": name, "email": email}})
 
@@ -438,7 +458,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             db.close()
             return go("/team", error=str(e.detail), org_id=org_id, add="1", name=name, email=email)
         audit(db, request, admin, "admin_create", "admin", a.id, org_id=org.id, email=a.email)
-        return page(request, "credentials.html", {"_s": s, "who": a, "org": org, "temp": temp, "back": "/team" + (f"?org_id={org.id}" if admin.org_id is None else ""),
+        return page(request, "credentials.html", {"_s": s, "who": a, "org": org, "temp": temp, "back": team_home(admin) + (f"?org_id={org.id}" if admin.org_id is None else ""),
                                                   "login_url": settings.public_url + "/login"})
 
     def team_target(s, admin_id: str) -> AdminUser:
@@ -462,7 +482,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             return go("/password", error="Change your own password here.")
         temp = service.reset_password(db, target)
         audit(db, request, admin, "admin_password_reset", "admin", target.id, org_id=target.org_id)
-        return page(request, "credentials.html", {"_s": s, "who": target, "org": db.get(Org, target.org_id), "temp": temp, "back": "/team",
+        return page(request, "credentials.html", {"_s": s, "who": target, "org": db.get(Org, target.org_id), "temp": temp, "back": team_home(admin),
                                                   "login_url": settings.public_url + "/login"})
 
     @app.post("/team/{admin_id}/toggle")
@@ -474,12 +494,13 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         db, admin, _ = s
         try:
             if target.id == admin.id or target.role == "owner":
-                return go("/team", error="The owner cannot be switched off here.", org_id=target.org_id if admin.org_id is None else "")
+                return go(team_home(admin), error="The owner cannot be switched off here.", org_id=target.org_id if admin.org_id is None else "")
             target.active = not target.active
             security.end_sessions(target)
             db.commit()
             audit(db, request, admin, "admin_toggle", "admin", target.id, org_id=target.org_id, active=target.active)
-            return go("/team", "Updated.", org_id=target.org_id if admin.org_id is None else "")
+            return go(team_home(admin), "Switched on." if target.active else "Switched off. They can no longer sign in.",
+                      org_id=target.org_id if admin.org_id is None else "")
         finally:
             db.close()
 
@@ -561,6 +582,10 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         if (r := gate(s)) is not None:
             return r
         db, admin, _ = s
+        if app.state.mode == "onprem" and admin.org_id is not None:
+            # On an Admin Server the People list is the Agents page (it has the same Add person panel and messages).
+            db.close()
+            return RedirectResponse("/agents" + ("?" + request.url.query if request.url.query else ""), status_code=303)
         rows = db.scalars(scoped(select(User), admin, User.org_id).order_by(User.name)).all()
         orgs = db.scalars(scoped(select(Org), admin, Org.id).order_by(Org.name)).all()
         return page(request, "users.html", {"_s": s, "users": rows, "orgs": orgs, "org_names": {o.id: o.name for o in orgs}, "msg": msg, "error": error,
@@ -894,7 +919,10 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
 
     # ---- audit --------------------------------------------------------------------------------------------
     @app.get("/audit", response_class=HTMLResponse)
-    def audit_page(request: Request):
+    def audit_page(request: Request, q: str = "", by: str = "", kind: str = "", days: int = 7, p: int = 1, export: int = 0):
+        """Filters: q = person, agent or action; by = who did it; kind = a group of actions; days (0 = all); p = page of 100."""
+        from .ui2 import auditlog
+
         s = need(request)
         if not s:
             return login_redirect()
@@ -903,11 +931,42 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         db, admin, _ = s
         if admin.org_id is not None and admin.role != "owner":
             deny(db, "Only the owner or ClearSpeak staff can read the audit log.")
-        q = select(AuditLog) if admin.org_id is None else select(AuditLog).where(AuditLog.org_id == admin.org_id)
-        rows = db.scalars(q.order_by(AuditLog.id.desc()).limit(300)).all()
+        flt = [] if admin.org_id is None else [AuditLog.org_id == admin.org_id]
+        if by:
+            flt.append(AuditLog.admin_id == by)
+        if kind in auditlog.KINDS:
+            flt.append(auditlog.kind_filter(kind))
+        if days > 0:
+            flt.append(AuditLog.ts >= datetime.now(timezone.utc) - timedelta(days=days))
+        if q.strip():
+            flt.append(auditlog.search_filter(db, q[:100], admin.org_id))
+        base = select(AuditLog).where(*flt).order_by(AuditLog.id.desc())
+        if export:
+            try:
+                out = [["time_utc", "who", "action", "target_type", "target_id", "detail", "ip"]]
+                rows = db.scalars(base.limit(20000)).all()
+                ids = {r.admin_id for r in rows if r.admin_id}
+                who = {a.id: a.email for a in db.scalars(select(AdminUser).where(AdminUser.id.in_(ids)))} if ids else {}
+                out += [[r.ts.strftime("%Y-%m-%d %H:%M:%S"), who.get(r.admin_id, "system"), r.action, r.target_type, r.target_id, r.detail, r.ip] for r in rows]
+                audit(db, request, admin, "audit_export", rows=len(rows))
+            finally:
+                db.close()
+            import csv
+            import io
+
+            buf = io.StringIO()
+            csv.writer(buf).writerows(out)
+            return PlainTextResponse(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="clearspeak-audit-log.csv"'})
+        p = max(1, p)
+        rows = db.scalars(base.offset((p - 1) * 100).limit(101)).all()
+        more, rows = len(rows) > 100, rows[:100]
         ids = {r.admin_id for r in rows if r.admin_id}
         who = {a.id: a.email for a in db.scalars(select(AdminUser).where(AdminUser.id.in_(ids)))} if ids else {}
-        return page(request, "audit.html", {"_s": s, "rows": rows, "who": who})
+        staff = select(AdminUser) if admin.org_id is None else select(AdminUser).where(AdminUser.org_id == admin.org_id)
+        people = db.scalars(staff.order_by(AdminUser.name, AdminUser.email).limit(500)).all()
+        f = {"q": q, "by": by, "kind": kind if kind in auditlog.KINDS else "", "days": days}
+        return page(request, "audit.html", {"_s": s, "rows": rows, "who": who, "items": auditlog.describe(db, rows), "people": people,
+                                            "kinds": {k: v[0] for k, v in auditlog.KINDS.items()}, "f": f, "pg": p, "more": more})
 
     return SimpleNamespace(session=session, page=page, need=need, go=go, login_redirect=login_redirect, gate=gate, audit=audit, deny=deny,
                            only_super=only_super, owner_only=owner_only, templates=templates)

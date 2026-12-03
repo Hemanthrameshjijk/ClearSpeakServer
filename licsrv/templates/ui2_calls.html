@@ -1,0 +1,71 @@
+{% extends "base.html" %}{% block title %}Calls - ClearSpeak{% endblock %}
+{% block head %}<style>
+.cfilters{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.cfilters .search{max-width:none;flex:1 1 280px}
+.cfilters select{min-width:0}
+.calls-tbl td{padding-top:14px;padding-bottom:14px}
+.calls-tbl .len{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:14px;white-space:nowrap}
+.calls-tbl .said{color:var(--muted-strong);max-width:520px}
+.calls-tbl mark{background:var(--warn-bg);color:var(--warn);border-radius:5px;padding:1px 4px}
+.has{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.has .chip{border-radius:7px} .has .none{color:var(--muted);font-size:13px}
+.list-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:18px 22px}
+.list-head .small{color:var(--muted)}
+</style>
+<div class="page-head"><div><h1>Calls</h1><p>Recordings and transcripts the PCs sent &middot; recordings kept {{ keep_days }} days</p></div>
+<div class="acts"><a class="btn alt" href="/calls?{{ request.url.query }}{{ '&' if request.url.query }}export=1"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Export CSV</a></div></div>{% endblock %}
+{% block body %}
+{% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad">{{ error }}</div>{% endif %}
+<form class="card cfilters" method="get" action="/calls" id="cf">
+ <label class="search" style="margin:0"><span class="sr">Words said in the call</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+  <input name="q" value="{{ f.q }}" placeholder="Search what was said, e.g. duplicate charge" autocomplete="off"></label>
+ <label style="margin:0"><span class="sr">Agent</span><select name="user"><option value="">Everyone</option>{% for uid, n in people %}<option value="{{ uid }}" {{ "selected" if f.user == uid }}>{{ n }}</option>{% endfor %}</select></label>
+ {% if teams %}<label style="margin:0"><span class="sr">Team</span><select name="team"><option value="">All teams</option>{% for tid, n in teams.items() %}<option value="{{ tid }}" {{ "selected" if f.team == tid }}>{{ n }}</option>{% endfor %}</select></label>{% endif %}
+ {% if f.custom %}<input type="hidden" name="since" value="{{ f.since }}"><input type="hidden" name="until" value="{{ f.until }}">
+ <span class="chip">{{ f.start }} &ndash; {{ f.end }} <a href="/calls" title="Back to the last 7 days" aria-label="Clear the dates">&times;</a></span>
+ {% else %}<label style="margin:0"><span class="sr">Period</span><select name="days">{% for d, label in periods %}<option value="{{ d }}" {{ "selected" if f.days == d }}>{{ label }}</option>{% endfor %}</select></label>{% endif %}
+ <label style="margin:0"><span class="sr">Has</span><select name="has">{% for v, label in has_opts %}<option value="{{ v }}" {{ "selected" if f.has == v }}>{{ label }}</option>{% endfor %}</select></label>
+ <label style="margin:0"><span class="sr">Length</span><select name="min_s">{% for v, label in lengths %}<option value="{{ v }}" {{ "selected" if f.min_s == v }}>{{ label }}</option>{% endfor %}</select></label>
+ <noscript><button class="alt">Show</button></noscript>
+</form>
+
+<div class="card flush">
+ <div class="list-head"><h3 class="sec-title">{% if f.q %}{{ total }} call{{ "s" if total != 1 }} mention &ldquo;{{ f.q }}&rdquo;{% else %}{{ total }} call{{ "s" if total != 1 }}{% endif %}</h3>
+  <span class="small">Card numbers and phone numbers are masked in transcripts</span></div>
+ {% if rows %}<div class="tbl"><table class="calls-tbl stack" id="calls">
+ <tr><th>When</th><th>Agent</th><th>Length</th><th>{{ "Where it was said" if f.q else "Call app and features" }}</th><th>Has</th><th></th></tr>
+ {% for c in rows %}{% set href = "/calls/" ~ c.key ~ (("?q=" ~ (f.q | urlencode)) if f.q else "") %}
+ <tr data-href="{{ href }}">
+  <td data-l="When">{% if c.ts %}<time class="when" data-ms="{{ c.ts }}">{{ c.ts | ms_utc }} UTC</time>{% else %}-{% endif %}</td>
+  <td data-l="Agent"><div class="pcell"><span class="avatar">{{ initials(c.person) }}</span><span><b>{{ c.person }}</b><span>{{ c.team or "No team" }}</span></span></div></td>
+  <td data-l="Length" class="len">{{ c.secs | mmss if c.secs else "-" }}</td>
+  {% if f.q %}<td data-l="Where it was said" class="said">{% if c.hit %}<span class="muted small mono">{{ c.hit.at | mmss }}</span> {{ c.hit.pre }}<mark>{{ c.hit.hit }}</mark>{{ c.hit.post }}{% endif %}</td>
+  {% else %}<td data-l="Call app and features"><span class="small">{{ c.apps or "-" }}</span>
+   {% if c.has_f %}<div class="feats">{% for k in ("nc", "bvc", "accent") %}<span class="chip feat{{ ' off' if c.f[k] < 1 }}" title="{{ k | feature }}: on {{ c.f[k] | round | int }}% of the call">{{ k | feature_short }}{{ (" " ~ (c.f[k] | round | int) ~ "%") if 0 < c.f[k] < 100 }}</span>{% endfor %}</div>{% endif %}</td>{% endif %}
+  <td data-l="Has"><div class="has">{% if c.audio %}<span class="chip feat">Audio</span>{% elif c.uploading %}<span class="tag warn" title="Parts of the recording are still arriving">Audio arriving</span>{% endif %}
+   {% if c.has_t %}<span class="chip feat">Transcript</span>{% endif %}
+   {% if c.hold %}<span class="tag warn">Legal hold</span>{% endif %}
+   {% if not c.audio and not c.uploading and not c.has_t %}<span class="none">Summary only</span>{% endif %}</div></td>
+  <td class="actions"><a class="btn alt sm" href="{{ href }}">Open</a></td>
+ </tr>{% endfor %}</table></div>
+ {% if more %}<p class="muted small" style="padding:12px 22px">{{ more }} more calls match. Narrow the filters, or export them all as CSV.</p>{% endif %}
+ {% if truncated %}<p class="muted small" style="padding:0 22px 12px">Only the newest {{ "{:,}".format(scan_cap) }} calls in this period were read. Pick a shorter period, a team or an agent to see older ones.</p>{% endif %}
+ {% else %}<div class="empty">{% if f.q %}<b>No call mentions &ldquo;{{ f.q }}&rdquo;</b>Only calls with a transcript can be searched. Try other words or a longer period.
+ {% else %}<b>No calls here</b>Calls show up after they end, once ClearSpeak on the agent's PC sends its summary. Recordings and transcripts arrive only where <a href="/policies">Policies</a> turn them on.{% endif %}</div>{% endif %}
+</div>
+<script>
+(function () {
+  var f = document.getElementById('cf');
+  f.querySelectorAll('select').forEach(function (s) { s.addEventListener('change', function () { f.submit(); }); });
+  var now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  document.querySelectorAll('time.when').forEach(function (t) {
+    var d = new Date(Number(t.dataset.ms)); if (isNaN(d)) return;
+    var hm = d.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'}), day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    t.textContent = day === today ? 'Today ' + hm : day === today - 864e5 ? 'Yesterday ' + hm : d.toLocaleDateString(undefined, {day: 'numeric', month: 'short'}) + ', ' + hm;
+    t.title = d.toLocaleString();
+  });
+  document.querySelectorAll('#calls tr[data-href]').forEach(function (r) {
+    r.addEventListener('click', function (e) { if (e.target.closest('a,button,form')) return; location.href = r.dataset.href; });
+  });
+})();
+</script>{% endblock %}

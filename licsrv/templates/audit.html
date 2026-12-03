@@ -1,2 +1,56 @@
-{% extends "base.html" %}{% block title %}Audit - ClearSpeak{% endblock %}{% block head %}<div class="page-head"><div><h1>Audit log</h1><p>Who did what, newest first.</p></div></div>{% endblock %}{% block body %}<div class="card"><h3>Audit log (latest 300)</h3><div class="tbl"><table><tr><th>Time (UTC)</th><th>Who</th><th>Action</th><th>Target</th><th>Detail</th><th>IP</th></tr>
-{% for r in rows %}<tr><td>{{ r.ts.strftime("%Y-%m-%d %H:%M:%S") }}</td><td>{{ who.get(r.admin_id, "system") }}</td><td>{{ r.action }}</td><td>{{ r.target_type }} {{ r.target_id[:8] }}</td><td class="muted">{{ r.detail }}</td><td>{{ r.ip }}</td></tr>{% endfor %}</table></div></div>{% endblock %}
+{% extends "base.html" %}{% block title %}Audit log - ClearSpeak{% endblock %}
+{% block head %}<style>
+.afilters{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
+.afilters .search{max-width:420px}
+.alog{list-style:none;margin:0;padding:0}
+.alog li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.alog li:first-child{border-top:0}
+.alog .ic{width:38px;height:38px;border-radius:10px;background:var(--soft);border:1px solid var(--line);display:grid;place-items:center;color:var(--muted-strong)}
+.alog .ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.alog .ic.delete{color:var(--bad)}
+.alog .t b{font-weight:650} .alog .t span.s{display:block;font-size:13.5px;color:var(--muted);overflow-wrap:anywhere}
+.alog time{color:var(--muted);font-size:14px;white-space:nowrap}
+.pager{display:flex;gap:10px;justify-content:flex-end;margin-top:6px}
+</style>
+{%- set qs = "q=" ~ (f.q | urlencode) ~ "&by=" ~ (f.by | urlencode) ~ "&kind=" ~ f.kind ~ "&days=" ~ f.days -%}
+<div class="page-head"><div><h1>Audit log</h1><p>{% if onprem %}Every sign-in, change, listen, download and delete{% else %}Who did what, newest first{% endif %}</p></div>
+<div class="acts"><a class="btn alt" href="/audit?{{ qs }}&export=1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Export CSV</a></div></div>
+<form class="afilters" method="get" action="/audit" role="search">
+ <div class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input name="q" value="{{ f.q }}" placeholder="Person, agent or action" aria-label="Search"></div>
+ <select name="by" aria-label="Who" onchange="this.form.submit()"><option value="">Everyone</option>{% for a in people %}<option value="{{ a.id }}" {{ "selected" if f.by == a.id }}>{{ a.name or a.email }}</option>{% endfor %}</select>
+ <select name="kind" aria-label="Actions" onchange="this.form.submit()"><option value="">All actions</option>{% for k, label in kinds.items() %}<option value="{{ k }}" {{ "selected" if f.kind == k }}>{{ label }}</option>{% endfor %}</select>
+ <select name="days" aria-label="Period" onchange="this.form.submit()">{% for d, label in [(1, "Last 24 hours"), (7, "Last 7 days"), (30, "Last 30 days"), (90, "Last 90 days"), (0, "All time")] %}<option value="{{ d }}" {{ "selected" if f.days == d }}>{{ label }}</option>{% endfor %}</select>
+ <noscript><button class="alt">Filter</button></noscript>
+</form>
+{% endblock %}
+{% block body %}
+{% if not rows %}
+<div class="card"><div class="empty"><b>Nothing found</b>{% if f.days %}Try a longer period: <a href="/audit?q={{ f.q | urlencode }}&by={{ f.by | urlencode }}&kind={{ f.kind }}&days=0">all time</a>.{% else %}No entries match these filters.{% endif %}</div></div>
+{% elif onprem %}
+{%- set icons = {
+ "signin": '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M14 16l4-4-4-4M18 12H8"/>',
+ "people": '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.7-3.6 3.5-5.8 7-5.8s6.3 2.2 7 5.8"/>',
+ "listen": '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.5"/><rect x="16.5" y="14" width="4" height="6" rx="1.5"/>',
+ "download": '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
+ "delete": '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
+ "rules": '<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+ "pcs": '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+ "out": '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l-4 4 4 4M6 12h10"/>',
+ "add": '<path d="M12 5v14M5 12h14"/>',
+ "server": '<rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/>',
+ "other": '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".9"/><circle cx="4" cy="12" r=".9"/><circle cx="4" cy="18" r=".9"/>'
+} -%}
+{% for it in items %}{% set r = it.row %}
+{% if loop.changed(it.day) %}{% if not loop.first %}</ul></div>{% endif %}<div class="card"><div class="card-head"><h3 class="sec-title">{{ it.day }}</h3></div><ul class="alog">{% endif %}
+  <li><span class="ic {{ it.cat }}" aria-hidden="true"><svg viewBox="0 0 24 24">{{ (icons[it.cat] or icons.other) | safe }}</svg></span>
+   <div class="t"><div><b>{{ it.who }}</b> {{ it.verb }}{% if it.target %} <b>{{ it.target }}</b>{% endif %}</div>
+    <span class="s">{% if it.detail %}{{ it.detail }} · {% endif %}<span class="mono" title="Action code">{{ r.action }}</span>{% if r.ip %} · {{ r.ip }}{% endif %}</span></div>
+   <time datetime="{{ r.ts.isoformat() }}" title="{{ r.ts.strftime('%Y-%m-%d %H:%M:%S') }} UTC">{{ it.time }}</time></li>
+{% if loop.last %}</ul></div>{% endif %}{% endfor %}
+<p class="muted small">Times are this server's local time.</p>
+{% else %}
+<div class="card flush"><div class="tbl"><table><tr><th>Time (UTC)</th><th>Who</th><th>Action</th><th>Target</th><th>Detail</th><th>IP</th></tr>
+{% for r in rows %}<tr><td>{{ r.ts.strftime("%Y-%m-%d %H:%M:%S") }}</td><td>{{ who.get(r.admin_id, "system") }}</td><td>{{ r.action }}</td><td>{{ r.target_type }} {{ r.target_id[:8] }}</td><td class="muted">{{ r.detail }}</td><td>{{ r.ip }}</td></tr>{% endfor %}</table></div></div>
+{% endif %}
+{% if pg > 1 or more %}<div class="pager">{% if pg > 1 %}<a class="btn alt sm" href="/audit?{{ qs }}&p={{ pg - 1 }}">Newer</a>{% endif %}{% if more %}<a class="btn alt sm" href="/audit?{{ qs }}&p={{ pg + 1 }}">Older</a>{% endif %}</div>{% endif %}
+{% endblock %}

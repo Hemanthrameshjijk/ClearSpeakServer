@@ -1,7 +1,337 @@
-"""ui2 pages: calls (see licsrv/ui2/__init__.py)."""
+"""ui2 pages: Calls (the list) and one call (see licsrv/ui2/__init__.py).
+
+A call is what the PCs sent about it, joined on (PC, call id): the `call.summary` / `call.quality` events, the recording
+(AgentFile) and the masked transcript. Any of the three may be missing: recording and transcript upload follow the
+policy, and a summary only arrives when the PC sends it. Playing, holding and deleting the recording stay on the
+/recordings/{id}/... routes (their rights checks and audit log)."""
 
 from __future__ import annotations
 
+import csv
+import io
+from datetime import datetime, timedelta, timezone
+
+from fastapi import Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from sqlalchemy import and_, or_, select
+
+from ..agent2 import api, policy as pol, roles
+from ..agent2.models import AgentEvent, AgentFile, Team, Transcript, UserTeam
+from ..config import settings
+from ..models import Device, Org, User
+from .common import initials, org_session
+
+DAY_MS = 86_400_000
+PERIODS = ((1, "Last 24 hours"), (7, "Last 7 days"), (30, "Last 30 days"), (90, "Last 90 days"))
+HAS = (("", "All calls"), ("any", "Audio or transcript"), ("audio", "Has audio"), ("transcript", "Has transcript"),
+       ("none", "Summary only"))
+LENGTHS = ((0, "Any length"), (60, "Over 1 min"), (300, "Over 5 min"), (600, "Over 10 min"))
+MAX_ROWS = 500
+# The most calls one list reads (newest first). With ~1000 PCs a week holds far more; past this the page says so.
+SCAN_CAP = 5000
+MAX_DAYS = 92
+BARS = 96
+
+
+def _pct(v) -> float:
+    try:
+        return max(0.0, min(100.0, float(v or 0)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _int(v) -> int:
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _aware(d):
+    return d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def call_key(device_id: str, call_id: str, event_id: str = "", rec_id: str = "") -> str:
+    """The id in /calls/{key}: c.<PC>.<call id> when the PC gave a call id, else the summary event or the recording."""
+    if call_id:
+        return f"c.{device_id}.{call_id}"
+    return f"e.{event_id}" if event_id else f"r.{rec_id}"
+
+
+def _new_call(device_id: str, call_id: str, user_id: str) -> dict:
+    return {"device_id": device_id, "call_id": call_id, "user_id": user_id, "event_id": "", "summary": None, "quality": None,
+            "summary_ts": 0, "rec": None, "t": None}
+
+
+def _finish(c: dict) -> dict:
+    """Fills in when, length, app and features from whichever parts arrived."""
+    s, rec, t = c["summary"] or {}, c["rec"], c["t"]
+    start = _int(s.get("start"))
+    if rec is not None and rec.start_ms:
+        ts = rec.start_ms
+    elif start > 10**12:  # the PC's start time in ms
+        ts = start
+    elif c["summary_ts"]:
+        ts = c["summary_ts"]
+    elif rec is not None and rec.created_at:
+        ts = int(_aware(rec.created_at).timestamp() * 1000)
+    elif t is not None and t.created_at:
+        ts = int(_aware(t.created_at).timestamp() * 1000)
+    else:
+        ts = 0
+    secs = _int(s.get("duration_s")) or (rec.duration_s if rec is not None else 0)
+    if not secs and t is not None and t.segments:
+        secs = max((_int(g.get("end_ms")) for g in t.segments), default=0) // 1000
+    pct = s.get("features_pct") if isinstance(s.get("features_pct"), dict) else {}
+    apps = s.get("apps") if isinstance(s.get("apps"), list) else []
+    c.update(ts=ts, secs=secs, apps=", ".join(str(a) for a in apps if a)[:120],
+             f={k: _pct(pct.get(k)) for k in ("nc", "bvc", "accent")}, has_f=bool(pct), voice=str(s.get("accent_voice") or "")[:60],
+             mic=str(s.get("mic") or "")[:120], audio=rec is not None and rec.complete, uploading=rec is not None and not rec.complete,
+             hold=rec is not None and rec.legal_hold, has_t=t is not None and bool(t.segments),
+             key=call_key(c["device_id"], c["call_id"], c["event_id"], rec.id if rec is not None else ""))
+    return c
+
+
+def gather(db, org_id: str, allowed: set[str], start_ms: int, end_ms: int, cap: int = SCAN_CAP) -> tuple[list[dict], bool]:
+    """The calls of these people that started in [start_ms, end_ms), newest first, and whether the list stopped at
+    `cap` calls (then only the newest are there). Parts are read with a day's margin each side, so a recording
+    uploaded the day after its call still finds its summary."""
+    lo, hi = start_ms - DAY_MS, end_ms + DAY_MS
+    # Filter by person in the database when the set is small enough for one IN list (a team, one agent, a supervisor).
+    few = len(allowed) <= 900
+    lo_dt, hi_dt = datetime.fromtimestamp(lo / 1000, timezone.utc), datetime.fromtimestamp(hi / 1000, timezone.utc)
+    calls: dict = {}
+
+    def slot(device_id, call_id, user_id, alt):
+        k = (device_id, call_id) if call_id else alt
+        if k not in calls:
+            calls[k] = _new_call(device_id, call_id, user_id)
+        return calls[k]
+
+    # Summaries first, newest first and capped; where the cap cut the list, the other parts are read from there on.
+    q = select(AgentEvent).where(AgentEvent.org_id == org_id, AgentEvent.type == "call.summary", AgentEvent.ts >= lo, AgentEvent.ts < hi)
+    if few:
+        q = q.where(AgentEvent.user_id.in_(allowed))
+    newest = db.scalars(q.order_by(AgentEvent.ts.desc()).limit(cap)).all()
+    truncated = len(newest) >= cap
+    if truncated:
+        start_ms = newest[-1].ts
+        lo = start_ms - DAY_MS
+    lo_dt = datetime.fromtimestamp(lo / 1000, timezone.utc)
+    q = select(AgentEvent).where(AgentEvent.org_id == org_id, AgentEvent.type == "call.quality", AgentEvent.ts >= lo, AgentEvent.ts < hi)
+    if few:
+        q = q.where(AgentEvent.user_id.in_(allowed))
+    for e in list(reversed(newest)) + list(db.scalars(q.order_by(AgentEvent.ts))):
+        if e.user_id not in allowed:
+            continue
+        b = e.body if isinstance(e.body, dict) else {}
+        raw = str(b.get("call_id") or "")
+        cid = api.safe(raw, 80) if raw else ""  # safe("") is "x": calls without an id must not merge into one
+        if e.type == "call.quality" and not cid:
+            continue
+        c = slot(e.device_id, cid, e.user_id, ("e", e.id))
+        if e.type == "call.summary":
+            c["summary"], c["summary_ts"], c["event_id"] = b, e.ts, c["event_id"] or e.id
+        else:
+            c["quality"] = b
+    q = select(AgentFile).where(AgentFile.org_id == org_id, AgentFile.kind == "recording",
+                                or_(and_(AgentFile.start_ms > 0, AgentFile.start_ms >= lo, AgentFile.start_ms < hi),
+                                    and_(AgentFile.start_ms == 0, AgentFile.created_at >= lo_dt, AgentFile.created_at < hi_dt)))
+    if few:
+        q = q.where(AgentFile.user_id.in_(allowed))
+    for f in db.scalars(q):
+        if f.user_id in allowed:
+            slot(f.device_id, f.call_id, f.user_id, ("r", f.id))["rec"] = f
+    q = select(Transcript).where(Transcript.org_id == org_id, Transcript.created_at >= lo_dt, Transcript.created_at < hi_dt)
+    if few:
+        q = q.where(Transcript.user_id.in_(allowed))
+    for t in db.scalars(q):
+        if t.user_id in allowed:
+            slot(t.device_id, t.call_id, t.user_id, ("t", t.id))["t"] = t
+    out = [_finish(c) for c in calls.values()]
+    out = [c for c in out if start_ms <= c["ts"] < end_ms]
+    out.sort(key=lambda c: -c["ts"])
+    return out, truncated
+
+
+def snippet(t: Transcript | None, needle: str) -> dict | None:
+    """Where in the transcript the words were said: {at, pre, hit, post} around the first match."""
+    if t is None or not needle:
+        return None
+    n = needle.lower()
+    for g in t.segments or []:
+        text = str(g.get("text") or "")
+        i = text.lower().find(n)
+        if i >= 0:
+            pre, post = text[:i], text[i + len(needle):]
+            return {"at": _int(g.get("start_ms")) // 1000, "speaker": g.get("speaker", "agent"),
+                    "pre": ("..." + pre[-48:].lstrip()) if len(pre) > 48 else pre, "hit": text[i:i + len(needle)],
+                    "post": (post[:48].rstrip() + "...") if len(post) > 48 else post}
+    return None
+
+
+def wave(t: Transcript | None, secs: int) -> list[dict]:
+    """Bars for the player: how much of each slice of the call someone was speaking (from the transcript's timings),
+    and who spoke most. Without a transcript every bar is the same height."""
+    segs = (t.segments if t else None) or []
+    if not segs:
+        return [{"h": 40, "who": ""} for _ in range(BARS)]
+    total = max(secs * 1000, max((_int(g.get("end_ms")) for g in segs), default=0), 1)
+    step = total / BARS
+    cover = [[0.0, 0.0] for _ in range(BARS)]
+    for g in segs:
+        a, b = _int(g.get("start_ms")), _int(g.get("end_ms"))
+        who = 1 if g.get("speaker") == "caller" else 0
+        if b <= a:
+            continue
+        for i in range(max(0, int(a // step)), min(BARS, int(b // step) + 1)):
+            lo, hi = i * step, (i + 1) * step
+            cover[i][who] += max(0.0, min(b, hi) - max(a, lo)) / step
+    out = []
+    for i, (ag, ca) in enumerate(cover):
+        level = min(1.0, ag + ca)
+        vary = ((i * 37) % 11) / 11 * 0.25 if level else 0  # speech is not flat: vary neighbouring bars a little
+        out.append({"h": round(18 + 78 * level * (0.75 + vary)), "who": "" if not level else ("caller" if ca > ag else "agent")})
+    return out
+
 
 def register(app, h) -> None:
-    pass
+    def scope(db, admin):
+        allowed = set(roles.users_in_scope(db, admin))
+        nm = {u.id: u.name for u in db.scalars(select(User).where(User.org_id == admin.org_id))}
+        tmap = {u: t for u, t in db.execute(select(UserTeam.user_id, UserTeam.team_id).join(User, User.id == UserTeam.user_id)
+                                            .where(User.org_id == admin.org_id))}
+        teams = {t.id: t.name for t in db.scalars(select(Team).where(Team.org_id == admin.org_id).order_by(Team.name))}
+        limit = roles.team_filter(db, admin)
+        team_choices = {k: v for k, v in teams.items() if limit is None or k in limit}
+        return allowed, nm, tmap, teams, team_choices
+
+    @app.get("/calls", response_class=HTMLResponse)
+    def calls_page(request: Request, user: str = "", team: str = "", days: int = 7, since: str = "", until: str = "", has: str = "",
+                   min_s: int = 0, q: str = "", export: int = 0, msg: str = "", error: str = ""):
+        s, r = org_session(h, request)
+        if r:
+            return r
+        db, admin, _ = s
+        allowed, nm, tmap, teams, team_choices = scope(db, admin)
+        now = datetime.now(timezone.utc)
+        days = max(1, min(days, MAX_DAYS))
+        custom = bool(since or until)
+
+        def day(text, default):
+            try:
+                return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            except ValueError:
+                return default
+
+        if custom:  # dates from an older /recordings link: whole days, UTC
+            start = day(since, (now - timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0))
+            end = day(until, now) + timedelta(days=1) if until else now + timedelta(minutes=1)
+            start = max(start, end - timedelta(days=MAX_DAYS))
+        else:
+            start, end = now - timedelta(days=days), now + timedelta(minutes=1)
+        who = allowed
+        if user:
+            who = who & {user}
+        elif team:
+            who = {u for u in who if tmap.get(u) == team}
+        calls, truncated = gather(db, admin.org_id, who, int(start.timestamp() * 1000), int(end.timestamp() * 1000))
+        needle = q.strip()
+        min_s = max(0, min_s)
+        rows = []
+        for c in calls:
+            if user and c["user_id"] != user or team and tmap.get(c["user_id"]) != team or min_s and c["secs"] < min_s:
+                continue
+            if (has == "any" and not (c["audio"] or c["has_t"]) or has == "audio" and not c["audio"]
+                    or has == "transcript" and not c["has_t"] or has == "none" and (c["audio"] or c["has_t"] or c["uploading"])):
+                continue
+            if needle:
+                c["hit"] = snippet(c["t"], needle)
+                if not c["hit"]:
+                    continue
+            c["person"], c["team"] = nm.get(c["user_id"], "?"), teams.get(tmap.get(c["user_id"], ""), "")
+            rows.append(c)
+        if export:
+            h.audit(db, request, admin, "calls_export", "calls", "", rows=len(rows), q=needle[:80])
+            db.close()
+            buf = io.StringIO()
+            w = csv.writer(buf)
+            w.writerow(["start (UTC)", "agent", "team", "seconds", "call app", "noise %", "background voices %", "accent %", "accent voice",
+                        "microphone", "recording", "transcript", "legal hold"])
+            for c in rows:
+                w.writerow([datetime.fromtimestamp(c["ts"] / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M:%S") if c["ts"] else "",
+                            c["person"], c["team"], c["secs"], c["apps"], round(c["f"]["nc"]), round(c["f"]["bvc"]), round(c["f"]["accent"]),
+                            c["voice"], c["mic"], "yes" if c["audio"] else ("uploading" if c["uploading"] else "no"),
+                            "yes" if c["has_t"] else "no", "yes" if c["hold"] else "no"])
+            return Response(buf.getvalue(), media_type="text/csv",
+                            headers={"Content-Disposition": f'attachment; filename="clearspeak-calls-{now.strftime("%Y%m%d")}.csv"'})
+        people = sorted(((u, nm.get(u, "?")) for u in allowed if u in nm), key=lambda x: x[1].lower())
+        lengths = LENGTHS if min_s in dict(LENGTHS) else LENGTHS + ((min_s, f"Over {min_s} s"),)
+        return h.page(request, "ui2_calls.html", {
+            "_s": s, "rows": rows[:MAX_ROWS], "more": max(0, len(rows) - MAX_ROWS), "total": len(rows), "people": people,
+            "teams": team_choices, "f": {"user": user, "team": team, "days": days, "has": has, "min_s": min_s, "q": needle, "since": since,
+                                         "until": until, "custom": custom, "start": start.strftime("%d %b %Y"),
+                                         "end": ((end - timedelta(days=1)) if until else now).strftime("%d %b %Y")},
+            "periods": PERIODS, "has_opts": HAS, "lengths": lengths, "keep_days": settings.keep_recordings_days,
+            "msg": msg, "error": error, "initials": initials, "truncated": truncated, "scan_cap": SCAN_CAP})
+
+    @app.get("/calls/{key:path}", response_class=HTMLResponse)
+    def call_page(key: str, request: Request, q: str = "", msg: str = "", error: str = ""):
+        s, r = org_session(h, request)
+        if r:
+            return r
+        db, admin, _ = s
+        allowed, nm, tmap, teams, _ = scope(db, admin)
+        kind, _, rest = key.partition(".")
+        c = None
+        if kind == "c" and "." in rest:
+            dev, _, cid = rest.partition(".")
+            c = _new_call(dev, cid, "")
+            q_ev = select(AgentEvent).where(AgentEvent.org_id == admin.org_id, AgentEvent.device_id == dev,
+                                            AgentEvent.type.in_(["call.summary", "call.quality"])).order_by(AgentEvent.ts)
+            evs = db.scalars(q_ev.where(AgentEvent.body["call_id"].as_string() == cid)).all()
+            if not evs:  # the PC's own id had characters the list cleans (api.safe), as recordings and transcripts do
+                evs = [e for e in db.scalars(q_ev) if isinstance(e.body, dict) and e.body.get("call_id")
+                       and api.safe(str(e.body["call_id"]), 80) == cid]
+            for e in evs:
+                c["user_id"] = e.user_id
+                if e.type == "call.summary":
+                    c["summary"], c["summary_ts"], c["event_id"] = e.body or {}, e.ts, e.id
+                else:
+                    c["quality"] = e.body or {}
+            c["rec"] = db.scalar(select(AgentFile).where(AgentFile.org_id == admin.org_id, AgentFile.device_id == dev,
+                                                         AgentFile.kind == "recording", AgentFile.call_id == cid))
+            c["t"] = db.scalar(select(Transcript).where(Transcript.org_id == admin.org_id, Transcript.device_id == dev,
+                                                        Transcript.call_id == cid))
+            c["user_id"] = c["user_id"] or (c["rec"].user_id if c["rec"] else "") or (c["t"].user_id if c["t"] else "")
+            if not (c["summary"] or c["quality"] or c["rec"] or c["t"]):
+                c = None
+        elif kind == "e":
+            e = db.get(AgentEvent, rest)
+            if e and e.org_id == admin.org_id and e.type == "call.summary":
+                c = _new_call(e.device_id, "", e.user_id)
+                c["summary"], c["summary_ts"], c["event_id"] = e.body or {}, e.ts, e.id
+        elif kind == "r":
+            f = db.get(AgentFile, rest)
+            if f and f.org_id == admin.org_id and f.kind == "recording" and f.user_id in allowed:
+                if f.call_id:
+                    db.close()
+                    qs = request.url.query
+                    return RedirectResponse(f"/calls/{call_key(f.device_id, f.call_id)}" + (f"?{qs}" if qs else ""), status_code=303)
+                c = _new_call(f.device_id, "", f.user_id)
+                c["rec"] = f
+        if c is None or c["user_id"] not in allowed:
+            h.deny(db, "No such call, or it is not one of your teams' calls.")
+        c = _finish(c)
+        org = db.get(Org, admin.org_id)
+        pset = pol.effective(db, org, c["user_id"])[0].get("settings", {}) if org else {}
+        dev = db.get(Device, c["device_id"])
+        rights = roles.rights(db, admin)
+        segs = [{"at": _int(g.get("start_ms")) // 1000, "ms": _int(g.get("start_ms")), "speaker": "caller" if g.get("speaker") == "caller" else "agent",
+                 "parts": str(g.get("text") or "").split("[masked]")} for g in (c["t"].segments if c["t"] else [])]
+        return h.page(request, "ui2_call.html", {
+            "_s": s, "c": c, "person": nm.get(c["user_id"], "?"), "pinit": initials(nm.get(c["user_id"], "?")),
+            "team": teams.get(tmap.get(c["user_id"], ""), ""), "segs": segs, "bars": wave(c["t"], c["secs"]), "q": q.strip(),
+            "quality": c["quality"] or {}, "pc": (dev.device_code[:9] if dev else ""), "rights": rights, "can_manage": roles.can_manage(admin),
+            "can_delete": "delete" in rights and admin.role != "auditor", "pol_rec": pset.get("recording", "never"),
+            "pol_tr": bool(pset.get("transcript_upload", False)), "msg": msg, "error": error})

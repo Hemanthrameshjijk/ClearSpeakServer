@@ -1,26 +1,45 @@
 {% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Plan and licence - ClearSpeak{% endblock %}
-{% block head %}<div class="page-head"><div><h1>Plan and licence</h1><p>Your plan comes from ClearSpeak. This Admin Server checks in with ClearSpeak Cloud every day to renew its certificate; it sends only seat counts and health.</p></div>
-<a class="btn alt" href="/setup">Activate with a new code</a></div>{% endblock %}
+{% block head %}<style>
+.kv{list-style:none;margin:0;padding:0} .kv li{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-top:1px solid var(--line)} .kv li:first-child{border-top:0}
+.kv li>b{font-weight:600} .kv li>span{text-align:right;overflow-wrap:anywhere} .kv .feats{justify-content:flex-end}
+.kpi b.ok{color:var(--ok)} .kpi b.warn{color:var(--warn)} .kpi b.bad{color:var(--bad)}
+</style>
+<div class="page-head"><div><h1>Plan and licence</h1><p>Your plan comes from ClearSpeak Cloud · this server sends only seat counts and health</p></div>
+<div class="acts"><a class="btn alt" href="/setup">Activate with a new code</a>
+<form method="post" action="/plan/checkin" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></svg>Check in now</button></form></div></div>{% endblock %}
 {% block body %}
-{% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
 {% if problem %}<div class="note bad">{{ problem }}</div>{% endif %}
 {% if link.message %}<div class="note warn">{{ link.message }}</div>{% endif %}
 {% set ent = link.entitlement or {} %}
-<div class="grid"><div class="stat"><b>{{ seats_used }} / {{ "Unlimited" if unlimited else (ent.seats or 0) }}</b><span>seats in use</span></div>
-<div class="stat"><b>{{ ent.paid_until[:10] if ent.paid_until else "-" }}</b><span>plan valid until</span></div>
-<div class="stat"><b>{{ link.cert_exp | day }}</b><span>certificate valid until</span></div>
-<div class="stat"><b>{{ link.status }}</b><span>link to ClearSpeak</span></div></div>
-<div class="card"><h3>Licence</h3><dl class="facts">
-<dt>Organisation</dt><dd>{{ ent.name or "-" }}</dd>
-<dt>Features</dt><dd>{{ m.feature_chips(ent.features or []) }}</dd>
-<dt>Longest license</dt><dd>{{ ent.token_days or "-" }} days</dd>
-<dt>Last check-in</dt><dd>{{ link.last_checkin_at.strftime("%d %b %Y, %H:%M") ~ " UTC" if link.last_checkin_at else "never" }}</dd>
-{% if link.last_error %}<dt>Last problem</dt><dd class="bad">{{ link.last_error }}</dd>{% endif %}
-<dt>ClearSpeak Cloud</dt><dd class="mono">{{ link.cloud_url }}</dd></dl>
-<form method="post" action="/plan/checkin" style="margin-top:14px"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Check in now</button></form></div>
-<div class="card"><h3>No internet on this server?</h3>
-<p class="muted">Renew by file every few weeks: download a request, take it to any PC with internet and send it to ClearSpeak (or paste it into the ClearSpeak portal if you have a sign-in there), then import the answer here.</p>
-<p><a class="btn alt" href="/plan/request">Download renewal request</a></p>
-<form method="post" action="/plan/import"><input type="hidden" name="csrf" value="{{ csrf }}">
-<label for="ans">Renewal answer (starts with CLNRSP1.)</label><textarea id="ans" name="answer" rows="5" class="mono" style="width:100%"></textarea>
-<button style="margin-top:8px">Import renewal answer</button></form></div>{% endblock %}
+<div class="kpis">
+ <div class="kpi"><div class="lbl">Seats</div><b>{{ seats_used }} <small>/ {{ "Unlimited" if unlimited else (ent.seats or 0) }}</small></b>
+  <span class="n">{% if unlimited %}no seat limit on this server{% elif (ent.seats or 0) >= seats_used %}{{ (ent.seats or 0) - seats_used }} free{% else %}{{ seats_used - (ent.seats or 0) }} over{% endif %}</span></div>
+ <div class="kpi"><div class="lbl">Plan valid until</div><b class="{{ 'bad' if plan_left is not none and plan_left < 0 else ('warn' if plan_left is not none and plan_left <= 14 else '') }}">{{ paid_until | day if paid_until else "-" }}</b>
+  <span class="n">Enterprise on-prem{% if plan_left is not none %} · {% if plan_left < 0 %}ended{% else %}{{ plan_left }} days left{% endif %}{% endif %}</span></div>
+ <div class="kpi"><div class="lbl">Certificate</div><b class="{{ 'bad' if cert_left is not none and cert_left < 0 else ('warn' if cert_left is not none and cert_left <= 7 else '') }}">{{ link.cert_exp | day }}</b>
+  <span class="n">renews at every check-in (every {{ checkin_hours }} h)</span></div>
+ {% set ok = link.status == "active" and not link.last_error %}
+ <div class="kpi"><div class="lbl">Cloud link</div><b class="{{ 'ok' if ok else ('bad' if link.status in ('suspended', 'expired', 'revoked') else 'warn') }}">{{ "Connected" if ok else ("Not activated" if link.status == "new" else ("Problem" if link.status == "active" else link.status | capitalize)) }}</b>
+  <span class="n">{% if link.last_checkin_at %}checked {{ link.last_checkin_at | local_time }}{% else %}never checked in{% endif %}</span></div>
+</div>
+
+<div class="cols wide-side">
+ <div class="card"><div class="card-head"><h3 class="sec-title">Licence</h3></div>
+  <ul class="kv">
+   <li><b>Organisation</b><span>{{ ent.name or "-" }}</span></li>
+   <li><b>Features</b><span>{{ m.feature_chips(ent.features or [], short=true) }}</span></li>
+   <li><b>Longest license</b><span>{{ ent.token_days or "-" }} days</span></li>
+   <li><b>Last check-in</b><span>{{ link.last_checkin_at | local_time if link.last_checkin_at else "never" }}</span></li>
+   {% if link.last_error %}<li><b>Last problem</b><span class="bad">{{ link.last_error }}</span></li>{% endif %}
+   <li><b>ClearSpeak Cloud</b><span class="mono">{{ link.cloud_url }}</span></li>
+  </ul>
+ </div>
+ <div class="card"><div class="card-head"><h3 class="sec-title">No internet on this server?</h3></div>
+  <p class="muted">Renew by file every few weeks: download a request, take it to any PC with internet and send it to ClearSpeak (or paste it into the ClearSpeak portal if you have a sign-in there), then import the answer here.</p>
+  <a class="btn alt" href="/plan/request" style="width:100%;margin-bottom:12px"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download renewal request</a>
+  <form method="post" action="/plan/import"><input type="hidden" name="csrf" value="{{ csrf }}">
+   <label for="ans" class="sr">Renewal answer</label><textarea id="ans" name="answer" rows="5" class="mono" style="width:100%" placeholder="Paste the answer (starts with CLNRSP1.)" required></textarea>
+   <button style="margin-top:10px;width:100%">Import answer</button></form>
+ </div>
+</div>{% endblock %}

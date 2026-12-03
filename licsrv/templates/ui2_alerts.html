@@ -1,0 +1,43 @@
+{% extends "base.html" %}{% block title %}Alerts - ClearSpeak{% endblock %}
+{% block head %}<style>
+.al-list li{grid-template-columns:auto minmax(0,1fr) auto auto}
+.al-list .tag{min-width:64px;justify-content:center}
+.al-list .who{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;padding:0} .al-list .who b{display:inline}
+.al-list .ago{color:var(--muted);font-size:13px;white-space:nowrap}
+.feed{list-style:none;margin:0;padding:0}
+.feed li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:start;padding:12px 0;border-top:1px solid var(--line)}
+.feed li i{width:9px;height:9px;border-radius:50%;background:var(--bad);margin-top:7px} .feed li b{display:block;font-weight:600}
+.feed li span.s{display:block;font-size:13.5px;color:var(--muted)} .feed li small{color:var(--muted);white-space:nowrap}
+.watch li{grid-template-columns:minmax(0,1fr) auto}
+</style>
+<div class="page-head"><div><h1>Alerts</h1><p>What needs a look now, worked out from what the PCs report and from this server's own state.{% if admin.role == "supervisor" %} Only your teams' PCs.{% endif %}</p></div>
+<div class="acts"><a class="btn alt" href="/alerts{{ '?tab=' ~ tab if tab != 'all' }}">Check again</a></div></div>{% endblock %}
+{% block body %}
+<div class="cols">
+<div class="card">
+ <div class="card-head"><h3 class="sec-title">Now</h3>
+  <nav class="seg" aria-label="Show">{% for k, label in [("all", "All"), ("bad", "Errors"), ("warn", "Checks")] %}<a href="/alerts{{ '?tab=' ~ k if k != 'all' }}" class="{{ 'on' if tab == k }}"{% if tab == k %} aria-current="page"{% endif %}>{{ label }}<b>{{ counts[k] }}</b></a>{% endfor %}</nav></div>
+ {% if shown %}<ul class="list-rows al-list">
+ {% for a in shown %}<li>
+  <span class="tag {{ a.level }}">{{ "Error" if a.level == "bad" else "Check" }}</span>
+  <div class="{{ 'pcell' if a.person }}">{% if a.person %}<span class="avatar">{{ a.initials }}</span>{% endif %}<div style="min-width:0"><b>{{ a.who }} · {{ a.what }}</b><span class="s">{{ a.why }}{% if a.team %} · {{ a.team }}{% endif %}</span></div></div>
+  <span class="ago">{{ a.ago }}</span>
+  <a class="btn alt sm" href="{{ a.href }}">{{ a.label }}</a>
+ </li>{% endfor %}</ul>
+ {% else %}<div class="empty"><b>{{ "Nothing needs a look" if tab == "all" else ("No errors" if tab == "bad" else "Nothing to check") }}</b>{{ "PCs and this server look fine right now." if tab == "all" else "Other alerts are under All." }}</div>{% endif %}
+</div>
+<div>
+ <div class="card">
+  <div class="card-head"><h3 class="sec-title">Errors today</h3><span class="aside">Last 24 hours</span></div>
+  {% if today %}<ul class="feed">{% for e in today %}<li><i aria-hidden="true"></i><div><b>{{ e.who }} · {{ e.what }}</b>{% if e.why %}<span class="s">{{ e.why }}</span>{% endif %}</div><small>{{ e.ago }}</small></li>{% endfor %}</ul>
+  {% if admin.role != "supervisor" %}<p class="small" style="margin:12px 0 0"><a href="/logs?type=error">All error events</a></p>{% endif %}
+  {% else %}<p class="muted small" style="margin:0">No error events from {{ "your teams' " if admin.role == "supervisor" }}PCs in the last 24 hours.</p>{% endif %}
+ </div>
+ <div class="card">
+  <div class="card-head"><h3 class="sec-title">What we watch</h3></div>
+  <ul class="list-rows watch">{% for r in rules %}<li><div><b>{{ r.name }}</b><span class="s">{{ r.desc }}</span></div><span class="tag {{ 'warn' if r.n else 'ok' }}">{{ r.n }}</span></li>{% endfor %}</ul>
+  <p class="muted small" style="margin:12px 0 0">Shown here on the page; nothing is emailed.</p>
+ </div>
+</div>
+</div>
+{% endblock %}

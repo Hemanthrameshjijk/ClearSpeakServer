@@ -10,8 +10,9 @@
 <div class="hint">After this long without a check-in, ClearSpeak stops until the PC is online again. It is also the longest a revoked PC keeps working.</div></div>
 <div style="flex:1 1 300px"><label for="am">Message shown to agents (empty = none)</label><input id="am" name="message" maxlength="500" value="{{ org.agent_message }}" style="width:100%"></div>
 <button>Save</button></div></form></div>{% endif %}
+{% if onprem and admin.org_id %}<div style="margin-bottom:14px">{% set tab = "pcs" %}{% include "ui2_agents_tabs.html" %}</div>{% endif %}
 <div class="card flush"><div class="card-head">
-<nav class="seg" aria-label="Filter devices">{% for key, label in [("", "All"), ("online", "Online"), ("offline", "Offline"), ("revoked", "Revoked")] %}<a href="/devices{{ '?show=' ~ key if key }}" class="{{ 'on' if show == key }}"{{ ' aria-current="page"' if show == key }}>{{ label }}</a>{% endfor %}</nav>
+<nav class="seg" aria-label="Filter devices">{% for key, label in [("", "All"), ("online", "Online"), ("offline", "Offline"), ("revoked", "Revoked")] %}<a href="/devices{{ '?show=' ~ key if key }}" class="{{ 'on' if show == key }}"{% if show == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 <span class="muted small">{{ devices | length }} shown</span></div>
 {% if devices %}<div class="tbl"><table class="stack"><tr><th>Person</th><th>PC</th><th>Last check-in</th><th>License ends</th><th>Status</th><th class="actions"><span class="sr">Actions</span></th></tr>
 {% for d in devices %}<tr>

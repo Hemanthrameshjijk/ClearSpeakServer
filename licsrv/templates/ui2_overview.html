@@ -1,0 +1,94 @@
+{% extends "a2_bare.html" if part else "base.html" %}{% block title %}Overview - ClearSpeak{% endblock %}
+{#- Admin Server home page. Data: licsrv/ui2/overview.py build(). Supervisors and Auditors see no seat or licence figures
+    (and no server card); a Supervisor's numbers cover only their teams. `part` = only the #ov block, for the 5 s refresh. -#}
+{% block head %}{% if not part %}
+<style>
+.ov-attn .tag{min-width:74px;justify-content:center}
+.ov-attn .btn{min-width:96px}
+.ov-srv{list-style:none;margin:0;padding:0}
+.ov-srv li{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-top:1px solid var(--line)}
+.ov-srv li b{display:block;font-weight:600} .ov-srv li span.s{display:block;font-size:13.5px;color:var(--muted)}
+.ov-srv .use{text-align:right;min-width:150px} .ov-srv .use b{font-weight:600;margin-bottom:6px}
+.ov-acc{display:flex;align-items:center;gap:12px;min-width:150px} .ov-acc .pbar{flex:1} .ov-acc span{width:40px;text-align:right}
+.bars .b i{height:var(--h)} .bars .b i.zero{background:var(--line)}
+td.num,th.num{text-align:right}
+</style>
+<div class="page-head"><div><h1>{{ ov.greeting }}{% if ov.first_name %}, {{ ov.first_name }}{% endif %}</h1>
+<p>{{ ov.today }} · live numbers refresh every 5 seconds</p></div>
+<div class="acts"><a class="btn alt" href="/reports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16V10M12 16V5M17 16v-4"/></svg>Reports</a>
+{% if admin.role != "auditor" %}<a class="btn" href="/live"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Live agents</a>{% endif %}</div></div>
+{% endif %}{% endblock %}
+{% block body %}
+{% if not part %}{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}<div id="ov">{% endif %}
+{%- set live_ok = admin.role != "auditor" -%}
+{%- macro tile(href) -%}{% set link = href and admin.role != "auditor" %}{% if link %}<a class="kpi" href="{{ href }}">{% else %}<div class="kpi">{% endif %}{{ caller() }}{% if link %}</a>{% else %}</div>{% endif %}{%- endmacro -%}
+<div class="kpis">
+ {% call tile("/live") %}<div class="lbl"><i class="call"></i>In a call</div><b>{{ ov.counts.call }}</b><span class="n">of {{ ov.online }} online</span>{% endcall %}
+ {% call tile("/live") %}<div class="lbl"><i class="ok"></i>Online, ready</div><b>{{ ov.counts.online }}</b><span class="n">waiting for a call</span>{% endcall %}
+ {% call tile("/live") %}<div class="lbl"><i class="warn"></i>Need attention</div><b>{{ ov.attn }}</b><span class="n">{% if ov.attn %}{{ ov.counts.error }} error{{ "s" if ov.counts.error != 1 }}, {{ ov.counts.check }} warning{{ "s" if ov.counts.check != 1 }}{% else %}all PCs fine{% endif %}</span>{% endcall %}
+ {% call tile("/live") %}<div class="lbl"><i class="off"></i>Offline</div><b>{{ ov.counts.offline }}</b><span class="n">no heartbeat for 90 s</span>{% endcall %}
+ {% call tile("") %}<div class="lbl">Calls today</div><b>{{ "{:,}".format(ov.calls_today) }}</b><span class="n">{{ ov.talk_today }} talk time</span>{% endcall %}
+ {% if not ov.limited and st %}<div class="kpi"><div class="lbl">Seats</div>
+  {% if st.unlimited %}<b>{{ st.used }} <small>/ Unlimited</small></b><span class="n">no seat limit on this server</span>
+  {% else %}<b>{{ st.used }} <small>/ {{ st.seats }}</small></b><span class="n">{{ st.seats - st.used if st.seats > st.used else 0 }} free</span>{% endif %}</div>{% endif %}
+</div>
+
+<div class="cols wide-side">
+<div>
+ <div class="card"><div class="card-head"><h3 class="sec-title">Calls per hour today</h3>
+  <span class="aside">Now {{ ov.now_hm }}{% if ov.has_later %} · lighter bars are the average of the last 7 days for later hours{% endif %}</span></div>
+  {% if ov.bars %}<div class="bars" role="img" aria-label="Calls per hour today">
+  {% for b in ov.bars %}<div class="b" title="{{ b.title }}"><i class="{{ 'later' if b.later }}{{ ' zero' if not b.v }}" style="--h:calc((100% - 28px) * {{ (b.pct if b.v else 1) / 100 }})"></i><small>{{ b.h }}</small></div>{% endfor %}
+  </div>{% else %}<div class="empty"><b>No calls yet today</b>Calls show up here as PCs report them (about a minute after each call ends).</div>{% endif %}
+ </div>
+
+ <div class="card flush"><div class="card-head"><h3 class="sec-title">Teams now</h3>{% if live_ok %}<a href="/live">See all agents</a>{% endif %}</div>
+  {% if ov.teams %}<div class="tbl"><table class="stack"><tr><th>Team</th><th class="num">Online</th><th class="num">In a call</th><th class="num">Avg call</th>{% if ov.show_accent %}<th>Accent on (talk time)</th>{% endif %}</tr>
+  {% for t in ov.teams %}<tr><td><b>{{ t.name }}</b></td><td class="num" data-l="Online">{{ t.online }}</td><td class="num" data-l="In a call">{{ t.call }}</td><td class="num" data-l="Avg call">{{ t.avg }}</td>
+  {% if ov.show_accent %}<td data-l="Accent on">{% if t.accent is not none %}<div class="ov-acc"><span class="pbar"><i style="width:{{ t.accent }}%"></i></span><span>{{ t.accent }}%</span></div>{% else %}-{% endif %}</td>{% endif %}</tr>{% endfor %}
+  </table></div>
+  {% else %}<div class="empty"><b>No teams yet</b>{% if ov.boss %}Put agents into teams on <a href="/teams">Admins and teams</a> to compare them here.{% else %}None of your teams has agents yet.{% endif %}</div>{% endif %}
+ </div>
+</div>
+
+<div>
+ <div class="card"><div class="card-head"><h3 class="sec-title">Needs attention</h3>{% if ov.attention %}<span class="tag warn">{{ ov.attention | length }}</span>{% endif %}</div>
+  {% if ov.attention %}<ul class="list-rows ov-attn">
+  {% for a in ov.attention %}<li><span class="tag {{ 'bad' if a.kind == 'error' else 'warn' }}">{{ "Error" if a.kind == "error" else "Check" }}</span>
+   <div><b>{{ a.who }}</b><span class="s">{{ a.text }}</span></div>
+   {% if a.href %}<a class="btn alt sm" href="{{ a.href }}">{{ a.action }}</a>{% else %}<span></span>{% endif %}</li>{% endfor %}
+  </ul>{% else %}<p class="muted" style="margin:0">Nothing needs attention now: no PC reports an error or a warning{% if not ov.limited %}, and no licence ends in the next 14 days{% endif %}.</p>{% endif %}
+ </div>
+
+ {% if ov.server %}{% set sv = ov.server %}
+ <div class="card"><div class="card-head"><h3 class="sec-title">This server</h3>{% if is_owner %}<a href="/plan">Plan and licence</a>{% endif %}</div>
+  <ul class="ov-srv">
+   <li><div><b>Storage</b><span class="s">Recordings {{ sv.recordings }}, PC logs {{ sv.logs }} · recordings kept {{ sv.keep_rec }} days, transcripts {{ sv.keep_tr }} days</span></div>
+    <div class="use">{% if sv.disk %}<b>{{ sv.stored }} / {{ sv.disk.total }}</b><span class="pbar ok" title="{{ sv.disk.free }} free on the disk"><i style="width:{{ sv.disk.pct }}%"></i></span>{% else %}<b>{{ sv.stored }}</b>{% endif %}</div></li>
+   <li><div><b>Certificate</b><span class="s">{% if sv.cert %}Renews at each daily check-in{% else %}This server is not activated yet{% endif %}</span></div>
+    {% if sv.cert %}<span class="tag {{ 'bad' if not sv.cert_ok else ('warn' if sv.cert_days < 7 else 'ok') }}">{{ "Ended" if not sv.cert_ok else "Until" }} {{ sv.cert.day }} {{ sv.cert.strftime("%b") }}</span>{% else %}<span class="tag warn">None</span>{% endif %}</li>
+   <li><div><b>Cloud check-in</b><span class="s">{{ sv.link_error or "Daily, to ClearSpeak Cloud: renews the certificate and the plan" }}</span></div>
+    {% if sv.checkin %}<span class="tag {{ 'warn' if sv.link_error else 'ok' }}">{{ "Today" if sv.checkin_today else (sv.checkin.day ~ " " ~ sv.checkin.strftime("%b")) }} {{ sv.checkin.strftime("%H:%M") }}</span>{% else %}<span class="tag">Not yet</span>{% endif %}</li>
+  </ul>
+ </div>{% endif %}
+</div>
+</div>
+{% if not part %}</div>
+<script>
+(function () {
+  /* Fresh numbers every 5 s (only the #ov block, only when something changed and the tab is visible). */
+  var box = document.getElementById('ov'), busy = false;
+  function refresh() {
+    if (busy || document.hidden) return;
+    busy = true;
+    fetch('/?part=1', {credentials: 'same-origin', cache: 'no-store'}).then(function (r) {
+      if (r.redirected || !r.ok) { if (r.redirected) location.reload(); return null; }
+      return r.text();
+    }).then(function (t) { if (t && t.trim() !== box.innerHTML.trim()) box.innerHTML = t; })
+      .catch(function () {}).then(function () { busy = false; });
+  }
+  setInterval(refresh, 5000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+})();
+</script>{% endif %}
+{% endblock %}

@@ -1,0 +1,69 @@
+{% extends "base.html" %}{% block title %}Server - ClearSpeak{% endblock %}
+{% block head %}<style>
+.utabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin:-6px 0 22px;flex-wrap:wrap}
+.utabs a{padding:10px 16px;color:var(--muted-strong);text-decoration:none;font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
+.utabs a.on{color:var(--primary);border-bottom-color:var(--primary)}
+.svc{list-style:none;margin:0;padding:0}
+.svc li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:15px 0;border-top:1px solid var(--line)}
+.svc li:first-child{border-top:0}
+.svc li>i{width:10px;height:10px;border-radius:50%;background:#1F9D63} .svc li>i.warn{background:#D9822B} .svc li>i.bad{background:var(--bad)} .svc li>i.off{background:#A3AEC2}
+.svc b{display:block;font-weight:600} .svc span.s{display:block;font-size:13.5px;color:var(--muted);overflow-wrap:anywhere}
+.kv{list-style:none;margin:0;padding:0} .kv li{display:flex;justify-content:space-between;gap:14px;padding:12px 0;border-top:1px solid var(--line)} .kv li:first-child{border-top:0}
+.kv li span{color:var(--muted)} .kv li b{font-weight:600}
+.kpi .pbar{margin-top:12px}
+</style>
+<div class="page-head"><div><h1>Server</h1><p>{{ host }} · {{ os }} · ClearSpeak Admin Server {{ version }}</p></div></div>
+<nav class="utabs" aria-label="Server"><a href="/server" class="on" aria-current="page">Health</a>{% if admin.role != "supervisor" %}<a href="/logs?tab=files">PC logs</a><a href="/logs">Events</a>{% endif %}{% if is_owner %}<a href="/audit">Audit log</a>{% endif %}</nav>
+{% endblock %}
+{% block body %}
+<div class="kpis">
+ <div class="kpi"><div class="lbl">Recordings drive</div>
+  {% if disk %}<b>{{ human(disk.used) }} <small>/ {{ human(disk.total) }}</small></b>
+  <span class="n">{{ disk.pct }}% used{% if months_left is not none %} · about {{ months_left }} month{{ "s" if months_left != 1 }} left at the last 30 days' rate{% else %} · {{ human(disk.free) }} free{% endif %}</span>
+  <span class="pbar {{ 'warn' if disk.pct >= 80 else 'ok' }}"><i style="width:{{ disk.pct }}%"></i></span>
+  {% else %}<b>-</b><span class="n">Cannot read the disk of the data folder</span>{% endif %}</div>
+ <div class="kpi"><div class="lbl">Stored by ClearSpeak</div><b>{{ human(files.recording.size + files.log.size + releases.size) }}</b>
+  <span class="n">{{ human(month) }} arrived in the last 30 days</span></div>
+ <div class="kpi"><div class="lbl">Database</div><b>{{ human(db.size) if db.size is not none else "-" }}</b><span class="n">{{ db.kind }}</span></div>
+ <div class="kpi"><div class="lbl">Uptime</div><b>{{ uptime }}</b><span class="n">started {{ started | local_time }}</span></div>
+</div>
+
+<div class="cols wide-side">
+ <div class="card"><div class="card-head"><h3 class="sec-title">Services</h3></div>
+  <ul class="svc">
+   <li><i></i><div><b>Web portal and agent API</b><span class="s">Agents and this portal use <span class="mono">{{ public_url }}</span></span></div><span class="tag ok">Running</span></li>
+   <li><i></i><div><b>Database ({{ db.kind }})</b><span class="s">{{ human(db.size) ~ " · " if db.size is not none }}{{ db.where }}</span></div><span class="tag ok">Running</span></li>
+   <li><i class="{{ '' if cleanup else 'off' }}"></i><div><b>Clean-up worker</b><span class="s">Once an hour deletes data older than its retention (below); never a recording on legal hold</span></div>
+    {% if cleanup %}<span class="tag ok">Running</span>{% else %}<span class="tag">Not running in this process</span>{% endif %}</li>
+   {% if link %}{% set bad = link.status in ("suspended", "expired", "revoked") %}
+   <li><i class="{{ 'bad' if bad else ('warn' if link.last_error or link.status != 'active' else '') }}"></i><div><b>Cloud check-in</b>
+    <span class="s">{% if link.last_checkin_at %}Last {{ link.last_checkin_at | local_time("%d %b, %H:%M") }}{% else %}Not checked in yet{% endif %}{% if link.cert_exp %} · certificate until {{ link.cert_exp | day }}{% if cert_left is not none %} ({{ cert_left }} days){% endif %}{% endif %}{% if checkin %} · every {{ checkin_hours }} h{% endif %}</span>
+    {% if link.last_error %}<span class="s" style="color:var(--bad)">{{ link.last_error }}</span>{% endif %}</div>
+    {% if bad %}<span class="tag bad">{{ link.status | capitalize }}</span>{% elif link.last_error %}<span class="tag warn">Problem</span>{% elif link.status == "active" %}<span class="tag ok">OK</span>{% else %}<span class="tag">{{ link.status | capitalize }}</span>{% endif %}</li>{% endif %}
+   {% if tls %}
+   <li><i class="{{ 'bad' if tls.error or tls.days < 0 else ('warn' if tls.days < 30 else '') }}"></i><div><b>HTTPS certificate</b>
+    <span class="s">{% if tls.error %}{{ tls.error }}{% else %}{{ tls.name or "-" }} · until {{ tls.until | day }}{% if tls.self_signed %} · self-signed (agents' PCs must trust it){% endif %}{% endif %}</span></div>
+    {% if tls.error %}<span class="tag bad">Unreadable</span>{% elif tls.days < 0 %}<span class="tag bad">Expired</span>{% elif tls.days < 30 %}<span class="tag warn">{{ tls.days }} days left</span>{% else %}<span class="tag ok">Valid</span>{% endif %}</li>{% endif %}
+  </ul>
+ </div>
+ <div>
+  <div class="card"><div class="card-head"><h3 class="sec-title">Storage</h3><span class="aside mono">{{ data_dir }}</span></div>
+   <ul class="kv">
+    <li><span>Recordings</span><b>{{ "{:,}".format(files.recording.n) }} · {{ human(files.recording.size) }}</b></li>
+    <li><span>PC log files</span><b>{{ "{:,}".format(files.log.n) }} · {{ human(files.log.size) }}</b></li>
+    <li><span>ClearSpeak releases</span><b>{{ releases.n }} · {{ human(releases.size) }}</b></li>
+    <li><span>Transcripts</span><b>{{ "{:,}".format(counts.transcripts) }}</b></li>
+    <li><span>Call summaries and events</span><b>{{ "{:,}".format(counts.events) }}</b></li>
+    {% if log_file %}<li><span>Server log</span><b>{{ human(log_size) }}</b></li>{% endif %}
+   </ul></div>
+  <div class="card"><div class="card-head"><h3 class="sec-title">Kept for</h3><span class="aside">Set in the server's .env</span></div>
+   <ul class="kv">{% for name, days, env in keep %}<li title="{{ env }}"><span>{{ name }}</span><b>{{ days }} days</b></li>{% endfor %}</ul></div>
+  <div class="card"><div class="card-head"><h3 class="sec-title">Backups and support</h3></div>
+   <p class="muted">This server does not keep a record of backups. Run these on the server (in the install folder), and schedule <b>backup</b> daily in Task Scheduler. Back up the data folder's <span class="mono">files</span> too (recordings and logs).</p>
+   <div class="cmd" style="margin-bottom:8px"><code id="c-backup">.venv\Scripts\python scripts\clearspeak_admin.py backup D:\Backup</code><button type="button" class="alt sm" data-copy="#c-backup">Copy</button></div>
+   <div class="cmd"><code id="c-bundle">.venv\Scripts\python scripts\clearspeak_admin.py support-bundle support.zip</code><button type="button" class="alt sm" data-copy="#c-bundle">Copy</button></div>
+   {% if log_file %}<p class="muted small" style="margin:10px 0 0">Server log: <span class="mono">{{ log_file }}</span></p>{% endif %}
+  </div>
+ </div>
+</div>
+{% endblock %}

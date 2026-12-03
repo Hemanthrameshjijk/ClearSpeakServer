@@ -1,10 +1,58 @@
 {% extends "base.html" %}{% block title %}Updates - ClearSpeak{% endblock %}
-{% block head %}<div class="page-head"><div><h1>Updates</h1><p>Upload a new ClearSpeak installer, then decide which PCs get it: by ring (pilot first, then everyone), one exact version for chosen PCs (also an older one, to roll back), or hold a PC on what it has. PCs installed with the MSI update themselves when the agent is not on a call; others ask the agent.</p></div></div>{% endblock %}
+{% block head %}<style>
+.vbar{display:flex;gap:3px;height:12px;border-radius:99px;overflow:hidden;background:var(--line);margin:14px 0 12px}
+.vbar i{display:block;height:100%} .vbar i.v0{background:var(--primary)} .vbar i.v1{background:#7FA6F5} .vbar i.vn{background:var(--line-strong)}
+.vlegend{display:flex;gap:22px;flex-wrap:wrap;font-size:14.5px} .vlegend span{display:inline-flex;align-items:center;gap:7px;color:var(--muted)}
+.vlegend span::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--line-strong)} .vlegend span.v0::before{background:var(--primary)} .vlegend span.v1::before{background:#7FA6F5}
+.vlegend b{color:var(--text)}
+.rel{display:grid;grid-template-columns:90px minmax(0,1fr) auto;gap:16px;align-items:center;padding:16px 0;border-top:1px solid var(--line)}
+.rel .ver b{display:block;font-size:17px;font-weight:650} .rel .ver span{color:var(--muted);font-size:13.5px}
+.rel .what b{display:block;font-weight:600} .rel .what span{display:block;font-size:13.5px;color:var(--muted)} .rel .what .fail{color:var(--bad);display:inline}
+.segr{display:inline-flex;flex-wrap:wrap;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+.segr label{position:relative;margin:0;font-weight:500;font-size:14px;color:var(--muted-strong);padding:5px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
+.segr input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.segr label:has(input:checked){background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.segr label:has(input:focus-visible){box-shadow:var(--focus)}
+.hand li{grid-template-columns:auto minmax(0,1fr) auto auto}
+.hand .mono{color:var(--muted-strong)}
+tr:target td{background:var(--primary-soft)}
+@media (max-width:900px){.rel{grid-template-columns:1fr}}
+</style>
+<div class="page-head"><div><h1>Updates</h1><p>{{ pcs | length }} PC{{ "s" if pcs | length != 1 }} · MSI installs update when the agent is not on a call; others ask the agent</p></div>
+<div class="acts"><button type="button" data-open="#upload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Upload version</button></div></div>{% endblock %}
 {% block body %}
 {% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
 
-<div class="card"><h3>PCs</h3>
-{% if versions %}<p class="muted small">Now running: {% for v, n in versions %}<b>{{ v }}</b> on {{ n }} PC{{ "s" if n != 1 }}{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+<div class="card">
+ <div class="card-head" style="margin:0"><h3 class="sec-title">Versions running now</h3>{% if newest %}<span class="aside">{{ newest_pct }}% on the newest</span>{% endif %}</div>
+ {% if versions %}<div class="vbar" role="img" aria-label="Versions running now">{% for v, n in versions %}<i class="{{ 'v0' if loop.index0 == 0 else ('v1' if loop.index0 == 1 else 'vn') }}" style="width:{{ (100 * n / (pcs | length)) | round(1) }}%" title="{{ v }}: {{ n }} PC{{ 's' if n != 1 }}"></i>{% endfor %}</div>
+ <div class="vlegend">{% for v, n in versions %}<span class="{{ 'v0' if loop.index0 == 0 else ('v1' if loop.index0 == 1 else '') }}"><b>{{ v }}</b> {{ n }} PC{{ "s" if n != 1 }}</span>{% endfor %}</div>
+ {% else %}<p class="muted" style="margin:12px 0 0">No PCs yet. They show up here once ClearSpeak connects to this server.</p>{% endif %}
+</div>
+
+<div class="cols wide-side">
+<div class="card">
+ <h3 class="sec-title">Releases</h3>
+ {% for r in rels %}{% set st = stats[r.version] %}
+ <div class="rel">
+  <div class="ver"><b>{{ r.version }}</b><span>{{ r.created_at | day }}</span></div>
+  <div class="what"><b>{{ r.notes or "No notes" }}</b><span>{{ st.installed }} installed{% if st.failed %} · <span class="fail">{{ st.failed }} failed</span>{% endif %}{% if st.waiting %} · {{ st.waiting }} waiting{% endif %}</span>
+   <span class="small mono" title="SHA-256 {{ r.sha256 }}">{{ r.filename }} · {{ r.sha256[:12] }}…</span></div>
+  <form method="post" action="/updates/{{ r.id }}/ring"><input type="hidden" name="csrf" value="{{ csrf }}">
+   <div class="segr" role="radiogroup" aria-label="Offer {{ r.version }} to" data-was="{{ r.ring }}">{% for g, label in [("off", "Nobody"), ("pilot", "Pilot"), ("everyone", "Everyone")] %}<label title="{{ 'Only PCs pinned to it' if g == 'off' else '' }}"><input type="radio" name="ring" value="{{ g }}" {{ "checked" if r.ring == g }}><span>{{ label }}</span></label>{% endfor %}</div>
+   <noscript><button class="sm alt">Save</button></noscript></form>
+ </div>{% else %}<div class="empty"><b>No versions uploaded yet</b>Upload the ClearSpeak installer to offer it to PCs.</div>{% endfor %}
+ {% if rels %}<p class="muted small" style="margin:12px 0 0">Nobody = only PCs pinned to that version below. Pilot = PCs whose policy puts them in the pilot ring. A PC that already has a version is not offered it again.</p>{% endif %}
+</div>
+<div class="card">
+ <div class="card-head"><h3 class="sec-title">Need a hand</h3>{% if hands %}<span class="tag warn">{{ hands | length }} PC{{ "s" if hands | length != 1 }}</span>{% endif %}</div>
+ {% if hands %}<ul class="list-rows hand">{% for p in hands %}<li>{% set nm = p.person.split() or ["?"] %}<span class="avatar">{{ (nm[0][:1] ~ (nm[-1][:1] if nm | length > 1 else nm[0][1:2])) | upper }}</span>
+  <div><b>{{ p.person }}</b><span class="s">{{ p.why }}</span></div><span class="mono small">{{ p.version or "?" }}</span><a class="btn alt sm" href="#pc-{{ p.id }}">Choose</a></li>{% endfor %}</ul>
+ {% else %}<p class="muted small" style="margin:0">No PC has a failed install or is stuck waiting.</p>{% endif %}
+</div>
+</div>
+
+<div class="card"><div class="card-head"><h3 class="sec-title">PCs</h3><span class="aside">Pin a version (also an older one, to roll back) or hold a PC on what it has</span></div>
 {% if pcs %}<form method="post" action="/updates/pcs" id="pcs" onsubmit="return confirm('Change what the ticked PCs install?')"><input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="row" style="gap:8px;align-items:flex-end;margin-bottom:12px">
  <div><label for="act">For the ticked PCs</label><select id="act" name="action" onchange="document.getElementById('ver').disabled=this.value!=='pin'">
@@ -14,30 +62,37 @@
 </div>
 <div class="tbl"><table class="stack"><tr><th><input type="checkbox" aria-label="Tick all" onclick="document.querySelectorAll('#pcs input[name=dev]').forEach(function(c){c.checked=this.checked}.bind(this))"></th>
 <th>Agent</th><th>Running</th><th>Admin's choice</th><th>Update</th><th>Last seen</th></tr>
-{% for p in pcs %}<tr><td><input type="checkbox" name="dev" value="{{ p.id }}" aria-label="{{ p.person }}"></td>
+{% for p in pcs %}<tr id="pc-{{ p.id }}"><td><input type="checkbox" name="dev" value="{{ p.id }}" aria-label="{{ p.person }}"></td>
 <td class="person"><b>{{ p.person }}</b><div class="muted small mono">{{ p.code }}…</div></td>
 <td data-l="Running"><b>{{ p.version or "?" }}</b></td>
 <td data-l="Choice">{{ p.choice }}</td>
 <td data-l="Update"><span class="tag {{ 'bad' if p.bad else ('ok' if p.status in ('Up to date', 'Held') else 'warn') }}">{{ p.status }}</span></td>
 <td data-l="Last seen">{% if p.last %}<time class="local" datetime="{{ p.last.isoformat() }}">{{ p.last.strftime("%d %b, %H:%M") }} UTC</time>{% if not p.online %} <span class="muted small">(offline)</span>{% endif %}{% else %}never{% endif %}</td></tr>{% endfor %}
 </table></div></form>
-{% else %}<p class="muted">No PCs yet. They show up here once ClearSpeak connects to this server.</p>{% endif %}</div>
+{% else %}<p class="muted" style="margin:0">No PCs yet. They show up here once ClearSpeak connects to this server.</p>{% endif %}</div>
 
-<div class="card"><h3>Upload a version</h3><form method="post" action="/updates" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
-<div class="row"><div><label for="vr">Version</label><input id="vr" name="version" required placeholder="0.2.0" style="width:120px"></div>
-<div><label for="rg">Offer to</label><select id="rg" name="ring"><option value="off">Nobody yet (choose PCs above)</option><option value="pilot">Pilot ring</option><option value="everyone">Everyone</option></select></div>
-<div style="flex:1 1 240px"><label for="fl">Installer (ClearSpeak.msi; .exe also works but asks the agent)</label><input id="fl" name="file" type="file" required accept=".msi,.exe"></div></div>
-<div class="field"><label for="nt">Notes for agents</label><input id="nt" name="notes" maxlength="1000" style="width:100%"></div><button>Upload</button></form>
-<p class="muted small">The version must be the one built into the installer (ClearSpeak shows it in Settings); a PC that already has it is not offered it again.</p></div>
-
-<div class="card"><h3>Versions</h3>{% if rels %}<div class="tbl"><table><tr><th>Version</th><th>Offered to</th><th>File</th><th>Uploaded</th></tr>
-{% for r in rels %}<tr><td><b>{{ r.version }}</b>{% if r.notes %}<div class="muted small">{{ r.notes }}</div>{% endif %}</td>
-<td><form class="inline" method="post" action="/updates/{{ r.id }}/ring"><input type="hidden" name="csrf" value="{{ csrf }}"><select name="ring" data-was="{{ r.ring }}" onchange="if (confirm('Change who is offered this version?')) { this.form.submit(); } else { this.value = this.dataset.was; }" aria-label="Offer {{ r.version }} to">{% for g, label in [("off", "nobody (pinned PCs only)"), ("pilot", "pilot ring"), ("everyone", "everyone")] %}<option value="{{ g }}" {{ "selected" if r.ring == g }}>{{ label }}</option>{% endfor %}</select><noscript><button class="sm">Save</button></noscript></form></td>
-<td class="small">{{ r.filename }}<div class="mono muted">{{ r.sha256[:16] }}…</div></td><td>{{ r.created_at | day }}</td></tr>{% endfor %}</table></div>
-{% else %}<p class="muted">No versions uploaded yet.</p>{% endif %}</div>
+<dialog class="drawer" id="upload" aria-labelledby="upload-title">
+<form method="post" action="/updates" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
+ <div class="drawer-head"><div><h2 id="upload-title">Upload a version</h2><p>The version must be the one built into the installer (ClearSpeak shows it in Settings).</p></div>
+  <button type="button" class="x" data-close aria-label="Close">&times;</button></div>
+ <div class="drawer-body">
+  <div class="field"><label for="vr">Version</label><input id="vr" name="version" required placeholder="0.2.0" pattern="\d+(\.\d+){1,3}([.\-][A-Za-z0-9]+)?"></div>
+  <div class="field"><label for="rg">Offer to</label><select id="rg" name="ring"><option value="off">Nobody yet (choose PCs on this page)</option><option value="pilot">Pilot ring</option><option value="everyone">Everyone</option></select></div>
+  <div class="field"><label for="fl">Installer</label><input id="fl" name="file" type="file" required accept=".msi,.exe"><div class="hint">ClearSpeak.msi; an .exe also works but asks the agent.</div></div>
+  <div class="field"><label for="nt">Notes for agents</label><input id="nt" name="notes" maxlength="1000"></div>
+ </div>
+ <div class="drawer-foot"><span class="grow"></span><button type="button" class="alt" data-close>Cancel</button><button type="submit" data-busy="Uploading...">Upload</button></div>
+</form>
+</dialog>
 <script>
 document.querySelectorAll('time.local').forEach(function (t) {
   var d = new Date(t.getAttribute('datetime')); if (isNaN(d)) return;
   t.textContent = d.toLocaleString(undefined, {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'});
+});
+document.querySelectorAll('.rel .segr').forEach(function (g) {
+  g.addEventListener('change', function (e) {
+    if (confirm('Change who is offered this version?')) { g.closest('form').submit(); }
+    else { g.querySelectorAll('input').forEach(function (i) { i.checked = i.value === g.dataset.was; }); }
+  });
 });
 </script>{% endblock %}

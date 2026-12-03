@@ -1,39 +1,120 @@
-{% extends "base.html" %}{% block title %}Teams and roles - ClearSpeak{% endblock %}
-{% block head %}<div class="page-head"><div><h1>Teams and roles</h1><p>Put agents in teams so policies, supervisors and reports can follow them. Supervisors see live agents, listen and reports for their own teams; auditors only read logs and reports.</p></div></div>{% endblock %}
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Admins and teams - ClearSpeak{% endblock %}
+{%- macro ini(name) -%}{%- set nm = (name or "?").split() -%}{{ ((nm[0][:1] ~ (nm[-1][:1] if nm | length > 1 else nm[0][1:2])) if nm else "?") | upper }}{%- endmacro -%}
+{% block head %}<style>
+.tcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px;margin-bottom:18px}
+.tcard{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px 22px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:14px}
+.tcard .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px} .tcard .top b{font-size:17px;font-weight:650} .tcard .top span{color:var(--muted);font-size:14px;white-space:nowrap}
+.tcard .sups{display:flex;gap:8px;min-height:36px;align-items:center;flex-wrap:wrap} .tcard .sups .avatar{width:36px;height:36px;font-size:13px}
+.tcard .nosup{color:var(--warn)}
+.tcard .foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:auto;color:var(--muted)} .tcard .foot>span{white-space:nowrap;display:flex;align-items:center;gap:4px} .tcard .foot{flex-wrap:wrap}
+.tcard .foot a{text-decoration:none;font-weight:500}
+.tcard .foot form button{padding:2px 6px;min-height:0;font-size:13px}
+.signins{list-style:none;margin:0;padding:0}
+.signins>li{display:grid;grid-template-columns:minmax(0,1.4fr) 130px minmax(0,1.2fr) auto;gap:16px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.signins>li:first-child{border-top:0}
+.signins .scope b{display:block;font-weight:500} .signins .scope span{display:block;font-size:13.5px;color:var(--muted)}
+.signins>li.off{opacity:.65} .signins .pcell .chip{display:inline-flex;font-size:12px;padding:1px 8px}
+@media (max-width:900px){.signins>li{grid-template-columns:1fr auto}.signins .scope,.signins .rtag{grid-column:1/-1}}
+.dwrap{display:flex;flex-direction:column;height:100%;min-height:0}
+.checks label{display:inline-flex;gap:6px;align-items:center;margin:0 14px 8px 0;color:inherit}
+.manage-sec{padding:16px 0;border-top:1px solid var(--line)} .manage-sec:first-child{border-top:0;padding-top:0}
+.manage-sec h3{margin:0 0 8px}
+.ptbl td{vertical-align:middle}
+</style>
+{%- set signin = staff | selectattr("active") | list -%}
+<div class="page-head"><div><h1>Admins and teams</h1><p>{{ teams | length }} team{{ "s" if teams | length != 1 }} · {{ signin | length }} {{ "person" if signin | length == 1 else "people" }} can sign in here</p></div>
+<div class="acts"><button type="button" class="alt" data-open="#new-team"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New team</button>
+<button type="button" data-open="#invite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>{{ "Invite admin" if is_owner else "Invite supervisor or auditor" }}</button></div></div>{% endblock %}
 {% block body %}
-{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
-<div class="card"><h3>Teams</h3>
-{% if teams %}<div class="tbl"><table><tr><th>Team</th><th>People</th><th></th></tr>
-{% for t in teams %}<tr><td>{{ t.name }}</td><td>{{ counts[t.id] or 0 }}</td>
-<td class="actions"><a class="btn alt sm" href="/policies?scope=team&id={{ t.id }}">Policy</a>
-<form class="inline" method="post" action="/teams/{{ t.id }}/delete" onsubmit="return confirm('Remove team {{ t.name }}? Its people stay, in no team.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt sm">Remove</button></form></td></tr>{% endfor %}</table></div>
-{% else %}<p class="muted">No teams yet.</p>{% endif %}
-<form method="post" action="/teams" style="margin-top:12px"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="row">
-<div style="flex:1 1 240px"><label for="tn">New team</label><input id="tn" name="name" required maxlength="120" placeholder="e.g. Night shift" style="width:100%"></div><button>Add team</button></div></form></div>
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error and not invite %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
 
-<div class="card"><h3>People and their team</h3>
-{% if people %}<div class="tbl"><table><tr><th>Person</th><th>Team</th></tr>
-{% for p in people %}<tr><td>{{ p.name }}{% if p.email %}<div class="small muted">{{ p.email }}</div>{% endif %}</td>
-<td><form class="inline" method="post" action="/teams/assign"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="user_id" value="{{ p.id }}">
-<select name="team_id" onchange="this.form.submit()"><option value="">No team</option>{% for t in teams %}<option value="{{ t.id }}" {{ "selected" if member.get(p.id) == t.id }}>{{ t.name }}</option>{% endfor %}</select>
-<noscript><button class="sm">Save</button></noscript></form></td></tr>{% endfor %}</table></div>
-{% else %}<p class="muted">No people yet. Add them on <a href="/users">People</a>, or let PCs enrol by themselves (<a href="/downloads">Downloads</a>).</p>{% endif %}</div>
+{% if teams %}<div class="tcards">
+{% for t in teams %}{% set sups = staff | selectattr("role", "equalto", "supervisor") | list %}
+ <div class="tcard"><div class="top"><b>{{ t.name }}</b><span>{{ counts[t.id] or 0 }} {{ "person" if (counts[t.id] or 0) == 1 else "people" }}</span></div>
+  {%- set ns = namespace(n=0) -%}
+  <div class="sups">{% for a in sups if t.id in (scopes[a.id].team_ids or []) %}{% set ns.n = ns.n + 1 %}<span class="avatar" title="{{ a.name or a.email }} (supervisor)">{{ ini(a.name or a.email) }}</span>{% endfor %}
+   {% if ns.n == 0 %}<span class="nosup">No supervisor</span>{% endif %}</div>
+  <div class="foot"><span>{{ "Own rules" if t.id in own_rules else "Organisation rules" }}</span>
+   <span><form class="inline" method="post" action="/teams/{{ t.id }}/delete" onsubmit="return confirm({{ ('Remove team ' ~ t.name ~ '? Its people stay, in no team.') | tojson | forceescape }})"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost sm" style="color:var(--muted)">Remove</button></form>
+   <a href="/policies?scope=team&id={{ t.id }}">Policy</a></span></div></div>
+{% endfor %}</div>
+{% else %}<div class="card"><div class="empty"><b>No teams yet</b>Put agents in teams so policies, supervisors and reports can follow them.<p style="margin-top:12px"><button type="button" data-open="#new-team">New team</button></p></div></div>{% endif %}
 
-<div class="card"><h3>Sign-ins and roles</h3>
-<div class="tbl"><table><tr><th>Who</th><th>Role</th><th>Teams (supervisors)</th><th>Recording rights</th><th></th></tr>
-{% for a in staff %}{% set sc = scopes[a.id] %}<tr><td>{{ a.name or a.email }}<div class="small muted">{{ a.email }}</div></td>
-{% if a.role == "owner" %}<td>Owner</td><td>All</td><td>Listen, download, delete</td><td></td>
-{% elif a.id == admin.id or (a.role == "admin" and not is_owner) %}<td>{{ role_names[a.role] }}</td><td>{{ "All" if a.role == "admin" else (teams | selectattr("id", "in", sc.team_ids or []) | map(attribute="name") | join(", ") or "-") }}</td>
-<td>{{ (sc.rights or []) | join(", ") or "-" }}</td><td class="muted small">{{ "Your own sign-in: only the owner can change it." if a.id == admin.id else "Only the owner can change an admin." }}</td>
-{% else %}<td colspan="4"><form method="post" action="/teams/staff/{{ a.id }}" class="row" style="gap:10px;align-items:flex-end" onsubmit="return confirm('Change the role or rights of this sign-in?')"><input type="hidden" name="csrf" value="{{ csrf }}">
-<select name="role" aria-label="Role">{% for r in (["admin", "supervisor", "auditor"] if is_owner else ["supervisor", "auditor"]) %}<option value="{{ r }}" {{ "selected" if a.role == r }}>{{ role_names[r] }}</option>{% endfor %}</select>
-<span>{% for t in teams %}<label style="display:inline-block;margin-right:10px;color:inherit"><input type="checkbox" name="team_ids" value="{{ t.id }}" {{ "checked" if t.id in (sc.team_ids or []) }}> {{ t.name }}</label>{% endfor %}{% if not teams %}<span class="muted small">no teams</span>{% endif %}</span>
-<span>{% for x in rights %}<label style="display:inline-block;margin-right:10px;color:inherit"><input type="checkbox" name="rights" value="{{ x }}" {{ "checked" if x in (sc.rights or []) }}> {{ x }}</label>{% endfor %}</span>
-<button class="sm">Save</button></form></td>{% endif %}</tr>{% endfor %}</table></div>
-<details style="margin-top:14px"><summary>Add a supervisor, auditor or admin</summary>
-<form method="post" action="/teams/staff" style="margin-top:10px"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="row">
-<div><label for="sn">Name</label><input id="sn" name="name" required maxlength="200"></div><div><label for="se">Email</label><input id="se" name="email" type="email" required></div>
-<div><label for="sr">Role</label><select id="sr" name="role"><option value="supervisor">Supervisor</option><option value="auditor">Auditor</option>{% if is_owner %}<option value="admin">Admin</option>{% endif %}</select></div></div>
-<div class="field"><label>Teams they supervise</label>{% for t in teams %}<label style="display:inline-block;margin-right:12px;color:inherit"><input type="checkbox" name="team_ids" value="{{ t.id }}"> {{ t.name }}</label>{% endfor %}</div>
-<div class="field"><label>Recording rights</label>{% for x in rights %}<label style="display:inline-block;margin-right:12px;color:inherit"><input type="checkbox" name="rights" value="{{ x }}"> {{ x }}</label>{% endfor %}</div>
-<button>Add sign-in</button></form></details></div>{% endblock %}
+<div class="card"><div class="card-head"><h3 class="sec-title">Who can sign in</h3><span class="aside">Supervisors see only their teams</span></div>
+<ul class="signins">
+{% for a in staff %}{% set sc = scopes[a.id] %}
+ <li class="{{ 'off' if not a.active }}"><div class="pcell"><span class="avatar">{{ ini(a.name or a.email) }}</span><div><b>{{ a.name or a.email }}{% if a.id == admin.id %} <span class="chip">You</span>{% endif %}</b><span>{{ a.email }}</span></div></div>
+  <div class="rtag">{% if a.role == "owner" or a.role == "admin" %}<span class="tag ok">{{ role_names[a.role] }}</span>{% elif a.role == "supervisor" %}<span class="tag call">Supervisor</span>{% else %}<span class="tag">{{ role_names.get(a.role, a.role) }}</span>{% endif %}
+   {% if not a.active %}<span class="small muted" style="display:block;margin-top:4px">Switched off</span>{% elif a.must_change_password %}<span class="small" style="display:block;margin-top:4px;color:var(--warn)">Not signed in yet</span>{% endif %}</div>
+  <div class="scope"><b>{% if a.role in ("owner", "admin") %}Everything{% elif a.role == "supervisor" %}{{ teams | selectattr("id", "in", sc.team_ids or []) | map(attribute="name") | join(", ") or "No teams yet" }}{% else %}Logs and reports{% endif %}</b>
+   <span>{% if a.role == "owner" %}Listen · Download · Delete{% else %}{{ (sc.rights or []) | map("capitalize") | join(" · ") or "None" }}{% endif %}</span></div>
+  <div><button type="button" class="alt sm" data-open="#m-{{ a.id }}">Manage</button></div></li>
+{% endfor %}
+</ul></div>
+
+{% if people %}<div class="card"><div class="card-head" style="margin:0"><div><b style="font-size:16px">{% if no_team %}{{ no_team }} agent{{ "s are" if no_team != 1 else " is" }} in no team{% else %}Every agent is in a team{% endif %}</b>
+ <div class="muted small">{% if no_team %}They get the organisation's rules{% else %}{{ people | length }} agent{{ "s" if people | length != 1 }} in {{ teams | length }} team{{ "s" if teams | length != 1 }}{% endif %}</div></div>
+ <button type="button" class="alt" data-open="#put">{{ "Put them in teams" if no_team else "Move agents between teams" }}</button></div></div>
+{% else %}<div class="card"><p class="muted" style="margin:0">No people yet. Add them on <a href="{{ '/agents/add' if onprem else '/users' }}">{{ "Add agents" if onprem else "People" }}</a>, or let PCs enrol by themselves (<a href="/downloads">Downloads</a>).</p></div>{% endif %}
+
+{# ---- side panels ---- #}
+<dialog class="drawer" id="new-team" aria-labelledby="new-team-title">
+<form method="post" action="/teams"><input type="hidden" name="csrf" value="{{ csrf }}">
+ <div class="drawer-head"><div><h2 id="new-team-title">New team</h2><p>Teams can have their own rules, supervisors and reports.</p></div><button type="button" class="x" data-close aria-label="Close">&times;</button></div>
+ <div class="drawer-body"><div class="field"><label for="tn">Team name<span class="req">*</span></label><input id="tn" name="name" required maxlength="120" placeholder="e.g. Night shift" style="width:100%"></div>
+  <p class="muted small">Then put agents in it, and give it a supervisor when you invite one.</p></div>
+ <div class="drawer-foot"><span class="grow"></span><button type="button" class="alt" data-close>Cancel</button><button type="submit" data-busy="Adding...">Add team</button></div>
+</form></dialog>
+
+<dialog class="drawer" id="invite" aria-labelledby="invite-title" data-autoopen="{{ '1' if invite else '' }}">
+<form method="post" action="/teams/staff"><input type="hidden" name="csrf" value="{{ csrf }}">
+ <div class="drawer-head"><div><h2 id="invite-title">{{ "Invite admin" if is_owner else "Invite supervisor or auditor" }}</h2><p>You get a <b>temporary password</b> to send them. They choose their own at the first sign-in.</p></div><button type="button" class="x" data-close aria-label="Close">&times;</button></div>
+ <div class="drawer-body">
+  {% if invite and error %}<div class="note bad" role="alert"><span>{{ error }}</span></div>{% endif %}
+  <div class="field"><label for="sn">Name<span class="req">*</span></label><input id="sn" name="name" required maxlength="200" value="{{ fv.name or '' }}" placeholder="Full name" autocomplete="off" style="width:100%"></div>
+  <div class="field"><label for="se">Work email<span class="req">*</span></label><input id="se" name="email" type="email" required value="{{ fv.email or '' }}" placeholder="name@company.com" autocomplete="off" style="width:100%"></div>
+  <div class="field"><label for="sr">Role</label><select id="sr" name="role">{% if is_owner %}<option value="admin">Admin</option>{% endif %}<option value="supervisor">Supervisor</option><option value="auditor">Auditor</option></select>
+   <p class="muted small" style="margin:6px 0 0">Admin: everything except the plan and admins. Supervisor: live agents, listening and reports of their teams. Auditor: reads logs and reports.</p></div>
+  <div class="field"><label>Teams they supervise</label><div class="checks">{% for t in teams %}<label><input type="checkbox" name="team_ids" value="{{ t.id }}"> {{ t.name }}</label>{% else %}<span class="muted small">No teams yet</span>{% endfor %}</div></div>
+  <div class="field"><label>Recording rights</label><div class="checks">{% for x in rights %}<label><input type="checkbox" name="rights" value="{{ x }}"> {{ x | capitalize }}</label>{% endfor %}</div></div>
+ </div>
+ <div class="drawer-foot"><span class="grow"></span><button type="button" class="alt" data-close>Cancel</button><button type="submit" data-busy="Adding...">Invite</button></div>
+</form></dialog>
+
+{% for a in staff %}{% set sc = scopes[a.id] %}
+<dialog class="drawer" id="m-{{ a.id }}" aria-labelledby="m-{{ a.id }}-title"><div class="dwrap">
+ <div class="drawer-head"><div class="pcell"><span class="avatar">{{ ini(a.name or a.email) }}</span><div><h2 id="m-{{ a.id }}-title">{{ a.name or a.email }}</h2><p>{{ a.email }} · {{ role_names.get(a.role, a.role) }}{{ " · switched off" if not a.active }}</p></div></div><button type="button" class="x" data-close aria-label="Close">&times;</button></div>
+ <div class="drawer-body">
+  <div class="manage-sec"><h3 class="sec-title">Role, teams and rights</h3>
+  {% if a.role == "owner" %}<p class="muted">The owner can do everything, including listen, download and delete. The owner's sign-in is not changed here.</p>
+  {% elif a.id == admin.id %}<p class="muted">Your own sign-in: only the owner can change it.</p>
+  {% elif a.role == "admin" and not is_owner %}<p class="muted">Only the owner can change an admin.</p>
+  {% else %}<form method="post" action="/teams/staff/{{ a.id }}" onsubmit="return confirm('Change the role or rights of this sign-in?')"><input type="hidden" name="csrf" value="{{ csrf }}">
+   <div class="field"><label for="r-{{ a.id }}">Role</label><select id="r-{{ a.id }}" name="role">{% for r in (["admin", "supervisor", "auditor"] if is_owner else ["supervisor", "auditor"]) %}<option value="{{ r }}" {{ "selected" if a.role == r }}>{{ role_names[r] }}</option>{% endfor %}</select></div>
+   <div class="field"><label>Teams they supervise</label><div class="checks">{% for t in teams %}<label><input type="checkbox" name="team_ids" value="{{ t.id }}" {{ "checked" if t.id in (sc.team_ids or []) }}> {{ t.name }}</label>{% else %}<span class="muted small">No teams yet</span>{% endfor %}</div></div>
+   <div class="field"><label>Recording rights</label><div class="checks">{% for x in rights %}<label><input type="checkbox" name="rights" value="{{ x }}" {{ "checked" if x in (sc.rights or []) }}> {{ x | capitalize }}</label>{% endfor %}</div></div>
+   <button>Save</button></form>{% endif %}</div>
+  {% if is_owner and a.id != admin.id %}
+  <div class="manage-sec"><h3 class="sec-title">Password</h3><p class="muted small">Makes a new temporary password to send them. Their old password stops working.</p>
+   <form method="post" action="/team/{{ a.id }}/reset" onsubmit="return confirm({{ ('Make a new temporary password for ' ~ a.email ~ '? Their old password stops working.') | tojson | forceescape }})"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt">Reset password</button></form></div>
+  {% if a.role != "owner" %}<div class="manage-sec"><h3 class="sec-title">Sign-in</h3><p class="muted small">{{ "A switched-off sign-in cannot sign in; they are signed out at once." if a.active else "Switched off. Switch on to let them sign in again." }}</p>
+   <form method="post" action="/team/{{ a.id }}/toggle"{% if a.active %} onsubmit="return confirm({{ ('Switch off ' ~ a.email ~ '? They can no longer sign in.') | tojson | forceescape }})"{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}"><button class="{{ 'danger-alt' if a.active else 'alt' }}">{{ "Switch off" if a.active else "Switch on" }}</button></form></div>{% endif %}
+  {% elif not is_owner and a.id != admin.id %}<div class="manage-sec"><p class="muted small">Only the owner resets passwords and switches sign-ins off.</p></div>{% endif %}
+ </div>
+ <div class="drawer-foot"><span class="grow"></span><button type="button" class="alt" data-close>Close</button></div>
+</div></dialog>
+{% endfor %}
+
+{% if people %}
+<dialog class="drawer" id="put" aria-labelledby="put-title" data-autoopen="{{ '1' if open == 'put' else '' }}"><div class="dwrap">
+ <div class="drawer-head"><div><h2 id="put-title">Put agents in teams</h2><p>Agents in no team get the organisation's rules. A change is saved at once.</p></div><button type="button" class="x" data-close aria-label="Close">&times;</button></div>
+ <div class="drawer-body">{% if not teams %}<div class="note warn"><span>Make a team first.</span></div>{% endif %}
+  <div class="tbl"><table class="ptbl"><tr><th>Agent</th><th>Team</th></tr>
+  {% for p in people %}<tr><td>{{ p.name }}{% if p.email %}<div class="small muted">{{ p.email }}</div>{% endif %}</td>
+  <td><form class="inline" method="post" action="/teams/assign"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="user_id" value="{{ p.id }}"><input type="hidden" name="open" value="put">
+  <select name="team_id" onchange="this.form.submit()" aria-label="Team of {{ p.name }}"><option value="">No team</option>{% for t in teams %}<option value="{{ t.id }}" {{ "selected" if member.get(p.id) == t.id }}>{{ t.name }}</option>{% endfor %}</select>
+  <noscript><button class="sm">Save</button></noscript></form></td></tr>{% endfor %}</table></div></div>
+ <div class="drawer-foot"><span class="grow"></span><button type="button" class="alt" data-close>Done</button></div>
+</div></dialog>
+{% endif %}
+{% endblock %}

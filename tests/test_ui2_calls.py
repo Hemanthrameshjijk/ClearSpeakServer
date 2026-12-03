@@ -1,0 +1,280 @@
+"""Admin Server Calls pages (list and one call) and the Reports page in the new layout: calls built from what the PCs
+sent (summary, recording, masked transcript), filters and search, Supervisors only their teams, Auditors read-only,
+calls without a recording or transcript shown as such, and the old /recordings links still landing on the call."""
+
+import time
+from datetime import datetime, timezone
+
+import pytest
+
+from licsrv import keys, service
+from licsrv.agent2 import policy as pol
+from licsrv.agent2.models import AgentEvent, AgentFile, Team, Transcript, UserTeam
+from licsrv.config import settings
+from licsrv.db import SessionLocal
+from licsrv.main import create_app
+from licsrv.models import AdminUser, AuditLog, Device, License, User
+from licsrv.onprem import link
+from licsrv.ui2 import calls as ui2_calls
+from test_agent2_web import add_signin, csrf, web
+from test_onprem import activate, make_onprem, server_code
+
+BLOB = b"RIFF....WAVE" + bytes(2000)
+
+
+@pytest.fixture()
+def srv(world, monkeypatch, tmp_path):
+    """An activated Admin Server for org A on the same database."""
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "expected_public_key", world["provider"].public_key().hex())
+    make_onprem(world)
+    server = keys.generate_provider()
+    signer = link.ServerSigner(server, [])
+    app = create_app(signer, mode="onprem")
+    with SessionLocal() as db:
+        link.apply_reply(db, signer, activate(world, server, server_code(world)).json())
+    yield dict(world, app=app)
+    service.issue_guard, service.mode = None, "cloud"
+
+
+def seed(world, tmp_path):
+    """Billing team: Priya (call 1: audio + transcript + summary + quality; call 2: summary only).
+    Support team: Ravi (call 3: transcript only, no summary; call 4: recording still arriving)."""
+    now = int(time.time() * 1000)
+    out = {}
+    with SessionLocal() as db:
+        org = world["org_a"]
+        owner = db.query(AdminUser).filter(AdminUser.org_id == org, AdminUser.role == "owner").one()
+        billing, support = Team(org_id=org, name="Billing inbound"), Team(org_id=org, name="Tech support")
+        db.add_all([billing, support])
+        db.flush()
+        out["billing"], out["support"] = billing.id, support.id
+        for i, (name, team) in enumerate((("Priya S", billing.id), ("Ravi K", support.id))):
+            u = User(org_id=org, name=name)
+            db.add(u)
+            db.flush()
+            db.add(UserTeam(user_id=u.id, team_id=team))
+            lic = License(org_id=org, user_id=u.id, device_code=f"CODE{i}", devices=[], features=["nc"],
+                          expires_at=datetime(2099, 1, 1, tzinfo=timezone.utc), issued_by=owner.id, token="x")
+            db.add(lic)
+            db.flush()
+            d = Device(org_id=org, user_id=u.id, license_id=lic.id, device_code=f"PCCODE{i:05d}", pubkey=f"k{i}")
+            db.add(d)
+            db.flush()
+            out[name.split()[0].lower()] = {"uid": u.id, "dev": d.id}
+        p, r = out["priya"], out["ravi"]
+        wav = tmp_path / "c1.wav"
+        wav.write_bytes(BLOB)
+        db.add(AgentEvent(id="s1", org_id=org, device_id=p["dev"], user_id=p["uid"], type="call.summary", ts=now - 60_000,
+                          body={"call_id": "call-1", "duration_s": 287, "apps": ["eyeBeam.exe"], "accent_voice": "American · Male 1",
+                                "features_pct": {"nc": 100, "bvc": 100, "accent": 94}, "mic": "Jabra Evolve 20"}))
+        db.add(AgentEvent(id="q1", org_id=org, device_id=p["dev"], user_id=p["uid"], type="call.quality", ts=now - 60_000,
+                          body={"call_id": "call-1", "latency_p95_ms": 512, "dropouts": 0}))
+        rec = AgentFile(org_id=org, device_id=p["dev"], user_id=p["uid"], kind="recording", call_id="call-1", fmt="wav", path=str(wav),
+                        size=len(BLOB), complete=True, start_ms=now - 347_000, duration_s=287, name="call-1.wav")
+        db.add(rec)
+        db.add(Transcript(org_id=org, device_id=p["dev"], user_id=p["uid"], call_id="call-1", segments=[
+            {"speaker": "agent", "start_ms": 3000, "end_ms": 6000, "text": "Good morning, how may I help you?"},
+            {"speaker": "caller", "start_ms": 9000, "end_ms": 12000, "text": "I was charged twice on my October bill."},
+            {"speaker": "agent", "start_ms": 21000, "end_ms": 25000, "text": "Can you confirm the card ending [masked]?"},
+            {"speaker": "agent", "start_ms": 72000, "end_ms": 76000, "text": "I have raised a refund for the duplicate charge just now."}],
+            text="Good morning, how may I help you? I was charged twice on my October bill. Can you confirm the card ending [masked]? "
+                 "I have raised a refund for the duplicate charge just now."))
+        db.add(AgentEvent(id="s2", org_id=org, device_id=p["dev"], user_id=p["uid"], type="call.summary", ts=now - 7_200_000,
+                          body={"call_id": "call-2", "duration_s": 45, "apps": ["Teams.exe"], "features_pct": {"nc": 100}}))
+        db.add(Transcript(org_id=org, device_id=r["dev"], user_id=r["uid"], call_id="call-3", segments=[
+            {"speaker": "agent", "start_ms": 0, "end_ms": 4000, "text": "The duplicate charge was reversed this morning."}],
+            text="The duplicate charge was reversed this morning."))
+        db.add(AgentFile(org_id=org, device_id=r["dev"], user_id=r["uid"], kind="recording", call_id="call-4", fmt="wav", parts_total=3,
+                         parts=[0], complete=False, start_ms=now - 600_000, duration_s=650))
+        db.commit()
+        out["rec"] = rec.id
+    return out
+
+
+def key(p, call_id):
+    return ui2_calls.call_key(p["dev"], call_id)
+
+
+def test_calls_list_joins_summary_recording_and_transcript(srv, tmp_path):
+    p = seed(srv, tmp_path)
+    owner = web(srv, "a@example.com")
+    page = owner.get("/calls").text
+    assert "4 calls" in page
+    assert "Priya S" in page and "Ravi K" in page and "Billing inbound" in page and "Tech support" in page
+    assert f"/calls/{key(p['priya'], 'call-1')}" in page and "4:47" in page and "eyeBeam.exe" in page
+    assert page.count(">Audio<") == 1 and page.count(">Transcript<") == 2
+    assert "Summary only" in page, "call 2 has neither recording nor transcript"
+    assert "Audio arriving" in page, "call 4's recording is still coming in"
+    assert "Export CSV" in page
+
+
+def test_calls_filters_and_search(srv, tmp_path):
+    p = seed(srv, tmp_path)
+    owner = web(srv, "a@example.com")
+    found = owner.get("/calls?q=duplicate+charge").text
+    assert "2 calls mention" in found and "<mark>duplicate charge</mark>" in found
+    assert "Where it was said" in found and "?q=duplicate%20charge" in found
+    assert "call-2" not in found and key(p["priya"], "call-2") not in found
+    assert "No call mentions" in owner.get("/calls?q=banana").text
+    only = owner.get(f"/calls?user={p['ravi']['uid']}").text
+    assert "2 calls" in only and "Priya S</b>" not in only
+    team = owner.get(f"/calls?team={p['billing']}").text
+    assert "2 calls" in team and "Ravi K</b>" not in team
+    assert "1 call<" in owner.get("/calls?has=audio").text
+    assert "2 calls" in owner.get("/calls?has=transcript").text
+    assert "1 call<" in owner.get("/calls?has=none").text
+    longer = owner.get("/calls?min_s=300").text
+    assert "1 call<" in longer and key(p["ravi"], "call-4") in longer, "only the 10:50 call is over 5 minutes"
+    csvtext = owner.get("/calls?export=1&has=audio").text
+    lines = csvtext.strip().splitlines()
+    assert lines[0].startswith("start (UTC),agent,team,seconds") and len(lines) == 2 and "Priya S" in lines[1] and "yes" in lines[1]
+    with SessionLocal() as db:
+        assert db.query(AuditLog).filter(AuditLog.action == "calls_export").count() == 1
+
+
+def test_call_detail_player_transcript_and_facts(srv, tmp_path):
+    p = seed(srv, tmp_path)
+    owner = web(srv, "a@example.com")
+    page = owner.get(f"/calls/{key(p['priya'], 'call-1')}").text
+    assert "Call by Priya S" in page and "4 min 47 s" in page and "Billing inbound" in page and "eyeBeam.exe" in page
+    assert f'src="/recordings/{p["rec"]}/audio"' in page and f"/recordings/{p['rec']}/audio?download=1" in page
+    assert f"/recordings/{p['rec']}/hold" in page and f"/recordings/{p['rec']}/delete" in page
+    assert "I was charged twice" in page and '<span class="mk">masked</span>' in page and "[masked]" not in page
+    assert "94% of the call" in page and "American · Male 1" in page and "512 ms" in page and "Jabra Evolve 20" in page
+    assert owner.get(f"/recordings/{p['rec']}/audio").content == BLOB, "the player uses the existing audio route"
+    with SessionLocal() as db:
+        assert db.query(AuditLog).filter(AuditLog.action == "recording_play").count() == 1
+
+
+def test_missing_recording_and_transcript_are_explained(srv, tmp_path):
+    p = seed(srv, tmp_path)
+    owner = web(srv, "a@example.com")
+    page = owner.get(f"/calls/{key(p['priya'], 'call-2')}").text
+    assert "No recording for this call" in page and "Sending recordings to this server is off" in page
+    assert "No transcript for this call" in page and "Sending transcripts to this server is off" in page
+    assert "/hold" not in page and "<audio" not in page
+    with SessionLocal() as db:
+        pol.save(db, srv["org_a"], "org", srv["org_a"], {"settings": {"recording": "always", "transcript_upload": True}}, None)
+        db.commit()
+    page = owner.get(f"/calls/{key(p['priya'], 'call-2')}").text
+    assert "policy sends recordings, but none arrived" in page and "policy sends transcripts, but none arrived" in page
+    page = owner.get(f"/calls/{key(p['ravi'], 'call-3')}").text
+    assert "The duplicate charge was reversed" in page and "has not sent this call's summary" in page
+    page = owner.get(f"/calls/{key(p['ravi'], 'call-4')}").text
+    assert "still arriving" in page and "1 of 3 parts" in page
+    assert owner.get(f"/calls/{key(p['ravi'], 'nope')}").status_code == 403
+    assert owner.get("/calls/rubbish").status_code == 403
+
+
+def test_old_recording_links_land_on_the_call(srv, tmp_path):
+    p = seed(srv, tmp_path)
+    owner = web(srv, "a@example.com")
+    r = owner.get(f"/recordings/{p['rec']}?msg=Legal%20hold%20off.", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == f"/calls/{key(p['priya'], 'call-1')}?msg=Legal%20hold%20off."
+    r = owner.get("/recordings?q=refund", follow_redirects=False)
+    assert r.headers["location"] == "/calls?q=refund"
+    assert "1 call mention" in owner.get("/recordings?q=refund").text
+    held = owner.post(f"/recordings/{p['rec']}/hold", data={"csrf": csrf(owner, "/calls")}).text
+    assert "Legal hold on" in held and "Remove legal hold" in held and "Call by Priya S" in held
+    assert "Legal hold" in owner.get("/calls").text
+
+
+def test_supervisor_sees_only_own_teams_calls(srv, tmp_path):
+    p = seed(srv, tmp_path)
+    sup = add_signin(srv, "supervisor", rights=["listen"], teams=[p["support"]])
+    page = sup.get("/calls").text
+    assert "Ravi K" in page and "Priya S</b>" not in page and "2 calls" in page
+    assert "Billing inbound" not in page, "only their own teams in the team filter"
+    assert sup.get(f"/calls/{key(p['priya'], 'call-1')}").status_code == 403
+    assert sup.get(f"/recordings/{p['rec']}/audio").status_code == 403
+    assert sup.get(f"/calls/{key(p['ravi'], 'call-3')}").status_code == 200
+    rep = sup.get("/reports").text
+    assert "Priya S" not in rep
+
+
+def test_auditor_reads_but_cannot_hold_or_delete(srv, tmp_path):
+    p = seed(srv, tmp_path)
+    aud = add_signin(srv, "auditor", rights=["listen", "delete"])
+    page = aud.get(f"/calls/{key(p['priya'], 'call-1')}").text
+    assert "Call by Priya S" in page and f'src="/recordings/{p["rec"]}/audio"' in page
+    assert "/delete" not in page and "/hold" not in page and "Download" not in page
+    token = csrf(aud, "/calls")
+    r = aud.post(f"/recordings/{p['rec']}/delete", data={"csrf": token}, follow_redirects=False)
+    assert "right" in r.headers["location"]
+    assert aud.post(f"/recordings/{p['rec']}/hold", data={"csrf": token}).status_code == 403
+    with SessionLocal() as db:
+        assert db.get(AgentFile, p["rec"]) is not None
+    nolisten = add_signin(srv, "admin")
+    page = nolisten.get(f"/calls/{key(p['priya'], 'call-1')}").text
+    assert "do not have the right to listen" in page and "<audio" not in page
+
+
+def test_owner_deletes_a_recording_and_the_call_stays(srv, tmp_path):
+    p = seed(srv, tmp_path)
+    owner = web(srv, "a@example.com")
+    out = owner.post(f"/recordings/{p['rec']}/delete", data={"csrf": csrf(owner, "/calls")}).text
+    assert "Recording deleted." in out
+    page = owner.get(f"/calls/{key(p['priya'], 'call-1')}").text
+    assert "No recording for this call" in page and "I was charged twice" in page
+
+
+def test_reports_page_kpis_chart_team_filter_and_csv(srv, tmp_path):
+    p = seed(srv, tmp_path)
+    now = int(time.time() * 1000)
+    with SessionLocal() as db:
+        r = p["ravi"]
+        for i, (typ, body) in enumerate((("call.summary", {"duration_s": 600, "features_pct": {"nc": 100, "accent": 0}}),
+                                         ("preshift", {"verdict": "good"}), ("preshift", {"verdict": "bad"}), ("exposure", {"dose_pct": 86}))):
+            db.add(AgentEvent(id=f"r{i}", org_id=srv["org_a"], device_id=r["dev"], user_id=r["uid"], type=typ, ts=now - 1000, body=body))
+        db.add(AgentEvent(id="old", org_id=srv["org_a"], device_id=r["dev"], user_id=r["uid"], type="call.summary", ts=now - 9 * 86_400_000,
+                          body={"duration_s": 60}))
+        db.commit()
+    owner = web(srv, "a@example.com")
+    page = owner.get("/reports").text
+    assert "Calls per day" in page and "Per agent" in page and "Over 80% hearing dose" in page
+    assert "Missed 1" in page and "86%" in page and "Tech support" in page and "Billing inbound" in page
+    assert "200%" in page, "3 calls against 1 the week before"
+    team = owner.get(f"/reports?team={p['support']}").text
+    assert "Ravi K" in team and "Priya S" not in team
+    csvtext = owner.get(f"/reports?team={p['support']}&export=1").text
+    assert csvtext.startswith("person,calls") and "Ravi K" in csvtext and "Priya S" not in csvtext
+    assert owner.get("/reports?days=90").status_code == 200 and "Calls per week" in owner.get("/reports?days=90").text
+    assert "Export calls (CSV)" in owner.get(f"/reports/person/{r['uid']}").text
+
+
+def test_calls_without_an_id_stay_apart_and_odd_ids_find_their_summary(srv, tmp_path):
+    """Summaries without a call id are separate calls (api.safe("") is "x"); a PC's id with characters the server cleans
+    still finds its summary on the call page."""
+    p = seed(srv, tmp_path)
+    now = int(time.time() * 1000)
+    with SessionLocal() as db:
+        r = p["ravi"]
+        for i, secs in enumerate((31, 42)):
+            db.add(AgentEvent(id=f"n{i}", org_id=srv["org_a"], device_id=r["dev"], user_id=r["uid"], type="call.summary", ts=now - 1000 * (i + 1),
+                              body={"duration_s": secs, "apps": [f"NoId{i}.exe"]}))
+        db.add(AgentEvent(id="odd", org_id=srv["org_a"], device_id=r["dev"], user_id=r["uid"], type="call.summary", ts=now - 5000,
+                          body={"call_id": "{AB CD}", "duration_s": 77, "apps": ["Odd.exe"]}))
+        db.commit()
+    owner = web(srv, "a@example.com")
+    page = owner.get("/calls").text
+    assert "7 calls" in page and "NoId0.exe" in page and "NoId1.exe" in page
+    assert owner.get("/calls/e.n0").status_code == 200 and "NoId0.exe" in owner.get("/calls/e.n0").text
+    odd = owner.get(f"/calls/{ui2_calls.call_key(p['ravi']['dev'], 'AB_CD')}")
+    assert odd.status_code == 200 and "Odd.exe" in odd.text
+
+
+def test_list_reads_only_the_newest_calls_and_says_so(srv):
+    """With many PCs a period holds more calls than one page should read: the newest `cap` are kept, older parts are
+    not mixed in, and the caller is told the list stopped."""
+    base = int(time.time() * 1000) - 3_600_000
+    with SessionLocal() as db:
+        for i in range(6):
+            db.add(AgentEvent(id=f"cap{i}", org_id="org-cap", device_id="pc-cap", user_id="u-cap", type="call.summary",
+                              ts=base + i * 60_000, body={"call_id": f"c{i}", "duration_s": 30}))
+        db.commit()
+        calls, truncated = ui2_calls.gather(db, "org-cap", {"u-cap"}, base - 1, base + 3_600_000, cap=4)
+        assert truncated and [c["call_id"] for c in calls] == ["c5", "c4", "c3", "c2"]
+        calls, truncated = ui2_calls.gather(db, "org-cap", {"u-cap"}, base - 1, base + 3_600_000, cap=10)
+        assert not truncated and len(calls) == 6
+        assert ui2_calls.gather(db, "org-cap", {"someone-else"}, base - 1, base + 3_600_000)[0] == []
