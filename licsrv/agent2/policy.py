@@ -39,7 +39,20 @@ SETTINGS = {
     # on = forced on and locked, off = forced off and locked, agent = the agent's own switch.
     "transcription": ("agent", str, ("agent", "on", "off")),
     "call_recording": ("agent", str, ("agent", "on", "off")),
+    # What a recorded call keeps, how calls are found, and how long call files stay on the PC (0 = the PC's setting).
+    "record_sides": ("both", str, ("both", "agent", "caller")),
+    "record_method": ("agent", str, ("agent", "screen", "voice", "api", "eyebeam")),
+    "keep_days": (0, int, (0, 3650)),
+    # The speaker (call audio) side: on / off locked, or the agent's own switch. Apps before 0.3.4 ignore these.
+    "call_audio": ("agent", str, ("agent", "on", "off")),
+    "speaker_noise": ("agent", str, ("agent", "on", "off")),
+    "speaker_bvc": ("agent", str, ("agent", "on", "off")),
+    "echo_cancel": ("agent", str, ("agent", "on", "off")),
+    "speaker_studio": ("agent", str, ("agent", "on", "off")),
+    "shock_guard": ("agent", str, ("agent", "on", "off")),
+    "exposure_meter": ("agent", str, ("agent", "on", "off")),
 }
+SPEAKER_SETTINGS = ("call_audio", "speaker_noise", "speaker_bvc", "echo_cancel", "speaker_studio", "shock_guard", "exposure_meter")
 SETTING_LABELS = {
     "settings_password": "App settings need the admin password",
     "settings_password_hash": "App's admin password",
@@ -54,6 +67,16 @@ SETTING_LABELS = {
     "show_listen_notice": "Show \"Supervisor listening\" to the agent",
     "transcription": "Live transcript on the PC",
     "call_recording": "Record calls on the PC",
+    "record_sides": "What is recorded",
+    "record_method": "How calls are found",
+    "keep_days": "Days call files stay on the PC (0 = the PC's setting)",
+    "call_audio": "Call audio (clean what the agent hears)",
+    "speaker_noise": "Caller noise removal",
+    "speaker_bvc": "Caller background voice removal",
+    "echo_cancel": "Echo removal",
+    "speaker_studio": "Caller studio voice",
+    "shock_guard": "Loud-sound protection",
+    "exposure_meter": "Listening exposure meter",
 }
 _LOCKED = {"agent": "Agent chooses", "on": "On, locked", "off": "Off, locked"}
 # Words shown for the str choices (the stored value stays the short word the app reads).
@@ -63,6 +86,10 @@ VALUE_LABELS = {
     "update_ring": {"pilot": "Pilot", "everyone": "Everyone", "pinned": "Pinned"},
     "transcription": _LOCKED,
     "call_recording": _LOCKED,
+    "record_sides": {"both": "Both sides", "agent": "Agent only", "caller": "Caller only"},
+    "record_method": {"agent": "Agent chooses", "screen": "VICIdial screen", "voice": "Caller's voice", "api": "VICIdial API",
+                      "eyebeam": "eyeBeam call"},
+    **{k: _LOCKED for k in SPEAKER_SETTINGS},
 }
 SECRET_SETTINGS = ("settings_password_hash",)
 PBKDF2_ROUNDS = 100000

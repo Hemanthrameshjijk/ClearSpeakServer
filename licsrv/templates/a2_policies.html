@@ -59,7 +59,7 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--te
   </div></details>
  {%- elif spec[1].__name__ == "bool" -%}
   {{ segr("s_" ~ k, [("inherit", it), ("true", "Yes"), ("false", "No")], "true" if mine is sameas true else ("false" if mine is sameas false else "inherit"), false, labels[k]) }}
- {%- elif spec[2] and spec[1].__name__ == "str" and k == "recording" -%}
+ {%- elif spec[2] and spec[1].__name__ == "str" and k in ("recording", "record_method") -%}
   <select name="s_{{ k }}" aria-label="{{ labels[k] }}"><option value="inherit">{{ it }}</option>{% for v in spec[2] %}<option value="{{ v }}" {{ "selected" if mine == v }}>{{ value_labels.get(k, {}).get(v, v) }}</option>{% endfor %}</select>
  {%- elif spec[2] and spec[1].__name__ == "str" -%}
   {%- set opts = [("inherit", it)] -%}{%- for v in spec[2] -%}{%- set _ = opts.append((v, value_labels.get(k, {}).get(v, v))) -%}{%- endfor -%}
@@ -105,13 +105,19 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--te
   <div class="pabove">{{ {"agent": "Agent chooses", "on": "On, locked", "off": "Off"}[up.mode] }}</div>
  </div>{% endfor %}
 </div>
-{%- set calls = ["transcription", "call_recording", "recording", "transcript_upload", "show_listen_notice"] -%}
+{%- set calls = ["transcription", "show_listen_notice"] -%}
+{%- set rec = ["call_recording", "record_sides", "record_method", "recording", "transcript_upload", "keep_days"] -%}
+{%- set spk = ["call_audio", "speaker_noise", "speaker_bvc", "echo_cancel", "speaker_studio", "shock_guard", "exposure_meter"] -%}
 {%- set appk = ["settings_password", "settings_password_hash", "can_quit", "preshift", "update_ring"] -%}
+<div class="pgrid">
+ <div class="card"><h3 class="sec-title">Recording</h3><p class="muted small" style="margin:0">Upload: "Send call recordings" sends the audio, "Send transcripts" the text; both off keeps everything on the PC.</p>{% for k in rec if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
+ <div class="card"><h3 class="sec-title">Speaker (what the agent hears)</h3><p class="muted small" style="margin:0">Needs ClearSpeak 0.3.4 or later on the PC.</p>{% for k in spk if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
+</div>
 <div class="pgrid">
  <div class="card"><h3 class="sec-title">Calls</h3>{% for k in calls if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
  <div class="card"><h3 class="sec-title">App</h3>{% for k in appk if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
 </div>
-<div class="card"><h3 class="sec-title">Logs and storage on the PC</h3>{% for k in settings_spec if k not in calls and k not in appk %}{{ setting(k) }}{% endfor %}</div>
+<div class="card"><h3 class="sec-title">Logs and storage on the PC</h3>{% for k in settings_spec if k not in calls and k not in appk and k not in rec and k not in spk %}{{ setting(k) }}{% endfor %}</div>
 <div class="savebar" role="region" aria-label="Save"><span class="grow" id="dirty"><b>No unsaved changes</b> · saving reaches {{ affected }} {{ "person" if affected == 1 else "people" }} within about 15 seconds</span>
  <button type="button" class="alt" id="discard">Discard</button><button>Save rules</button></div>
 </form>
