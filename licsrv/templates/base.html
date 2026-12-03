@@ -232,6 +232,96 @@ fieldset.step{border:0;margin:0;padding:0;min-width:0} fieldset.step[hidden]{dis
  .menu-panel{position:static;width:280px;margin-top:8px;box-shadow:none}
  details.menu{display:inline-block} details.menu[open]{flex-basis:100%}
 }
+/* ---- Admin Server (on-prem) layout: grouped sidebar, wide pages, shared page parts ---- */
+.shell.v2{grid-template-columns:272px minmax(0,1fr);background:linear-gradient(to right,var(--surface) 271px,var(--line) 271px,var(--line) 272px,transparent 272px)}
+.v2 .side{padding:22px 14px 14px;gap:2px;overflow-y:auto}
+.v2 .side .wordmark{padding:0 10px 18px}
+.org-card{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px;text-decoration:none;color:var(--text)}
+.org-card .org-badge{width:36px;height:36px;border-radius:9px;font-size:15px}
+.org-card b{display:block;font-weight:600;font-size:14.5px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.org-card span{display:block;font-size:12.5px;color:var(--muted)}
+.v2 .nav-group{font-size:11.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;padding:14px 12px 4px}
+.v2 .nav-item{padding:8px 12px}
+.link-chip{display:flex;align-items:center;gap:8px;background:var(--soft);border-radius:10px;padding:8px 12px;font-size:12.5px;color:var(--muted-strong);text-decoration:none}
+.link-chip::before{content:"";width:7px;height:7px;border-radius:50%;background:#1F9D63;flex:none}
+.link-chip.warn::before{background:#D9822B} .link-chip.bad::before{background:var(--bad)}
+.v2 .side-foot{padding:12px 4px 0;gap:10px}
+.who-row{display:flex;align-items:center;gap:6px} .who-row .who{flex:1;min-width:0}
+.who-row form{display:inline} .icon-btn{background:transparent;color:var(--muted-strong);border:0;min-height:36px;width:36px;padding:0;border-radius:9px}
+.icon-btn:hover{background:var(--soft);color:var(--text);filter:none}
+.icon-btn svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.v2 .content{max-width:1560px;padding:30px 40px 48px}
+.v2 .page-head{align-items:flex-start}
+.v2 .page-head .acts{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.btn svg,button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+/* small uppercase card titles ("CALLS PER HOUR TODAY") */
+.sec-title{font-size:12.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-strong);margin:0}
+.card-head .aside{color:var(--muted);font-size:13.5px} .card-head a{text-decoration:none;font-weight:500;font-size:14px}
+/* KPI tiles: a coloured dot, the label, a big number, a note */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:18px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;box-shadow:var(--shadow);text-decoration:none;color:var(--text);display:block}
+a.kpi:hover{border-color:var(--line-strong)}
+.kpi .lbl{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--muted-strong)}
+.kpi .lbl i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.kpi .lbl i.call{background:var(--primary)} .kpi .lbl i.ok{background:#1F9D63} .kpi .lbl i.warn{background:#D9822B} .kpi .lbl i.bad{background:var(--bad)} .kpi .lbl i.off{background:#A3AEC2}
+.kpi b{display:block;font-size:30px;line-height:1.25;font-weight:650;margin-top:4px} .kpi b small{font-size:17px;color:var(--muted);font-weight:500}
+.kpi span.n{font-size:13px;color:var(--muted)}
+/* two-column page body: main + side column */
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:18px;align-items:start}
+.cols.wide-side{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}
+@media (max-width:1200px){.cols,.cols.wide-side{grid-template-columns:1fr}}
+/* person cell with initials */
+.pcell{display:flex;align-items:center;gap:12px;min-width:0}
+.pcell .avatar{width:36px;height:36px;font-size:13px}
+.pcell b{display:block;font-weight:600} .pcell span{display:block;font-size:13px;color:var(--muted)}
+.pcell a{color:inherit;text-decoration:none} .pcell a:hover b{color:var(--primary)}
+/* feature chips: on (blue) / off (struck through) */
+.chip.feat.off{background:var(--off-bg);color:var(--muted);text-decoration:line-through}
+.tag.call{background:var(--primary-soft);color:var(--primary)}
+.why{display:block;color:var(--bad);font-size:13px;margin-top:4px;max-width:30ch} .why.warn{color:var(--warn)}
+/* tabs with counts ("All 66 | In a call 38 ...") */
+.seg a b{font-weight:500;color:var(--muted);margin-left:8px} .seg a.on b{color:var(--text)}
+/* selected table row and a details card beside the table */
+tr.sel td{background:var(--primary-soft)} tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--primary)}
+tr[data-href]{cursor:pointer} tr[data-href]:hover td{background:var(--soft)}
+.detail{position:sticky;top:20px}
+.detail .hd{display:flex;gap:14px;align-items:center;margin-bottom:12px} .detail .hd .avatar{width:48px;height:48px;font-size:16px}
+.detail .hd b{display:block;font-size:17px;font-weight:650} .detail .hd span{color:var(--muted);font-size:14px}
+.btn-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn.danger-alt,button.danger-alt{background:var(--surface);color:var(--bad);border-color:#F0B9B4}
+/* list of rows with a status tag, text and a button (Needs attention, Alerts) */
+.list-rows{list-style:none;margin:0;padding:0}
+.list-rows li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.list-rows li b{display:block;font-weight:600} .list-rows li span.s{display:block;font-size:13.5px;color:var(--muted)}
+/* bar chart (calls per hour) */
+.bars{display:flex;align-items:flex-end;gap:12px;height:220px;padding-top:10px}
+.bars .b{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;height:100%;justify-content:flex-end;min-width:0}
+.bars .b i{display:block;width:100%;max-width:48px;border-radius:8px 8px 3px 3px;background:var(--primary);min-height:3px}
+.bars .b i.later{background:#A9C1F5} .bars .b small{color:var(--muted);font-size:12.5px}
+/* thin progress bar */
+.pbar{display:inline-block;height:6px;border-radius:99px;background:var(--line);width:100%;overflow:hidden;vertical-align:middle}
+.pbar i{display:block;height:100%;background:var(--primary);border-radius:99px} .pbar.ok i{background:#1F9D63} .pbar.warn i{background:#D9822B}
+/* method cards (Add agents) */
+.methods{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin-bottom:18px}
+.method{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:12px}
+.method.best{border:2px solid var(--primary)} .method .card-head{margin:0} .method ol{margin:0;padding-left:20px;color:var(--muted-strong)} .method ol li{margin-bottom:6px}
+.method .btn,.method button{margin-top:auto;width:100%}
+.cmd{display:flex;gap:12px;align-items:center} .cmd code{flex:1;background:var(--soft);border:1px dashed var(--line-strong);border-radius:10px;padding:12px 16px;word-break:break-all}
+/* sign-in split page (Admin Server) */
+.split{display:grid;grid-template-columns:minmax(320px,26%) 1fr;min-height:100vh}
+.split .brand{background:#17213D;color:#fff;padding:48px 48px 40px;display:flex;flex-direction:column}
+.split .brand img{height:44px;width:auto;align-self:flex-start}
+.split .brand .tagline{margin-top:auto}
+.split .brand .eyebrow{color:#8FA8FF;font-size:12.5px;font-weight:650;letter-spacing:.1em;text-transform:uppercase}
+.split .brand h1{font-size:40px;line-height:1.15;font-weight:700;margin:10px 0 26px;color:#fff}
+.split .brand .facts{display:flex;flex-direction:column;gap:10px;margin-bottom:26px}
+.split .brand .facts div{background:rgba(255,255,255,.06);border-radius:10px;padding:10px 14px;font-size:14px;color:#D5DCEB}
+.split .brand .net{display:flex;align-items:center;gap:8px;color:#C5CEE0;font-size:14px}
+.split .brand .net::before{content:"";width:8px;height:8px;border-radius:50%;background:#4ADE9B}
+.split .form{display:grid;place-items:center;padding:24px}
+.split .form .card{width:100%;max-width:480px;padding:34px}
+@media (max-width:900px){.split{grid-template-columns:1fr}.split .brand{padding:28px}.split .brand h1{font-size:28px}}
+@media (max-width:900px){.shell.v2{grid-template-columns:1fr;background:none}.v2 .content{padding:20px 14px 40px}.org-card,.link-chip,.who-row .who .meta{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media print{.side,footer,button,.btn{display:none!important}.shell{display:block}.card{box-shadow:none}}
 </style></head><body>
@@ -247,9 +337,77 @@ fieldset.step{border:0;margin:0;padding:0;min-width:0} fieldset.step[hidden]{dis
  "audit": '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".9"/><circle cx="4" cy="12" r=".9"/><circle cx="4" cy="18" r=".9"/>',
  "pc": '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
  "bolt": '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
- "out": '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/>'
+ "out": '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/>',
+ "pulse": '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+ "add": '<path d="M12 5v14M5 12h14"/>',
+ "phone": '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+ "chart": '<path d="M4 20h16M7 16V10M12 16V5M17 16v-4"/>',
+ "shield": '<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+ "alert": '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17.2v.1"/>',
+ "download": '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
+ "gear": '<circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>',
+ "server": '<rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/>',
+ "clip": '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
+ "logs": '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".9"/><circle cx="4" cy="12" r=".9"/><circle cx="4" cy="18" r=".9"/>',
+ "signout": '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l-4 4 4 4M6 12h10"/>'
 } -%}
-{% if admin %}
+{%- macro nav2(section, key, href, label, icon) -%}
+{%- set on = section == key -%}
+<a class="nav-item{{ ' on' if on }}" href="{{ href }}"{{ ' aria-current="page"' if on }}><svg viewBox="0 0 24 24" aria-hidden="true">{{ icon | safe }}</svg><span>{{ label }}</span></a>
+{%- endmacro -%}
+{% if admin %}{% if onprem and admin.org_id %}
+{#- Which sidebar entry a page belongs to (older pages are reached from the new ones, so they light up their parent). -#}
+{%- set p = path -%}
+{%- if p == "/" -%}{%- set sec = "home" -%}
+{%- elif p.startswith("/agents/add") or p.startswith("/downloads") or p.startswith("/activate") or p == "/licenses/new" -%}{%- set sec = "add" -%}
+{%- elif p.startswith("/agents") or p.startswith("/users") or p.startswith("/devices") or p.startswith("/licenses") -%}{%- set sec = "agents" -%}
+{%- elif p.startswith("/live") or p.startswith("/listen") -%}{%- set sec = "live" -%}
+{%- elif p.startswith("/calls") or p.startswith("/recordings") -%}{%- set sec = "calls" -%}
+{%- elif p.startswith("/reports") -%}{%- set sec = "reports" -%}
+{%- elif p.startswith("/policies") -%}{%- set sec = "policies" -%}
+{%- elif p.startswith("/alerts") -%}{%- set sec = "alerts" -%}
+{%- elif p.startswith("/updates") -%}{%- set sec = "updates" -%}
+{%- elif p.startswith("/logs") -%}{%- set sec = "logs" -%}
+{%- elif p.startswith("/teams") or p.startswith("/team") -%}{%- set sec = "teams" -%}
+{%- elif p.startswith("/settings") or p.startswith("/security") or p.startswith("/password") -%}{%- set sec = "settings" -%}
+{%- elif p.startswith("/server") -%}{%- set sec = "server" -%}
+{%- elif p.startswith("/plan") -%}{%- set sec = "plan" -%}
+{%- elif p.startswith("/audit") -%}{%- set sec = "audit" -%}
+{%- else -%}{%- set sec = "" -%}{%- endif -%}
+{%- set r = admin.role -%}{%- set boss = r in ("owner", "admin") -%}
+<div class="shell v2">
+<nav class="side" aria-label="Main">
+ <a class="wordmark" href="/" aria-label="ClearSpeak by CitrusIQ, overview"><img class="light" src="/static/brand/wordmark-light.png" alt="ClearSpeak by CitrusIQ"><img class="dark" src="/static/brand/wordmark-dark.png" alt=""></a>
+ <a class="org-card" href="/"><span class="org-badge">{{ (my_org.name if my_org else "C")[:1] | upper }}</span><span style="min-width:0"><b>{{ my_org.name if my_org else "ClearSpeak" }}</b><span>Admin Server · on-prem</span></span></a>
+ {{ nav2(sec, "home", "/", "Overview", ico.home) }}
+ <div class="nav-group">Agents</div>
+ {% if r != "auditor" %}{{ nav2(sec, "live", "/live", "Live", ico.pulse) }}{% endif %}
+ {% if boss %}{{ nav2(sec, "agents", "/agents", "Agents", ico.people) }}{{ nav2(sec, "add", "/agents/add", "Add agents", ico.add) }}{% endif %}
+ <div class="nav-group">Calls</div>
+ {{ nav2(sec, "calls", "/calls", "Calls", ico.phone) }}
+ {{ nav2(sec, "reports", "/reports", "Reports", ico.chart) }}
+ <div class="nav-group">Control</div>
+ {% if boss %}{{ nav2(sec, "policies", "/policies", "Policies", ico.shield) }}{% endif %}
+ {{ nav2(sec, "alerts", "/alerts", "Alerts", ico.alert) }}
+ {% if boss %}{{ nav2(sec, "updates", "/updates", "Updates", ico.download) }}{% endif %}
+ {% if r != "supervisor" %}{{ nav2(sec, "logs", "/logs", "PC logs", ico.logs) }}{% endif %}
+ <div class="nav-group">Organisation</div>
+ {% if boss %}{{ nav2(sec, "teams", "/teams", "Admins and teams", ico.team) }}{% endif %}
+ {{ nav2(sec, "settings", "/settings", "Settings", ico.gear) }}
+ {% if boss %}{{ nav2(sec, "server", "/server", "Server", ico.server) }}{% endif %}
+ {% if is_owner %}{{ nav2(sec, "plan", "/plan", "Plan and licence", ico.billing) }}{{ nav2(sec, "audit", "/audit", "Audit log", ico.clip) }}{% endif %}
+ <div class="side-foot">
+  {% if cloud %}{% set ok = cloud.status == "active" and not cloud.last_error %}
+  <a class="link-chip{{ '' if ok else (' bad' if cloud.status in ('suspended', 'expired', 'revoked') else ' warn') }}" href="{{ '/plan' if is_owner else '/' }}" title="{{ cloud.last_error or cloud.message }}">Cloud link {{ "OK" if ok else ("not checked yet" if not cloud.last_checkin_at else (cloud.status if cloud.status != "active" else "problem")) }}{% if cloud.last_checkin_at %} · checked {{ cloud.last_checkin_at.strftime("%H:%M") }}{% endif %}</a>{% endif %}
+  <div class="who-row">
+   {%- set nm = (admin.name or admin.email.split("@")[0]).split() -%}
+   <a class="who" href="/settings" title="Your account"><span class="avatar">{{ ((nm[0][:1] ~ (nm[-1][:1] if nm | length > 1 else nm[0][1:2])) if nm else "?") | upper }}</span>
+    <span class="meta"><b>{{ admin.name or admin.email }}</b><span>{{ r | capitalize }}</span></span></a>
+   <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" title="Sign out" aria-label="Sign out"><svg viewBox="0 0 24 24" aria-hidden="true">{{ ico.signout | safe }}</svg></button></form>
+  </div>
+ </div>
+</nav>
+{% else %}
 <div class="shell">
 <nav class="side" aria-label="Main">
  <a class="wordmark" href="/" aria-label="ClearSpeak by CitrusIQ, dashboard"><img class="light" src="/static/brand/wordmark-light.png" alt="ClearSpeak by CitrusIQ"><img class="dark" src="/static/brand/wordmark-dark.png" alt=""></a>
@@ -277,7 +435,7 @@ fieldset.step{border:0;margin:0;padding:0;min-width:0} fieldset.step[hidden]{dis
    <span class="meta"><b>{{ admin.name or admin.email }}</b><span>{{ my_org.name if my_org else "ClearSpeak staff" }}</span></span></a>
   <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost" title="Sign out"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ ico.out | safe }}</svg>Sign out</button></form>
  </div>
-</nav>
+</nav>{% endif %}
 <main class="content">
 {% if my_org and not admin.must_change_password %}
  {% if my_org.status != "active" %}<div class="note bad">This organisation is switched off. Contact ClearSpeak support.</div>
@@ -287,13 +445,13 @@ fieldset.step{border:0;margin:0;padding:0;min-width:0} fieldset.step[hidden]{dis
 {% endif %}
 {% block head %}{% endblock %}
 {% block body %}{% endblock %}
-<footer>ClearSpeak by CitrusIQ. Each PC checks its license offline.</footer>
+<footer>{% if onprem %}ClearSpeak by CitrusIQ · Admin Server. Runs on your network; call data stays here.{% else %}ClearSpeak by CitrusIQ. Each PC checks its license offline.{% endif %}</footer>
 </main></div>
-{% else %}
+{% else %}{% block page %}
 <main class="solo"><div class="solo-box">
  <a class="wordmark full" href="/" aria-label="ClearSpeak by CitrusIQ. Clear calls, better conversations."><img class="light" src="/static/brand/logo-full-light.png" alt="ClearSpeak by CitrusIQ. Clear Calls, Better Conversations"><img class="dark" src="/static/brand/logo-full-dark.png" alt=""></a>
  {% block solo %}{% endblock %}
-</div></main>
+</div></main>{% endblock %}
 {% endif %}
 <script>
 /* Copy buttons: <button data-copy="#id"> copies that element's text or value. */

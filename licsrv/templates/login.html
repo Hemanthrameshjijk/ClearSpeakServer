@@ -1,4 +1,26 @@
 {% extends "base.html" %}{% block title %}Sign in - ClearSpeak{% endblock %}
+{% block page %}{% if onprem %}
+<main class="split">
+ <aside class="brand">
+  <img src="/static/brand/wordmark-dark.png" alt="ClearSpeak by CitrusIQ">
+  <div class="tagline">
+   <div class="eyebrow">Admin Server</div>
+   <h1>Every agent's ClearSpeak, in one place.</h1>
+   <div class="facts"><div>Live agents, calls and recordings</div><div>Policies the PCs follow within seconds</div><div>Licences signed on this server</div></div>
+   <div class="net">Runs on your network · call data stays here</div>
+  </div>
+ </aside>
+ <section class="form"><div class="card">
+  <h1 style="font-size:28px;margin-bottom:4px">Sign in</h1><p class="muted">{{ (org_name ~ " · ") if org_name }}Admin Server</p>
+  {% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/login">
+   <div class="field"><label for="email">Work email</label><input id="email" name="email" type="email" required autofocus autocomplete="username"></div>
+   <div class="field"><label for="pw">Password</label><input id="pw" name="password" type="password" required autocomplete="current-password"></div>
+   <button class="block" style="min-height:46px">Sign in</button></form>
+  <p class="muted small" style="text-align:center;margin:18px 0 0">Forgot your password? Ask your organisation's owner.</p>
+ </div></section>
+</main>
+{% else %}{{ super() }}{% endif %}{% endblock %}
 {% block solo %}<div class="card" style="padding:28px">
 <h1 style="font-size:22px;margin-bottom:4px">Sign in</h1><p class="muted">Manage your team's ClearSpeak licenses.</p>
 {% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}

@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 from . import agent_api, billing, security, service, tokens
 from .config import settings
 from .db import SessionLocal
-from .models import AdminUser, AuditLog, Deployment, Device, License, Org, Payment, User
+from .models import AdminUser, AuditLog, CloudLink, Deployment, Device, License, Org, Payment, User
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.filters["rupees"] = lambda paise: f"₹{paise / 100:,.2f}"
@@ -59,8 +59,10 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         db, admin, csrf = ctx.pop("_s")
         try:
             org = db.get(Org, admin.org_id) if admin.org_id else None
+            onprem = app.state.mode == "onprem"
             base = {"admin": admin, "csrf": csrf, "is_super": admin.org_id is None, "is_owner": admin.org_id is not None and admin.role == "owner",
-                    "my_org": org, "st": service.org_state(db, org) if org else None, "onprem": app.state.mode == "onprem"}
+                    "my_org": org, "st": service.org_state(db, org) if org else None, "onprem": onprem,
+                    "cloud": db.get(CloudLink, 1) if onprem else None}
             return templates.TemplateResponse(request, name, {**base, **ctx}, status_code=status)
         finally:
             db.close()
@@ -104,9 +106,23 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         raise HTTPException(403, text)
 
     # ---- sign in ------------------------------------------------------------------------------------------
+    def login_ctx(**ctx) -> dict:
+        """The sign-in page's text; on an Admin Server also the organisation's name (only its name, nothing about its agents)."""
+        ctx.setdefault("error", "")
+        ctx.setdefault("msg", "")
+        ctx["onprem"] = app.state.mode == "onprem"
+        ctx["org_name"] = ""
+        if ctx["onprem"]:
+            db = SessionLocal()
+            try:
+                ctx["org_name"] = db.scalar(select(Org.name).order_by(Org.created_at).limit(1)) or ""
+            finally:
+                db.close()
+        return ctx
+
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request, msg: str = ""):
-        return templates.TemplateResponse(request, "login.html", {"error": "", "msg": msg})
+        return templates.TemplateResponse(request, "login.html", login_ctx(msg=msg))
 
     @app.post("/login")
     def login_submit(request: Request, email: str = Form(...), password: str = Form(...)):
@@ -115,7 +131,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             admin = db.scalar(select(AdminUser).where(AdminUser.email == email.strip().lower()))
 
             def fail(text="Wrong email or password.", code=401):
-                return templates.TemplateResponse(request, "login.html", {"error": text, "msg": ""}, status_code=code)
+                return templates.TemplateResponse(request, "login.html", login_ctx(error=text), status_code=code)
 
             ip = security.client_ip(request)
             if security.ip_blocked(ip):
