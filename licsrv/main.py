@@ -454,6 +454,9 @@ def create_app(signer: KeyProvider, create_tables: bool = False, gateway=None, m
         from .onprem import web as onprem_web
 
         onprem_web.register(app, helpers)
+        from . import ui2
+
+        ui2.register(app, helpers)
     return app
 
 
