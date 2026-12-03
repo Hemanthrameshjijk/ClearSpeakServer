@@ -125,11 +125,16 @@ def register(app: FastAPI, h) -> None:
             t = db.get(Team, team_id)
             if not t or t.org_id != admin.org_id:
                 return h.go("/teams", error="No such team.")
+            members = []
             for m in db.scalars(select(UserTeam).where(UserTeam.team_id == t.id)):
+                members.append(m.user_id)
                 db.delete(m)
             for p in db.scalars(select(Policy).where(Policy.scope == "team", Policy.scope_id == t.id)):
                 db.delete(p)
             db.delete(t)
+            db.flush()
+            # Their rules change (no team rules now) but the version that applies may drop: give them a higher one.
+            pol.touch(db, admin.org_id, members, admin.id)
             db.commit()
             h.audit(db, request, admin, "team_delete", "team", team_id)
             return h.go("/teams", "Team removed. Its people are now in no team.")
@@ -148,6 +153,7 @@ def register(app: FastAPI, h) -> None:
             if not user or user.org_id != admin.org_id or (team_id and (not team or team.org_id != admin.org_id)):
                 return h.go("/teams", error="No such person or team.")
             row = db.get(UserTeam, user.id)
+            before = row.team_id if row else None
             if team is None and row:
                 db.delete(row)
             elif team is not None:
@@ -155,6 +161,10 @@ def register(app: FastAPI, h) -> None:
                     row.team_id = team.id
                 else:
                     db.add(UserTeam(user_id=user.id, team_id=team.id))
+            if before != (team.id if team else None):
+                db.flush()
+                # Other team rules apply now; the PC only takes a higher version, so give this person one.
+                pol.touch(db, admin.org_id, [user.id], admin.id)
             db.commit()
             h.audit(db, request, admin, "team_assign", "user", user.id, team_id=team_id)
             return h.go("/teams", f"{user.name} moved.")
@@ -199,7 +209,13 @@ def register(app: FastAPI, h) -> None:
             a = db.get(AdminUser, admin_id)
             if not a or a.org_id != admin.org_id or a.role == "owner":
                 return h.go("/teams", error="That sign-in cannot be changed here.")
-            if role in ("admin", "supervisor", "auditor") and (role != "admin" or admin.role == "owner"):
+            if a.id == admin.id:
+                return h.go("/teams", error="You cannot change your own role or rights. Ask the owner.")
+            if a.role == "admin" and admin.role != "owner":
+                return h.go("/teams", error="Only the owner can change an admin's sign-in.")
+            if role == "admin" and admin.role != "owner":
+                return h.go("/teams", error="Only the owner can make someone an admin.")
+            if role in ("admin", "supervisor", "auditor"):
                 a.role = role
             sc = db.get(AdminScope, a.id) or AdminScope(admin_id=a.id)
             valid_teams = {t.id for t in teams_of(db, admin.org_id)}
@@ -248,7 +264,8 @@ def register(app: FastAPI, h) -> None:
             prev = {"user": next((p for p in people if p.id == preview), None), "data": data, "ver": ver}
         return h.page(request, "a2_policies.html", {"_s": s, "scope": scope, "sid": sid, "level": level, "above": above, "teams": teams_of(db, org.id),
                                                     "people": people, "features": tokens.FEATURES, "plan": org.features or [], "settings_spec": pol.SETTINGS,
-                                                    "labels": pol.SETTING_LABELS, "affected": affected, "prev": prev, "msg": msg, "error": error})
+                                                    "labels": pol.SETTING_LABELS, "value_labels": pol.VALUE_LABELS, "show": pol.show_value,
+                                                    "affected": affected, "prev": prev, "msg": msg, "error": error})
 
     @app.post("/policies")
     async def policies_save(request: Request):
@@ -270,14 +287,48 @@ def register(app: FastAPI, h) -> None:
                 if mode in pol.MODES:
                     data["features"][f] = {"mode": mode, "default": form.get(f"d_{f}") == "on"}
             for k, (_, kind, _) in pol.SETTINGS.items():
+                if k in pol.SECRET_SETTINGS:
+                    continue
                 v = form.get(f"s_{k}", "inherit")
                 if v != "inherit" and v != "":
                     data["settings"][k] = v
+            # The app's admin password: never shown; blank keeps what this level has now.
+            password = str(form.get("app_password", ""))
+            if form.get("app_password_builtin") == "on":
+                data["settings"]["settings_password_hash"] = ""
+            elif password:
+                if not 8 <= len(password) <= 200:
+                    return h.go("/policies", error="The app's admin password needs 8 to 200 characters. Nothing was saved.",
+                                scope=scope if scope != "org" else "", id=sid if scope != "org" else "")
+                data["settings"]["settings_password_hash"] = pol.hash_app_password(password)
+            else:
+                old = db.scalar(select(Policy).where(Policy.org_id == admin.org_id, Policy.scope == scope, Policy.scope_id == sid))
+                if old and "settings_password_hash" in ((old.data or {}).get("settings") or {}):
+                    data["settings"]["settings_password_hash"] = old.data["settings"]["settings_password_hash"]
             p = pol.save(db, admin.org_id, scope, sid, data, admin.id)
             db.commit()
-            h.audit(db, request, admin, "policy_save", "policy", p.id, scope=scope, scope_id=sid, ver=p.ver, data=p.data)
+            logged = {**p.data, "settings": {k: (pol.show_value(k, v) if k in pol.SECRET_SETTINGS else v) for k, v in p.data["settings"].items()}}
+            h.audit(db, request, admin, "policy_save", "policy", p.id, scope=scope, scope_id=sid, ver=p.ver, data=logged)
             back = "/policies" + (f"?scope={scope}&id={sid}" if scope != "org" else "")
-            return h.go(back.split("?")[0], "Saved. PCs that are online get it within a minute.", scope=scope if scope != "org" else "", id=sid if scope != "org" else "")
+            return h.go(back.split("?")[0], "Saved. PCs pick this up within about 15 seconds while ClearSpeak is running.", scope=scope if scope != "org" else "", id=sid if scope != "org" else "")
+        finally:
+            db.close()
+
+    @app.post("/policies/refresh")
+    def policies_refresh(request: Request, csrf: str = Form("")):
+        """Asks every PC of the organisation to fetch its rules now (they also do so by themselves on the next heartbeat)."""
+        s, r = org_session(request, csrf, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            n = 0
+            for d in db.scalars(select(Device).where(Device.org_id == admin.org_id, Device.status == "active")):
+                api.queue_command(db, d, "refresh_policy", {}, admin, hours=1)
+                n += 1
+            db.commit()
+            h.audit(db, request, admin, "command_refresh_policy_all", "org", admin.org_id, pcs=n)
+            return h.go("/policies", f"Asked {n} PC{'s' if n != 1 else ''} to fetch their rules now. Online PCs do it within about 15 seconds.")
         finally:
             db.close()
 
@@ -415,7 +466,7 @@ def register(app: FastAPI, h) -> None:
             api.queue_command(db, d, type, args, admin)
             db.commit()
             h.audit(db, request, admin, f"command_{type}", "device", d.id, **args)
-            return h.go("/live", "Sent. The PC gets it within 30 seconds if it is online, or when it comes online.")
+            return h.go("/live", "Sent. The PC gets it within about 15 seconds if it is online, or when it comes online.")
         finally:
             db.close()
 
@@ -890,7 +941,7 @@ def register(app: FastAPI, h) -> None:
             db.commit()
             h.audit(db, request, admin, "update_choice", "devices", ",".join(ids)[:200], choice=action, version=version, pcs=n)
             what = {"ring": "follow their ring", "pin": f"get version {version}", "hold": "stay on their version"}[action]
-            return h.go("/updates", f"{n} PC{'s' if n != 1 else ''} will {what}. They pick it up within a minute when online.")
+            return h.go("/updates", f"{n} PC{'s' if n != 1 else ''} will {what}. They pick it up within about 15 seconds when online.")
         finally:
             db.close()
 

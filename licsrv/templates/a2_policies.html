@@ -8,7 +8,7 @@
 {% if scope == "user" %}<div><label for="id">Person</label><select id="id" name="id" onchange="this.form.submit()"><option value="">Pick a person</option>{% for p in people %}<option value="{{ p.id }}" {{ "selected" if sid == p.id }}>{{ p.name }}</option>{% endfor %}</select></div>{% endif %}
 <noscript><button class="alt">Show</button></noscript></form></div>
 {% if sid %}
-<form method="post" action="/policies"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="sid" value="{{ sid }}">
+<form method="post" action="/policies" onsubmit="return confirm('Save these rules? This change reaches {{ affected }} {{ "person" if affected == 1 else "people" }}.')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="sid" value="{{ sid }}">
 <div class="card"><h3>Features</h3><p class="muted small">This change reaches {{ affected }} {{ "person" if affected == 1 else "people" }}. "As above" keeps the {{ "default (agent chooses)" if scope == "org" else "rule from the level above" }}.</p>
 <div class="tbl"><table><tr><th>Feature</th><th>Rule</th><th>On for a new PC</th><th>Above this level</th></tr>
 {% for f in features %}{% set mine = (level.features or {}).get(f) %}{% set up = above.features[f] %}<tr><td>{{ f | feature }}{% if f not in plan %}<div class="small muted">Not in your plan</div>{% endif %}</td>
@@ -16,15 +16,20 @@
 <td><input type="checkbox" name="d_{{ f }}" aria-label="On for a new PC" {{ "checked" if (mine.default if mine and "default" in mine else up.get("default", true)) }}></td>
 <td class="muted small">{{ {"agent": "Agent chooses", "on": "On, locked", "off": "Off"}[up.mode] }}</td></tr>{% endfor %}</table></div></div>
 <div class="card"><h3>App and data</h3><div class="tbl"><table><tr><th>Setting</th><th>Value</th><th>Above this level</th></tr>
-{% for k, spec in settings_spec.items() %}{% set mine = (level.settings or {}).get(k) %}<tr><td>{{ labels[k] }}</td><td>
-{% if spec[1].__name__ == "bool" %}<select name="s_{{ k }}"><option value="inherit">As above</option><option value="true" {{ "selected" if mine is sameas true }}>Yes</option><option value="false" {{ "selected" if mine is sameas false }}>No</option></select>
-{% elif spec[2] and spec[1].__name__ == "str" %}<select name="s_{{ k }}"><option value="inherit">As above</option>{% for v in spec[2] %}<option value="{{ v }}" {{ "selected" if mine == v }}>{{ v }}</option>{% endfor %}</select>
+{% for k, spec in settings_spec.items() %}{% set mine = (level.settings or {}).get(k) %}<tr><td>{% if k == "settings_password_hash" %}<label for="apw">Set the app's admin password</label>{% else %}{{ labels[k] }}{% endif %}</td><td>
+{% if k == "settings_password_hash" %}<input id="apw" name="app_password" type="password" autocomplete="new-password" minlength="8" maxlength="200" placeholder="blank = keep as it is" style="width:220px">
+<div class="small muted">Now at this level: {{ show(k, mine) if mine is not none else "as above" }}</div>
+<label style="display:inline-block;margin-top:4px;color:inherit"><input type="checkbox" name="app_password_builtin"> Use the built-in password</label>
+{% elif spec[1].__name__ == "bool" %}<select name="s_{{ k }}"><option value="inherit">As above</option><option value="true" {{ "selected" if mine is sameas true }}>Yes</option><option value="false" {{ "selected" if mine is sameas false }}>No</option></select>
+{% elif spec[2] and spec[1].__name__ == "str" %}<select name="s_{{ k }}"><option value="inherit">As above</option>{% for v in spec[2] %}<option value="{{ v }}" {{ "selected" if mine == v }}>{{ value_labels.get(k, {}).get(v, v) }}</option>{% endfor %}</select>
 {% else %}<input name="s_{{ k }}" type="number" min="{{ spec[2][0] }}" max="{{ spec[2][1] }}" value="{{ mine if mine is not none else '' }}" placeholder="as above" style="width:120px">{% endif %}
-</td><td class="muted small">{{ above.settings[k] }}</td></tr>{% endfor %}</table></div>
+</td><td class="muted small">{{ show(k, above.settings[k]) }}</td></tr>{% endfor %}</table></div>
 <button style="margin-top:12px">Save rules</button></div></form>
 {% endif %}
+<div class="card"><h3>Send the rules now</h3><p class="muted small">PCs pick up saved rules by themselves within about 15 seconds while ClearSpeak is running. Use this if a PC seems to have missed a change.</p>
+<form method="post" action="/policies/refresh" onsubmit="return confirm('Ask every PC to fetch its rules now?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt">Refresh rules on all PCs now</button></form></div>
 <div class="card"><h3>Preview what a person gets</h3><form method="get" action="/policies" class="row"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="id" value="{{ sid if scope != 'org' else '' }}">
 <select name="preview"><option value="">Pick a person</option>{% for p in people %}<option value="{{ p.id }}" {{ "selected" if prev and prev.user and prev.user.id == p.id }}>{{ p.name }}</option>{% endfor %}</select><button class="alt">Preview</button></form>
 {% if prev %}<dl class="facts" style="margin-top:12px">{% for f, rule in prev.data.features.items() %}<dt>{{ f | feature }}</dt><dd>{{ {"agent": "Agent chooses", "on": "On, locked", "off": "Off"}[rule.mode] }}</dd>{% endfor %}
-{% for k, v in prev.data.settings.items() %}<dt>{{ labels[k] }}</dt><dd>{{ v }}</dd>{% endfor %}<dt>Policy version</dt><dd>{{ prev.ver }}</dd></dl>{% endif %}</div>
+{% for k, v in prev.data.settings.items() %}<dt>{{ labels[k] }}</dt><dd>{{ show(k, v) }}</dd>{% endfor %}<dt>Policy version</dt><dd>{{ prev.ver }}</dd></dl>{% endif %}</div>
 {% endblock %}

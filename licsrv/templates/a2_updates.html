@@ -5,7 +5,7 @@
 
 <div class="card"><h3>PCs</h3>
 {% if versions %}<p class="muted small">Now running: {% for v, n in versions %}<b>{{ v }}</b> on {{ n }} PC{{ "s" if n != 1 }}{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
-{% if pcs %}<form method="post" action="/updates/pcs" id="pcs"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% if pcs %}<form method="post" action="/updates/pcs" id="pcs" onsubmit="return confirm('Change what the ticked PCs install?')"><input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="row" style="gap:8px;align-items:flex-end;margin-bottom:12px">
  <div><label for="act">For the ticked PCs</label><select id="act" name="action" onchange="document.getElementById('ver').disabled=this.value!=='pin'">
   <option value="pin">Install this version</option><option value="ring">Follow their ring</option><option value="hold">Hold on their current version</option></select></div>
@@ -32,7 +32,7 @@
 
 <div class="card"><h3>Versions</h3>{% if rels %}<div class="tbl"><table><tr><th>Version</th><th>Offered to</th><th>File</th><th>Uploaded</th></tr>
 {% for r in rels %}<tr><td><b>{{ r.version }}</b>{% if r.notes %}<div class="muted small">{{ r.notes }}</div>{% endif %}</td>
-<td><form class="inline" method="post" action="/updates/{{ r.id }}/ring"><input type="hidden" name="csrf" value="{{ csrf }}"><select name="ring" onchange="this.form.submit()" aria-label="Offer {{ r.version }} to">{% for g, label in [("off", "nobody (pinned PCs only)"), ("pilot", "pilot ring"), ("everyone", "everyone")] %}<option value="{{ g }}" {{ "selected" if r.ring == g }}>{{ label }}</option>{% endfor %}</select><noscript><button class="sm">Save</button></noscript></form></td>
+<td><form class="inline" method="post" action="/updates/{{ r.id }}/ring"><input type="hidden" name="csrf" value="{{ csrf }}"><select name="ring" data-was="{{ r.ring }}" onchange="if (confirm('Change who is offered this version?')) { this.form.submit(); } else { this.value = this.dataset.was; }" aria-label="Offer {{ r.version }} to">{% for g, label in [("off", "nobody (pinned PCs only)"), ("pilot", "pilot ring"), ("everyone", "everyone")] %}<option value="{{ g }}" {{ "selected" if r.ring == g }}>{{ label }}</option>{% endfor %}</select><noscript><button class="sm">Save</button></noscript></form></td>
 <td class="small">{{ r.filename }}<div class="mono muted">{{ r.sha256[:16] }}…</div></td><td>{{ r.created_at | day }}</td></tr>{% endfor %}</table></div>
 {% else %}<p class="muted">No versions uploaded yet.</p>{% endif %}</div>
 <script>

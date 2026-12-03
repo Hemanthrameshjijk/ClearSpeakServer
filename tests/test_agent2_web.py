@@ -135,7 +135,7 @@ def test_recordings_rights_and_audit(setup):
     world, agent, owner = setup
     with SessionLocal() as db:
         dev = db.get(Device, agent.dev)
-        pol.save(db, dev.org_id, "org", dev.org_id, {"settings": {"recording": "always"}}, None)
+        pol.save(db, dev.org_id, "org", dev.org_id, {"settings": {"recording": "always", "transcript_upload": True}}, None)
         db.commit()
     blob = b"RIFF....WAVE" + bytes(1000)
     sha = hashlib.sha256(blob).hexdigest()

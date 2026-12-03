@@ -4,8 +4,12 @@ check it and an edited settings file unlocks nothing."""
 
 from __future__ import annotations
 
+import base64
 import copy
+import hashlib
 import json
+import re
+import secrets
 import time
 
 from sqlalchemy import func, select
@@ -19,7 +23,10 @@ PREFIX = "CLNPOL1."
 MODES = ("off", "on", "agent")
 SETTINGS = {
     # name: (default, kind, allowed)
-    "settings_password": (False, bool, None),
+    # The app has always asked for its admin password before opening the full window; True keeps that.
+    "settings_password": (True, bool, None),
+    # "" = the app's built-in admin password; else PBKDF2 (see hash_app_password). Never shown on a page.
+    "settings_password_hash": ("", str, None),
     "can_quit": (True, bool, None),
     "preshift": ("optional", str, ("off", "optional", "required")),
     "recording": ("never", str, ("never", "always", "agent")),
@@ -29,19 +36,61 @@ SETTINGS = {
     "recording_disk_mb": (2048, int, (100, 100000)),
     "update_ring": ("everyone", str, ("pilot", "everyone", "pinned")),
     "show_listen_notice": (True, bool, None),
+    # on = forced on and locked, off = forced off and locked, agent = the agent's own switch.
+    "transcription": ("agent", str, ("agent", "on", "off")),
+    "call_recording": ("agent", str, ("agent", "on", "off")),
 }
 SETTING_LABELS = {
-    "settings_password": "Settings need the admin password",
+    "settings_password": "App settings need the admin password",
+    "settings_password_hash": "App's admin password",
     "can_quit": "Agent can quit ClearSpeak",
     "preshift": "Pre-shift voice check",
-    "recording": "Call recording",
+    "recording": "Send call recordings to this server",
     "transcript_upload": "Send transcripts to this server",
     "log_upload": "Send app logs to this server",
     "outbox_mb": "Offline storage for events (MB)",
     "recording_disk_mb": "Offline storage for recordings (MB)",
     "update_ring": "Update ring",
     "show_listen_notice": "Show \"Supervisor listening\" to the agent",
+    "transcription": "Live transcript on the PC",
+    "call_recording": "Record calls on the PC",
 }
+_LOCKED = {"agent": "Agent chooses", "on": "On, locked", "off": "Off, locked"}
+# Words shown for the str choices (the stored value stays the short word the app reads).
+VALUE_LABELS = {
+    "recording": {"never": "No", "always": "Yes", "agent": "Yes, when the agent records"},
+    "preshift": {"off": "Off", "optional": "Optional", "required": "Required before work"},
+    "update_ring": {"pilot": "Pilot", "everyone": "Everyone", "pinned": "Pinned"},
+    "transcription": _LOCKED,
+    "call_recording": _LOCKED,
+}
+SECRET_SETTINGS = ("settings_password_hash",)
+PBKDF2_ROUNDS = 100000
+_HASH_RE = re.compile(r"pbkdf2-sha256\$100000\$[A-Za-z0-9_-]{22}\$[A-Za-z0-9_-]{43}")
+
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def hash_app_password(password: str, salt: bytes | None = None) -> str:
+    """The app's admin password as the app checks it: pbkdf2-sha256$100000$<salt>$<hash> (base64url, no padding)."""
+    salt = salt if salt is not None else secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ROUNDS, dklen=32)
+    return f"pbkdf2-sha256${PBKDF2_ROUNDS}${_b64(salt)}${_b64(dk)}"
+
+
+def valid_app_password_hash(v: str) -> bool:
+    return v == "" or bool(_HASH_RE.fullmatch(v))
+
+
+def show_value(key: str, v) -> str:
+    """A setting's value in words for the page (the password hash is never shown)."""
+    if key == "settings_password_hash":
+        return "Custom password set" if v else "Built-in password"
+    if isinstance(v, bool):
+        return "Yes" if v else "No"
+    return VALUE_LABELS.get(key, {}).get(v, str(v))
 
 
 def defaults(features: list[str]) -> dict:
@@ -67,6 +116,8 @@ def clean(data: dict) -> dict:
         except (TypeError, ValueError):
             continue
         if kind is str and allowed and v not in allowed:
+            continue
+        if k == "settings_password_hash" and not valid_app_password_hash(v):
             continue
         if kind is int and allowed and not allowed[0] <= v <= allowed[1]:
             continue
@@ -116,6 +167,26 @@ def save(db: Session, org_id: str, scope: str, scope_id: str, data: dict, admin_
     p.updated_at = now()
     db.flush()
     return p
+
+
+def touch(db: Session, org_id: str, user_ids, admin_id: str | None = None) -> int:
+    """Gives these people a policy version above every earlier one without changing their rules. Needed when what applies
+    to them changes without a save (moved to another team, their team removed): the app only takes a policy whose `ver`
+    is higher than the one it has, and the version of the rules that now apply may be lower or the same."""
+    ids = [u for u in dict.fromkeys(user_ids) if u]
+    if not ids:
+        return 0
+    top = (db.scalar(select(func.max(Policy.ver)).where(Policy.org_id == org_id)) or 0) + 1
+    from ..models import now
+
+    for uid in ids:
+        p = db.scalar(select(Policy).where(Policy.org_id == org_id, Policy.scope == "user", Policy.scope_id == uid))
+        if p is None:
+            p = Policy(org_id=org_id, scope="user", scope_id=uid, data={"features": {}, "settings": {}})
+            db.add(p)
+        p.ver, p.updated_by, p.updated_at = top, admin_id, now()
+    db.flush()
+    return top
 
 
 def sign(signer, org_id: str, user_id: str, device_id: str, data: dict, ver: int) -> str:

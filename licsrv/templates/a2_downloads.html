@@ -16,7 +16,7 @@
 <div class="row"><div style="flex:2 1 220px"><label for="nm">Name</label><input id="nm" name="name" required maxlength="120" placeholder="e.g. Floor 2 PCs" style="width:100%"></div>
 <div><label for="tm">Put new people in team</label><select id="tm" name="team_id"><option value="">No team</option>{% for t in team_list %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></div></div>
 <div class="field"><label>Features</label>{{ m.feature_options(features, features) }}</div>
-<div class="row"><div><label for="dy">License length (days)</label><input id="dy" name="days" type="number" min="1" max="400" value="90" style="width:110px"></div>
+<div class="row"><div><label for="dy">License length (days)</label><input id="dy" name="days" type="number" required min="1" max="400" value="90" style="width:110px"></div>
 <div><label for="mu">Most PCs (0 = up to your seats)</label><input id="mu" name="max_uses" type="number" min="0" value="0" style="width:110px"></div>
 <div><label for="vd">Stops working after (days, 0 = never)</label><input id="vd" name="valid_days" type="number" min="0" max="3650" value="0" style="width:110px"></div></div>
 <button style="margin-top:12px">Make installer setting</button></form></div>

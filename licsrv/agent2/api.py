@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import secrets
 import threading
@@ -34,9 +35,18 @@ EVENT_TYPES = {"call.summary", "call.quality", "preshift", "exposure", "perf", "
 MAX_EVENTS = 200
 PART_BYTES = 8 * 1024 * 1024
 LOG_BYTES = 20 * 1024 * 1024
-ONLINE_SECONDS = 90
+ONLINE_SECONDS = 90  # several missed heartbeats (every HEARTBEAT_S) before a PC shows offline
 COMMANDS = ("message", "refresh_policy", "collect_logs", "sign_out", "listen.start", "listen.stop")
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def heartbeat_seconds() -> int:
+    """How often the app should send its heartbeat (the reply's `next_s`): env LICSRV_HEARTBEAT_S, default 10, 5..300."""
+    try:
+        n = int(os.environ.get("LICSRV_HEARTBEAT_S", "10").strip())
+    except ValueError:
+        n = 10
+    return max(5, min(300, n))
 
 
 def hash_token(token: str) -> str:
@@ -271,6 +281,8 @@ def find_or_make_user(db: Session, org_id: str, body: EnrolIn, team_id: str | No
         db.add(WindowsLogin(org_id=org_id, windows_user=win, user_id=user.id))
     if team_id and not db.get(UserTeam, user.id):
         db.add(UserTeam(user_id=user.id, team_id=team_id))
+        db.flush()
+        pol.touch(db, org_id, [user.id])  # the person's other PCs now get the team's rules too
     return user
 
 
@@ -442,7 +454,7 @@ def register(app: FastAPI, issue) -> None:
             cmds.append({"id": c.id, "type": c.type, "args": c.args or {}})
         off = access_off(db, dev, user, org)
         out = {"server_time": int(now.timestamp()), "policy_ver": ver, "commands": [] if off else cmds, "update": None,
-               "access": {"ok": not off, "reason": off}}
+               "access": {"ok": not off, "reason": off}, "next_s": heartbeat_seconds()}
         if off:
             db.commit()
             return out
@@ -523,6 +535,10 @@ def register(app: FastAPI, issue) -> None:
     @app.post("/v2/agent/transcripts")
     async def transcripts(request: Request, db: Session = Depends(get_db)):
         dev, raw = await verify(request, db, 4 * 1024 * 1024)
+        user, org = device_user_org(db, dev)
+        data, _ = pol.effective(db, org, user.id)
+        if not data["settings"].get("transcript_upload", False):
+            raise HTTPException(403, "Sending transcripts is switched off for this person.")
         try:
             d = json.loads(raw)
             cid = safe(str(d["call_id"]), 80)

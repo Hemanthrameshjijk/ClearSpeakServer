@@ -95,11 +95,18 @@ changed settings file cannot unlock anything.
 
     {"v": 1, "org": "<org id>", "uid": "<user id>", "dev": "<device id>", "ver": 17, "iat": 1796000000,
      "features": {"nc": {"mode": "agent", "default": true}, "bvc": {"mode": "on"}, "accent": {"mode": "off"}},
-     "settings": {"settings_password": false, "can_quit": true, "preshift": "optional",
+     "settings": {"settings_password": true, "settings_password_hash": "", "can_quit": true, "preshift": "optional",
                   "recording": "never", "transcript_upload": false, "log_upload": true,
                   "outbox_mb": 50, "recording_disk_mb": 2048, "update_ring": "everyone",
-                  "show_listen_notice": true}}
+                  "show_listen_notice": true, "transcription": "agent", "call_recording": "agent"}}
 
+* `settings_password`: the app's full window needs its admin password (default true, as the app always did).
+  `settings_password_hash`: `""` = the app's built-in password, else
+  `pbkdf2-sha256$100000$<salt>$<hash>` (base64url without padding; 16-byte salt, PBKDF2-HMAC-SHA256, 100000 rounds,
+  32-byte hash of the UTF-8 password). The server never shows it.
+* `transcription` (live transcript on the PC) and `call_recording` (the PC records calls at all): `on` = forced on and
+  locked, `off` = forced off and locked, `agent` = the agent's own switch. `recording` only decides whether recordings
+  are sent to this server (`never`, `always`, `agent` = when the agent records).
 * `mode`: `off` (feature hidden and off), `on` (on and locked), `agent` (the agent's own switch; `default` for a new PC).
   A feature not in the license token is off whatever the policy says.
 * The app verifies the signature with the key that signed its current license token (the last key of the token's `oc`
@@ -143,14 +150,18 @@ Server the app keeps copying logs to its configured shares as before.
 
 ## 5. Heartbeat, live status and commands
 
-`POST /v2/agent/heartbeat` (signed, every 30 s while running)
+`POST /v2/agent/heartbeat` (signed, every `next_s` seconds while running: the last answer's value, 10 by default)
 
     {"state": "ok|in_call|idle|error", "in_call": true, "call_app": "Teams", "features": {"nc": true, "bvc": false,
      "accent": true}, "accent_voice": "male 2", "policy_ver": 17, "outbox": 3, "app_version": "1.4.0",
      "license_exp": 1796000000, "route": "lan"}
 
 -> `{"server_time": ..., "policy_ver": 18, "commands": [{"id": "...", "type": "message", "args": {"text": "..."}}],
-"update": {"version": "1.5.0", "sha256": "...", "size": 123, "notes": "..."} | null}`
+"update": {"version": "1.5.0", "sha256": "...", "size": 123, "notes": "..."} | null, "access": {"ok": true, "reason": ""},
+"next_s": 10}`
+
+`next_s` = env `LICSRV_HEARTBEAT_S` on the server (default 10, kept within 5..300), so a saved policy or a command
+reaches a running PC within about 15 seconds.
 
 A PC is *online* while heartbeats arrive (shown offline after 90 s without one).
 
@@ -179,7 +190,8 @@ Commands (the app runs each once, by id) and their result:
 
 `POST /v2/agent/transcripts` (signed) `{"call_id": "...", "lang": "en", "segments": [{"speaker": "agent|caller",
 "start_ms": 0, "end_ms": 2300, "text": "...", "conf": 0.91}]}` -> `{"stored": true}`. Card numbers, phone numbers,
-emails and 12-digit ids are masked on the PC before upload (the server masks again).
+emails and 12-digit ids are masked on the PC before upload (the server masks again). Refused (403) when the policy's
+`transcript_upload` is false, as recordings are when `recording` is `never`.
 
 ## 8. Live listen
 

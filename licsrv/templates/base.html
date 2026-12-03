@@ -281,6 +281,7 @@ fieldset.step{border:0;margin:0;padding:0;min-width:0} fieldset.step[hidden]{dis
 <main class="content">
 {% if my_org and not admin.must_change_password %}
  {% if my_org.status != "active" %}<div class="note bad">This organisation is switched off. Contact ClearSpeak support.</div>
+ {% elif admin.role in ("supervisor", "auditor") %}{# no subscription details for them #}
  {% elif not st.valid %}<div class="note warn"><span><b>The subscription has ended.</b> New licenses cannot be issued. {% if is_owner %}<a href="{{ '/plan' if onprem else '/billing' }}">{{ "See Plan and licence" if onprem else "Renew on the Billing page" }}</a>{% else %}Ask the owner to renew.{% endif %}</span></div>
  {% elif st.days_left <= 14 %}<div class="note warn"><span>The subscription ends in <b>{{ st.days_left }} days</b>. {% if is_owner %}<a href="{{ '/plan' if onprem else '/billing' }}">{{ "Plan and licence" if onprem else "Renew now" }}</a>{% else %}Ask the owner to renew.{% endif %}</span></div>{% endif %}
 {% endif %}

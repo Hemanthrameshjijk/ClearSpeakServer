@@ -1,12 +1,18 @@
 {% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Dashboard - ClearSpeak{% endblock %}
-{% block head %}<div class="page-head"><div><h1>{{ "ClearSpeak overview" if platform else my_org.name }}</h1>
-<p>{{ "Every organisation using ClearSpeak." if platform else "Seats, licenses and what needs attention this month." }}</p></div>
-<a class="btn" href="{{ '/orgs' if platform else '/licenses/new' }}">{{ "Manage organisations" if platform else "Issue license" }}</a></div>{% endblock %}
-{% block body %}
+{# Supervisors and auditors see no seat, license or subscription figures: those are for the owner and admins. #}
+{% block head %}{% set limited = admin.org_id and admin.role in ("supervisor", "auditor") %}<div class="page-head"><div><h1>{{ "ClearSpeak overview" if platform else my_org.name }}</h1>
+<p>{{ "Every organisation using ClearSpeak." if platform else ("Your agents' pages are in the menu." if limited else "Seats, licenses and what needs attention this month.") }}</p></div>
+{% if not limited %}<a class="btn" href="{{ '/orgs' if platform else '/licenses/new' }}">{{ "Manage organisations" if platform else "Issue license" }}</a>{% endif %}</div>{% endblock %}
+{% block body %}{% set limited = admin.org_id and admin.role in ("supervisor", "auditor") %}
 {% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}
 {% if platform %}
 <div class="grid"><div class="stat"><b>{{ platform.orgs }}</b><span>organisations</span></div><div class="stat"><b>{{ platform.paid_orgs }}</b><span>with a valid subscription</span></div>
 <div class="stat"><b>{{ active }}</b><span>active licenses</span></div><div class="stat"><b>{{ platform.revenue | rupees }}</b><span>received so far</span></div></div>
+{% elif limited %}
+<div class="card"><h3>Your pages</h3><ul class="steps">
+{% if admin.role == "supervisor" %}<li><a href="/live">Live agents</a>: who is online or in a call now.</li>{% else %}<li><a href="/logs">Logs</a>: what the PCs reported.</li>{% endif %}
+<li><a href="/reports">Reports</a>: calls and talk time per agent.</li>
+<li><a href="/recordings">Recordings</a>: recorded calls you may open.</li></ul></div>
 {% else %}
 <div class="card"><div class="seats">
  <div><div class="num">{{ st.used }}<small> / {{ "Unlimited" if st.unlimited else st.seats }}</small></div><div class="muted small" style="margin-top:6px">{{ st.used }} / {{ "Unlimited" if st.unlimited else st.seats }} seats in use</div></div>
@@ -21,10 +27,10 @@
 <li>Ask each person to open ClearSpeak, go to Profile and copy their <b>Device Code</b>.</li>
 <li>Choose <a href="/licenses/new">Issue license</a>, paste the code and send them the license it gives you.</li></ol></div>{% endif %}
 {% endif %}
-<div class="card flush"><div class="card-head"><h3>Licenses ending in the next 30 days</h3>{% if soon %}<span class="chip">{{ soon | length }}</span>{% endif %}</div>
+{% if not limited %}<div class="card flush"><div class="card-head"><h3>Licenses ending in the next 30 days</h3>{% if soon %}<span class="chip">{{ soon | length }}</span>{% endif %}</div>
 {% if soon %}<div class="tbl"><table class="stack"><tr><th>Person</th><th>Ends</th><th class="actions">Renew for</th></tr>
 {% for l in soon %}<tr><td class="person"><b>{{ names.get(l.user_id, "Unknown person") }}</b></td><td data-l="Ends">{{ m.expires(l.expires_at) }}</td>
 <td class="actions"><form class="inline" method="post" action="/licenses/{{ l.id }}/renew"><input type="hidden" name="csrf" value="{{ csrf }}">
 <input name="days" type="number" value="90" min="1" max="400" style="width:84px" aria-label="Days"> <button class="alt sm">Renew</button></form></td></tr>{% endfor %}</table></div>
-{% else %}<div class="empty"><b>Nothing ends this month</b>Licenses that end within 30 days show up here so you can renew them in time.</div>{% endif %}</div>
+{% else %}<div class="empty"><b>Nothing ends this month</b>Licenses that end within 30 days show up here so you can renew them in time.</div>{% endif %}</div>{% endif %}
 {% endblock %}
