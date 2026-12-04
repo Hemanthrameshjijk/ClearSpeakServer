@@ -153,21 +153,28 @@
   // Agent on the left channel, caller on the right (how the PC records). Web Audio puts both sides in both ears (so one
   // earbud or a mono speaker hears the whole call), or one side only. Set up at the first play: a browser allows sound
   // only after a click.
-  var ctx = null, gl, gr;
+  var ctx = null, gl, gr, tried = false;
   function mixer() {
     if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    if (tried) return;  // Web Audio failed once: the plain player keeps playing (stereo)
+    tried = true;
+    var c = null;
     try {
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
-      var src = ctx.createMediaElementSource(au), split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
+      c = new (window.AudioContext || window.webkitAudioContext)();
+      // Once the element feeds this context it plays only through it: keep the context whatever happens next.
+      var src = c.createMediaElementSource(au);
+      ctx = c;
+      var split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
       gl = ctx.createGain(); gr = ctx.createGain(); src.connect(split); split.connect(gl, 0); split.connect(gr, 1);
       gl.connect(merge, 0, 0); gl.connect(merge, 0, 1); gr.connect(merge, 0, 0); gr.connect(merge, 0, 1); merge.connect(ctx.destination);
-    } catch (e) { ctx = null; }
+    } catch (e) { if (!ctx && c) { try { c.close(); } catch (x) {} } }
+    if (ctx && ctx.state === 'suspended') ctx.resume();
   }
   au.addEventListener('play', mixer);
   document.querySelectorAll('#ch button').forEach(function (b) {
     b.onclick = function () {
       mixer();
-      if (!ctx) return;
+      if (!ctx || !gl) return;
       gl.gain.value = b.dataset.v === 'caller' ? 0 : 1; gr.gain.value = b.dataset.v === 'agent' ? 0 : 1;
       document.querySelectorAll('#ch button').forEach(function (x) { x.classList.toggle('on', x === b); });
     };

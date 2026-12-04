@@ -141,3 +141,31 @@ def test_recording_mixed_download_name_and_missing_file(setup):
     path.unlink()
     r = owner.get(f"/recordings/{rid}/audio")
     assert r.status_code == 403 and "no longer on the server" in r.text
+
+
+def test_mix_is_made_once_when_asked_twice_at_once_and_bad_files_say_so(tmp_path):
+    import threading
+
+    import pytest
+
+    src = tmp_path / "long.wav"
+    src.write_bytes(wav([(1, 2)] * 200_000))
+    outs, errs = [], []
+
+    def go():
+        try:
+            outs.append(wavmix.mixed(src))
+        except Exception as e:  # noqa: BLE001
+            errs.append(e)
+
+    ts = [threading.Thread(target=go) for _ in range(4)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert not errs and len(set(outs)) == 1 and len(outs[0].read_bytes()) == 44 + 400_000
+    assert not list(tmp_path.glob("*.part")), "no temporary file left behind"
+    short = tmp_path / "short.wav"
+    short.write_bytes(b"RIFF" + struct.pack("<I", 20) + b"WAVE" + b"fmt " + struct.pack("<I", 4) + b"\x01\x00\x02\x00")
+    with pytest.raises(ValueError):
+        wavmix.mixed(short)

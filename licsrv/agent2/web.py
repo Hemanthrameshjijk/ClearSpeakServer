@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import re
+import struct
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -926,7 +927,7 @@ def register(app: FastAPI, h) -> None:
             if mix and fmt == "wav":
                 try:
                     path = wavmix.mixed(path)
-                except (OSError, ValueError) as e:
+                except (OSError, ValueError, struct.error) as e:
                     h.deny(db, f"Could not make the both-ears copy of this recording ({e}). Download the original instead.")
             # Every play and download is in the audit log; a browser fetches the file in ranges, so only the first one counts.
             if download or request.headers.get("range", "bytes=0-").startswith("bytes=0-"):
