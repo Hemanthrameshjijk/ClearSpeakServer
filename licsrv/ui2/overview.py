@@ -15,7 +15,7 @@ from pathlib import Path
 from fastapi import Request
 from sqlalchemy import func, select
 
-from ..agent2 import api, roles
+from ..agent2 import api, problems, roles
 from ..agent2.models import AgentEvent, AgentFile, AgentLive, Team, UserTeam
 from ..config import settings
 from ..models import CloudLink, Device, License, User
@@ -163,9 +163,9 @@ def build(db, admin, now: datetime | None = None) -> dict:
             if k == "call":
                 per_team[team]["call"] += 1
         if k in ("error", "check"):
-            problem = str(st.get("problem") or "")[:200]
-            text = ("PC error: " + (problem or "reason not sent (update ClearSpeak on this PC)")) if k == "error" else (problem or "Needs attention")
-            attention.append({"kind": k, "who": names.get(d.user_id, "?"), "text": text, "pc": d.id, "uid": d.user_id,
+            why = problems.status(str(st.get("problem") or "")[:200], "error" if k == "error" else "attention")
+            attention.append({"kind": k, "who": names.get(d.user_id, "?"), "text": f"{why['title']}: {why['why']}", "fix": why["fix"],
+                              "pc": d.id, "uid": d.user_id,
                               "action": "Live" if k == "error" else "Message"})
         upd = st.get("update") if isinstance(st.get("update"), dict) else {}
         if upd.get("state") == "failed":

@@ -11,6 +11,7 @@ import re
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -19,7 +20,7 @@ from sqlalchemy import select
 from .. import service, tokens
 from ..config import settings
 from ..models import AdminUser, Device, Org, User
-from . import api, policy as pol, roles
+from . import api, policy as pol, problems, roles, wavmix
 from .models import (AdminScope, AgentCommand, AgentEvent, AgentFile, AgentLive, EnrollToken, ListenSession, Policy, Release, Team, UpdatePin,
                      Transcript, UserTeam)
 
@@ -546,10 +547,35 @@ def register(app: FastAPI, h) -> None:
         try:
             sess = listen_session(db, admin, sid)
             ended = sess.ended_at is not None
+            seq, data = api.LISTEN.after(sid, after)
+            status = "" if data else listen_status(db, sess, sid)
         finally:
             db.close()
-        seq, data = api.LISTEN.after(sid, after)
-        return Response(data, media_type="application/octet-stream", headers={"X-Seq": str(seq), "X-Ended": "1" if ended else "0"})
+        if status.startswith("ended:"):
+            ended = True
+        return Response(data, media_type="application/octet-stream",
+                        headers={"X-Seq": str(seq), "X-Ended": "1" if ended else "0", "X-Status": quote(status.removeprefix("ended:"))})
+
+    def listen_status(db, sess: ListenSession, sid: str) -> str:
+        """Why no sound is coming, in words for the listening page ("ended:" in front when it will not come)."""
+        why = api.LISTEN.ended(sid)
+        if why:
+            return f"ended:The PC stopped sending: {why}."
+        cmd = next((c for c in db.scalars(select(AgentCommand).where(AgentCommand.device_id == sess.device_id, AgentCommand.type == "listen.start",
+                                                                      AgentCommand.created_at >= sess.created_at - timedelta(seconds=5)))
+                    if (c.args or {}).get("session") == sid), None)
+        if cmd is None or cmd.delivered_at is None:
+            lv = db.get(AgentLive, sess.device_id)
+            if not api.is_online(lv):
+                return "The PC is offline. Listening starts when it comes online (within an hour)."
+            return f"Waiting for the PC to pick up the request (it checks in every {api.heartbeat_seconds()} seconds)..."
+        if cmd.done_at is not None and cmd.ok is False:
+            detail = (cmd.detail or "").strip()
+            if detail == "not in a call":
+                return "ended:The PC did not start: the agent is not on a call right now (no call app has the line open). Try again during a call."
+            return f"ended:The PC did not start: {detail or 'no reason sent'}."
+        return "The PC is starting... (no sound yet: nobody is speaking, or the call has not started)"
+
 
     @app.post("/listen/{sid}/stop")
     def listen_stop(sid: str, request: Request, csrf: str = Form("")):
@@ -672,7 +698,7 @@ def register(app: FastAPI, h) -> None:
                     p["dose"] = max(p["dose"], float(b.get("dose_pct") or 0))
                 except (TypeError, ValueError):
                     pass
-            else:
+            elif problems.counts(b):
                 p["errors"] += 1
         rows = []
         for uid, p in per.items():
@@ -739,6 +765,7 @@ def register(app: FastAPI, h) -> None:
         calls, daily = [], defaultdict(lambda: {"calls": 0, "seconds": 0.0, "nc": 0.0, "bvc": 0.0, "accent": 0.0})
         tot = {"calls": 0, "seconds": 0.0, "nc": 0.0, "bvc": 0.0, "accent": 0.0, "pre_ok": 0, "pre_all": 0, "dose": 0.0, "errors": 0}
         voices, apps = defaultdict(float), defaultdict(int)
+        errors = []
         for e in db.scalars(q):
             b = e.body or {}
             if e.type == "call.summary":
@@ -772,8 +799,10 @@ def register(app: FastAPI, h) -> None:
                     tot["dose"] = max(tot["dose"], float(b.get("dose_pct") or 0))
                 except (TypeError, ValueError):
                     pass
-            else:
+            elif problems.counts(b):
                 tot["errors"] += 1
+                if len(errors) < 200:
+                    errors.append({"ts": e.ts, "day": datetime.fromtimestamp(e.ts / 1000, timezone.utc).strftime("%Y-%m-%d"), **problems.event(b)})
         share = lambda b, k: round(100 * b[k] / b["seconds"]) if b["seconds"] else 0
         if export:
             db.close()
@@ -796,6 +825,7 @@ def register(app: FastAPI, h) -> None:
                             "nc": bool(feats.get("nc")), "bvc": bool(feats.get("bvc")), "accent": bool(feats.get("accent")),
                             "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version, "call_app": st.get("call_app", ""),
                             "state": st.get("state", ""), "problem": str(st.get("problem") or "")[:200],
+                            "why": problems.status(str(st.get("problem") or "")[:200], str(st.get("state") or "")),
                             "last": _aware(lv.last_at) if lv else _aware(d.last_seen_at)})
         summary = {"calls": tot["calls"], "hours": hm(tot["seconds"]), "avg": hm(tot["seconds"] / tot["calls"]) if tot["calls"] else "0:00",
                    "nc": share(tot, "nc"), "bvc": share(tot, "bvc"), "accent": share(tot, "accent"),
@@ -807,7 +837,8 @@ def register(app: FastAPI, h) -> None:
         team = (db.get(Team, tid).name if tid and db.get(Team, tid) else "")
         return h.page(request, "a2_report_person.html", {
             "_s": s, "user": user, "team": team, "days": days, "summary": summary, "days_list": day_rows, "calls": calls[:300],
-            "more": max(0, len(calls) - 300), "recs": recs, "pcs": now_pcs, "can_listen": "listen" in roles.rights(db, admin),
+            "more": max(0, len(calls) - 300), "recs": recs, "errors": errors,
+            "can_logs": admin.role != "supervisor", "pcs": now_pcs, "can_listen": "listen" in roles.rights(db, admin),
             "voices": sorted(((v, hm(sec)) for v, sec in voices.items()), key=lambda x: x[0]), "apps": sorted(apps.items(), key=lambda x: -x[1])[:5]})
 
     # ---- recordings ------------------------------------------------------------------------------------------------------
@@ -877,7 +908,9 @@ def register(app: FastAPI, h) -> None:
         return out or None
 
     @app.get("/recordings/{rec_id}/audio")
-    def recording_audio(rec_id: str, request: Request, download: int = 0):
+    def recording_audio(rec_id: str, request: Request, download: int = 0, mix: int = 0):
+        """The recording as stored (agent left, caller right), or with `mix=1` both sides in both ears (a mono copy,
+        made once and kept two days), to play or (`download=1`) to save."""
         s, r = org_session(request)
         if r:
             return r
@@ -885,16 +918,30 @@ def register(app: FastAPI, h) -> None:
         try:
             f = recording(db, admin, rec_id)
             need = "download" if download else "listen"
-            if need not in roles.rights(db, admin) or not Path(f.path).exists():
+            if need not in roles.rights(db, admin):
                 h.deny(db, f"You do not have the right to {need} recordings.")
+            if not f.path or not Path(f.path).exists():
+                h.deny(db, "This recording's file is no longer on the server (deleted by the retention rule, or moved).")
+            path, fmt = Path(f.path), f.fmt
+            if mix and fmt == "wav":
+                try:
+                    path = wavmix.mixed(path)
+                except (OSError, ValueError) as e:
+                    h.deny(db, f"Could not make the both-ears copy of this recording ({e}). Download the original instead.")
             # Every play and download is in the audit log; a browser fetches the file in ranges, so only the first one counts.
             if download or request.headers.get("range", "bytes=0-").startswith("bytes=0-"):
                 h.audit(db, request, admin, "recording_download" if download else "recording_play", "agent_file", f.id)
-            media = {"wav": "audio/wav", "opus": "audio/ogg", "ogg": "audio/ogg", "webm": "audio/webm"}.get(f.fmt, "application/octet-stream")
-            return FileResponse(f.path, media_type=media, filename=f.name if download else None,
+            media = {"wav": "audio/wav", "opus": "audio/ogg", "ogg": "audio/ogg", "webm": "audio/webm"}.get(fmt, "application/octet-stream")
+            return FileResponse(path, media_type=media, filename=download_name(db, admin, f, bool(mix)) if download else None,
                                 content_disposition_type="attachment" if download else "inline")
         finally:
             db.close()
+
+    def download_name(db, admin, f: AgentFile, mixed: bool) -> str:
+        """`<person>_<YYYY-MM-DD_HHMM>_<call id>[_both-ears].<fmt>`: who and when, readable in a Downloads folder."""
+        who = api.safe(names(db, admin.org_id).get(f.user_id, "agent"), 40) or "agent"
+        when = datetime.fromtimestamp(f.start_ms / 1000, timezone.utc).astimezone() if f.start_ms else _aware(f.created_at).astimezone()
+        return f"{who}_{when:%Y-%m-%d_%H%M}_{api.safe(f.call_id or f.id, 40)}{'_both-ears' if mixed else ''}.{f.fmt}"
 
     @app.post("/recordings/{rec_id}/hold")
     def recording_hold(rec_id: str, request: Request, csrf: str = Form("")):
@@ -924,6 +971,7 @@ def register(app: FastAPI, h) -> None:
             if f.legal_hold:
                 return h.go(f"/recordings/{rec_id}", error="This recording is on legal hold.")
             Path(f.path).unlink(missing_ok=True)
+            wavmix.drop(f.path)
             db.delete(f)
             db.commit()
             h.audit(db, request, admin, "recording_delete", "agent_file", rec_id)

@@ -20,7 +20,7 @@
  {% if shown %}<ul class="list-rows al-list">
  {% for a in shown %}<li>
   <span class="tag {{ a.level }}">{{ "Error" if a.level == "bad" else "Check" }}</span>
-  <div class="{{ 'pcell' if a.person }}">{% if a.person %}<span class="avatar">{{ a.initials }}</span>{% endif %}<div style="min-width:0"><b>{{ a.who }} · {{ a.what }}</b><span class="s">{{ a.why }}{% if a.team %} · {{ a.team }}{% endif %}</span></div></div>
+  <div class="{{ 'pcell' if a.person }}">{% if a.person %}<span class="avatar">{{ a.initials }}</span>{% endif %}<div style="min-width:0"><b>{{ a.who }} · {{ a.what }}</b><span class="s">{{ a.why }}{% if a.team %} · {{ a.team }}{% endif %}</span>{% if a.fix %}<span class="s"><b>Fix:</b> {{ a.fix }}</span>{% endif %}</div></div>
   <span class="ago">{{ a.ago }}</span>
   <a class="btn alt sm" href="{{ a.href }}">{{ a.label }}</a>
  </li>{% endfor %}</ul>
@@ -29,7 +29,7 @@
 <div>
  <div class="card">
   <div class="card-head"><h3 class="sec-title">Errors today</h3><span class="aside">Last 24 hours</span></div>
-  {% if today %}<ul class="feed">{% for e in today %}<li><i aria-hidden="true"></i><div><b>{{ e.who }} · {{ e.what }}</b>{% if e.why %}<span class="s">{{ e.why }}</span>{% endif %}</div><small>{{ e.ago }}</small></li>{% endfor %}</ul>
+  {% if today %}<ul class="feed">{% for e in today %}<li><i aria-hidden="true"></i><div><b><span class="tag {{ e.level }}">{{ "Error" if e.level == "bad" else "Warning" }}</span> {{ e.who }} · {{ e.what }}</b>{% if e.why %}<span class="s">{{ e.why }}</span>{% endif %}{% if e.fix %}<span class="s"><b>Fix:</b> {{ e.fix }}</span>{% endif %}{% if admin.role != "supervisor" %}<span class="s"><a href="/logs?type=error&amp;user={{ e.uid }}">In the log</a></span>{% endif %}</div><small>{{ e.ago }}</small></li>{% endfor %}</ul>
   {% if admin.role != "supervisor" %}<p class="small" style="margin:12px 0 0"><a href="/logs?type=error">All error events</a></p>{% endif %}
   {% else %}<p class="muted small" style="margin:0">No error events from {{ "your teams' " if admin.role == "supervisor" }}PCs in the last 24 hours.</p>{% endif %}
  </div>

@@ -3,11 +3,11 @@
 <p style="margin-bottom:10px"><a href="/recordings">Recordings</a></p>
 <div class="page-head"><div><h1>Call by {{ person }}</h1><p>{{ f.start_ms | ms_utc if f.start_ms else f.created_at.strftime("%d %b %Y, %H:%M") }} UTC &middot; {{ f.duration_s | mmss }}</p></div></div>
 {% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}
-<div class="card">{% if "listen" in rights %}<audio id="au" controls preload="metadata" src="/recordings/{{ f.id }}/audio" style="width:100%"></audio>
+<div class="card">{% if "listen" in rights %}<audio id="au" controls preload="metadata" src="/recordings/{{ f.id }}/audio{{ '?mix=1' if f.fmt == 'wav' }}" style="width:100%"></audio>
 <div class="row" style="margin-top:8px"><label>Speed <select id="sp">{% for v in ["0.5", "0.75", "1", "1.25", "1.5", "2"] %}<option value="{{ v }}" {{ "selected" if v == "1" }}>{{ v }}x</option>{% endfor %}</select></label>
 <label>Channels <select id="ch"><option value="both">Both</option><option value="agent">Agent only</option><option value="caller">Caller only</option></select></label></div>
 {% else %}<p class="muted">You do not have the right to listen to recordings.</p>{% endif %}
-<div class="row" style="margin-top:12px">{% if "download" in rights %}<a class="btn alt" href="/recordings/{{ f.id }}/audio?download=1">Download</a>{% endif %}
+<div class="row" style="margin-top:12px">{% if "download" in rights %}{% if f.fmt == "wav" %}<a class="btn alt" href="/recordings/{{ f.id }}/audio?download=1&amp;mix=1">Download (both ears)</a> {% endif %}<a class="btn alt" href="/recordings/{{ f.id }}/audio?download=1">Download (agent left, caller right)</a>{% endif %}
 {% if is_owner or admin.role == "admin" %}<form method="post" action="/recordings/{{ f.id }}/hold"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt">{{ "Remove legal hold" if f.legal_hold else "Legal hold" }}</button></form>{% endif %}
 {% if "delete" in rights and not f.legal_hold %}<form method="post" action="/recordings/{{ f.id }}/delete" onsubmit="return confirm('Delete this recording for good?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="bad">Delete</button></form>{% endif %}</div></div>
 {% if summary %}{% set cs = summary.get("call.summary") or {} %}{% set cq = summary.get("call.quality") or {} %}<div class="card"><h3>About this call</h3><dl class="facts">

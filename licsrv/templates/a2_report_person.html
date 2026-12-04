@@ -8,7 +8,7 @@
 <div class="card"><h3 class="sec-title" style="margin-bottom:12px">Now</h3>
 {% if pcs %}<div class="tbl"><table class="stack"><tr><th>PC</th><th>Status</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Version</th><th>Last seen</th></tr>
 {% for p in pcs %}<tr><td class="mono small">{{ p.code }}…</td>
-<td data-l="Status">{% if not p.online %}<span class="tag">Offline</span>{% elif p.state == "error" %}<span class="tag bad">Error</span>{% if p.problem %}<div class="small">{{ p.problem }}</div>{% endif %}{% elif p.in_call %}<span class="tag ok">In call{{ " (" ~ p.call_app ~ ")" if p.call_app }}</span>{% else %}<span class="tag ok">Online</span>{% endif %}</td>
+<td data-l="Status">{% if not p.online %}<span class="tag">Offline</span>{% elif p.state in ("error", "attention") %}<span class="tag {{ p.why.level }}">{{ p.why.title }}</span><div class="small">{{ p.why.why }}</div><div class="small muted"><b>Fix:</b> {{ p.why.fix }}</div>{% elif p.in_call %}<span class="tag ok">In call{{ " (" ~ p.call_app ~ ")" if p.call_app }}</span>{% else %}<span class="tag ok">Online</span>{% endif %}</td>
 <td data-l="Noise">{{ "On" if p.nc else "Off" }}</td><td data-l="Background voices">{{ "On" if p.bvc else "Off" }}</td>
 <td data-l="Accent">{{ "On" if p.accent else "Off" }}{% if p.accent and p.voice %}<div class="muted small">{{ p.voice }}</div>{% endif %}</td>
 <td data-l="Version">{{ p.version or "?" }}</td>
@@ -19,7 +19,7 @@
 <div class="kpi"><span class="lbl"><i class="ok"></i>Talk time</span><b>{{ summary.hours }}</b><span class="n">h:mm</span></div>
 <div class="kpi"><span class="lbl"><i class="call"></i>Calls</span><b>{{ summary.calls }}</b><span class="n">{{ summary.avg }} each on average</span></div>
 <div class="kpi"><span class="lbl"><i class="call"></i>Talk per working day</span><b>{{ summary.per_day }}</b><span class="n">{{ summary.active_days }} day{{ "s" if summary.active_days != 1 }}</span></div>
-<div class="kpi"><span class="lbl"><i class="{{ 'bad' if summary.errors else 'off' }}"></i>Errors</span><b>{{ summary.errors }}</b><span class="n">reported by the PC</span></div></div>
+<a class="kpi" href="#errors" style="text-decoration:none;color:inherit"><span class="lbl"><i class="{{ 'bad' if summary.errors else 'off' }}"></i>Errors</span><b>{{ summary.errors }}</b><span class="n">reported by the PC{{ " - see below" if summary.errors }}</span></a></div>
 
 <div class="card"><h3 class="sec-title" style="margin-bottom:4px">Features during calls</h3><p class="muted small">Share of talk time each feature was on.</p>
 {% for label, v in [("Noise cancellation", summary.nc), ("Background voice removal", summary.bvc), ("Accent", summary.accent)] %}
@@ -31,6 +31,15 @@ Pre-shift checks passed: {{ summary.preshift }}. Highest hearing dose: {{ summar
 
 {% if days_list %}<div class="card"><h3 class="sec-title" style="margin-bottom:12px">Per day</h3><div class="tbl"><table><tr><th>Day</th><th>Calls</th><th>Talk (h:mm)</th><th>Noise</th><th>Background voices</th><th>Accent</th></tr>
 {% for d in days_list %}<tr><td>{{ d.day }}</td><td>{{ d.calls }}</td><td>{{ d.hours }}</td><td>{{ d.nc }}%</td><td>{{ d.bvc }}%</td><td>{{ d.accent }}%</td></tr>{% endfor %}</table></div></div>{% endif %}
+
+<div class="card flush" id="errors"><div class="card-head" style="padding:18px 22px;margin:0"><h3 class="sec-title">Errors and warnings</h3><span class="aside">Red = error, yellow = warning</span></div>
+{% if errors %}<div class="tbl"><table class="stack"><tr><th>When</th><th>What</th><th>Reason (from the PC)</th><th>How to fix</th><th></th></tr>
+{% for e in errors %}<tr><td><time class="local-ms" data-ms="{{ e.ts }}">{{ e.ts | ms_utc }} UTC</time></td>
+<td data-l="What"><span class="tag {{ e.level }}">{{ "Error" if e.level == "bad" else "Warning" }}</span> {{ e.title }}</td>
+<td data-l="Reason" class="small">{{ e.why or "-" }}</td><td data-l="Fix" class="small">{{ e.fix }}</td>
+<td>{% if can_logs %}<a href="/logs?type=error&amp;user={{ user.id }}&amp;since={{ e.day }}&amp;until={{ e.day }}">In the log</a>{% endif %}</td></tr>{% endfor %}</table></div>
+{% if summary.errors > errors | length %}<p class="muted small" style="padding:0 22px 12px">Showing the newest {{ errors | length }}.</p>{% endif %}
+{% else %}<p class="muted" style="padding:0 22px 18px;margin:0">No errors or warnings from this person's PC in this period.</p>{% endif %}</div>
 
 <div class="card flush">{% if calls %}<div class="tbl"><table class="stack"><tr><th>Call</th><th>Length</th><th>App</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Microphone</th><th></th></tr>
 {% for c in calls %}<tr><td><time class="local-ms" data-ms="{{ c.ts }}">{{ c.ts | ms_utc }} UTC</time></td><td data-l="Length">{{ c.secs | mmss }}</td><td data-l="App">{{ c.apps or "-" }}</td>

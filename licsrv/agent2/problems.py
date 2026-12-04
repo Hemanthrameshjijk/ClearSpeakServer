@@ -1,0 +1,79 @@
+"""What a PC's error events and status problems mean, in words an admin can act on: a level (red = bad, yellow = warn,
+grey = info), a short title, the reason and what to do. Used by Reports, the person report, Overview and Alerts.
+
+An "error" event's body is {"kind": ..., "message": ...} (the app's `server_link::events::error`). Apps before 0.3.4 also
+sent their own start and stop as "error" events (kinds `engine.start` / `engine.stop`): those are notices, not errors,
+and are never counted as errors. A kind this table does not know is shown as a red error with the PC's own message."""
+
+from __future__ import annotations
+
+BAD, WARN, INFO = "bad", "warn", "info"
+
+# kind -> (level, title, fix). The reason is the PC's own message (it says what happened on that PC).
+KINDS: dict[str, tuple[str, str, str]] = {
+    "engine.start": (INFO, "ClearSpeak started", ""),
+    "engine.stop": (INFO, "ClearSpeak was closed", ""),
+    "crash": (BAD, "ClearSpeak crashed",
+              "ClearSpeak restarts by itself. If it happens again, press Collect logs for this PC on Live agents and send them to "
+              "ClearSpeak support."),
+    "recording.caller_silent": (WARN, "Recording: caller side silent",
+                                "The customer was not recorded. On the PC: in ClearSpeak's Speaker tab set Call audio source to none "
+                                "(or switch Call audio off) when eyeBeam plays to the headset; keep automatic call recording on."),
+    "recording.agent_silent": (WARN, "Recording: agent side silent",
+                               "The agent was not recorded. On the PC: unmute ClearSpeak, and pick the headset as ClearSpeak's "
+                               "microphone (not a cable)."),
+    "recording.caller_capture": (BAD, "Recording: could not copy the call app's sound",
+                                 "Windows did not let ClearSpeak copy the call app's sound. The PC needs Windows 10 version 2004 or "
+                                 "later; restart the call app, then ClearSpeak."),
+    "listen.refused": (WARN, "Live listen did not start", "Start listening while the agent is on a call (eyeBeam has the line open)."),
+}
+
+# Status problems a PC reports in its heartbeat (state "error" or "attention"): a phrase in the text -> (title, fix).
+PROBLEMS: list[tuple[str, str, str]] = [
+    ("compatibility", "PC not supported",
+     "Run the compatibility check on the PC (ClearSpeak > Advanced). It needs 64-bit Windows 10/11 and a CPU with AVX2."),
+    ("virtual microphone", "No virtual microphone",
+     "Reinstall ClearSpeak on the PC (the installer adds the ClearSpeak Microphone), or install VB-Cable."),
+    ("accent could not start", "Accent could not start",
+     "Restart ClearSpeak on the PC. If it stays, the PC may be too slow for accent: try Low CPU mode."),
+    ("background voice removal stopped", "Background voice removal stopped",
+     "Restart ClearSpeak on the PC. If it happens often, the PC is too busy: close other programs or use Low CPU mode."),
+    ("microphone sends no sound", "Microphone sends no sound",
+     "Check the headset is plugged in, not muted in Windows, and that Windows privacy settings allow microphone access."),
+    ("pre-shift", "Pre-shift check not done", "Ask the agent to run the pre-shift check in ClearSpeak before the first call."),
+    ("saving cpu", "PC is struggling", "The PC is slow: close other programs, or switch on Low CPU mode in ClearSpeak > Advanced."),
+]
+
+
+def event(body: dict | None) -> dict:
+    """An error event as {"level", "title", "why", "fix", "kind"}."""
+    b = body if isinstance(body, dict) else {}
+    kind = str(b.get("kind") or "")[:60]
+    why = str(b.get("message") or "")[:300]
+    level, title, fix = KINDS.get(kind, (BAD, kind or "Error", ""))
+    if not fix and level != INFO:
+        fix = "Press Collect logs for this PC on Live agents to see what happened around this time."
+    return {"level": level, "title": title, "why": why, "fix": fix, "kind": kind}
+
+
+def counts(body: dict | None) -> bool:
+    """Whether an error event is a real problem (red or yellow), not a start/stop notice."""
+    return event(body)["level"] != INFO
+
+
+def status(problem: str, state: str) -> dict:
+    """A heartbeat problem ("error" or "attention" state) as {"level", "title", "why", "fix"}."""
+    text = (problem or "").strip()
+    level = BAD if state == "error" else WARN
+    low = text.lower()
+    for phrase, title, fix in PROBLEMS:
+        if phrase in low:
+            return {"level": level, "title": title, "why": text, "fix": fix}
+    if not text:
+        if state == "error":
+            return {"level": level, "title": "PC error", "why": "The PC did not say why (ClearSpeak older than 0.3.4).",
+                    "fix": "Update ClearSpeak on this PC, or press Collect logs for this PC on Live agents."}
+        return {"level": level, "title": "Needs attention", "why": "The PC did not say why (ClearSpeak older than 0.3.4).",
+                "fix": "Usually a pre-shift check not done, or a slow PC. Update ClearSpeak on this PC to see the reason."}
+    return {"level": level, "title": "PC error" if state == "error" else "Needs attention", "why": text,
+            "fix": "Press Collect logs for this PC on Live agents to see what happened."}

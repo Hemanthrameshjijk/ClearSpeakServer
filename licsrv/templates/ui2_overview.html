@@ -25,7 +25,7 @@ td.num,th.num{text-align:right}
 <div class="kpis">
  {% call tile("/live") %}<div class="lbl"><i class="call"></i>In a call</div><b>{{ ov.counts.call }}</b><span class="n">of {{ ov.online }} online</span>{% endcall %}
  {% call tile("/live") %}<div class="lbl"><i class="ok"></i>Online, ready</div><b>{{ ov.counts.online }}</b><span class="n">waiting for a call</span>{% endcall %}
- {% call tile("/live") %}<div class="lbl"><i class="warn"></i>Need attention</div><b>{{ ov.attn }}</b><span class="n">{% if ov.attn %}{{ ov.counts.error }} error{{ "s" if ov.counts.error != 1 }}, {{ ov.counts.check }} warning{{ "s" if ov.counts.check != 1 }}{% else %}all PCs fine{% endif %}</span>{% endcall %}
+ {% call tile("/alerts") %}<div class="lbl"><i class="warn"></i>Need attention</div><b>{{ ov.attn }}</b><span class="n">{% if ov.attn %}{{ ov.counts.error }} error{{ "s" if ov.counts.error != 1 }}, {{ ov.counts.check }} warning{{ "s" if ov.counts.check != 1 }}{% else %}all PCs fine{% endif %}</span>{% endcall %}
  {% call tile("/live") %}<div class="lbl"><i class="off"></i>Offline</div><b>{{ ov.counts.offline }}</b><span class="n">no heartbeat for 90 s</span>{% endcall %}
  {% call tile("") %}<div class="lbl">Calls today</div><b>{{ "{:,}".format(ov.calls_today) }}</b><span class="n">{{ ov.talk_today }} talk time</span>{% endcall %}
  {% if not ov.limited and st %}<div class="kpi"><div class="lbl">Seats</div>
@@ -55,7 +55,7 @@ td.num,th.num{text-align:right}
  <div class="card"><div class="card-head"><h3 class="sec-title">Needs attention</h3>{% if ov.attention %}<span class="tag warn">{{ ov.attention | length }}</span>{% endif %}</div>
   {% if ov.attention %}<ul class="list-rows ov-attn">
   {% for a in ov.attention %}<li><span class="tag {{ 'bad' if a.kind == 'error' else 'warn' }}">{{ "Error" if a.kind == "error" else "Check" }}</span>
-   <div><b>{{ a.who }}</b><span class="s">{{ a.text }}</span></div>
+   <div><b>{{ a.who }}</b><span class="s">{{ a.text }}</span>{% if a.fix %}<span class="s"><b>Fix:</b> {{ a.fix }}</span>{% endif %}</div>
    {% if a.href %}<a class="btn alt sm" href="{{ a.href }}">{{ a.action }}</a>{% else %}<span></span>{% endif %}</li>{% endfor %}
   </ul>{% else %}<p class="muted" style="margin:0">Nothing needs attention now: no PC reports an error or a warning{% if not ov.limited %}, and no licence ends in the next 14 days{% endif %}.</p>{% endif %}
  </div>

@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from .. import service
-from ..agent2 import api, roles
+from ..agent2 import api, problems, roles
 from ..agent2.models import AgentEvent, AgentLive, Team, UserTeam
 from ..models import CloudLink, Device, License, Org, User
 from .common import initials, org_session
@@ -75,8 +75,8 @@ def collect(db, admin, app) -> dict:
 
     items: list[dict] = []
 
-    def add(kind, level, who, what, why, label, href, when=None, uid=""):
-        items.append({"kind": kind, "level": level, "who": who, "what": what, "why": why, "label": label, "href": href,
+    def add(kind, level, who, what, why, label, href, when=None, uid="", fix=""):
+        items.append({"kind": kind, "level": level, "who": who, "what": what, "why": why, "fix": fix, "label": label, "href": href,
                       "ago": _ago(when, now) if when else "", "person": bool(uid), "initials": initials(who),
                       "team": teams.get(member.get(uid, ""), "") if uid else ""})
 
@@ -90,11 +90,9 @@ def collect(db, admin, app) -> dict:
         last = _aware(lv.last_at) if lv else _aware(d.last_seen_at)
         label, href = pc_link(d.user_id, d.id)
         if api.is_online(lv):
-            if st.get("state") == "error":
-                add("pc", "bad", who, "PC error", str(st.get("problem") or "Reason not sent")[:200], label, href, last, d.user_id)
-            elif st.get("state") == "attention":
-                add("attention", "warn", who, "Needs attention", str(st.get("problem") or "The PC asks for a look")[:200], label, href, last,
-                    d.user_id)
+            if st.get("state") in ("error", "attention"):
+                w = problems.status(str(st.get("problem") or "")[:200], st["state"])
+                add("pc" if st["state"] == "error" else "attention", w["level"], who, w["title"], w["why"], label, href, last, d.user_id, w["fix"])
             try:
                 waiting = int(st.get("outbox") or 0)
             except (TypeError, ValueError):
@@ -134,10 +132,11 @@ def collect(db, admin, app) -> dict:
                 continue
             if pct > dose.get(e.user_id, (0.0, 0))[0]:
                 dose[e.user_id] = (pct, e.ts)
-        elif len(today) < 20:
+        elif len(today) < 20 and problems.counts(b):
             when = datetime.fromtimestamp(e.ts / 1000, timezone.utc)
-            today.append({"who": names.get(e.user_id, "?"), "what": str(b.get("kind") or "Error")[:60],
-                          "why": str(b.get("message") or "")[:200], "ago": _ago(when, now)})
+            w = problems.event(b)
+            today.append({"who": names.get(e.user_id, "?"), "what": w["title"], "why": w["why"], "fix": w["fix"], "level": w["level"],
+                          "uid": e.user_id, "ago": _ago(when, now)})
     for uid, (pct, ts) in dose.items():
         if pct >= DOSE_PCT:
             add("dose", "warn", names.get(uid, "?"), "Hearing dose", f"{pct:.0f}% of the safe daily limit", "Report", f"/reports/person/{uid}",

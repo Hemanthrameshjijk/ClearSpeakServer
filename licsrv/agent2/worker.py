@@ -11,6 +11,8 @@ from pathlib import Path
 from sqlalchemy import delete, select
 
 from ..config import settings
+from . import wavmix
+from .api import data_dir
 from .models import AgentCommand, AgentEvent, AgentFile, AgentNonce, ListenSession, Transcript
 
 
@@ -27,9 +29,11 @@ def sweep(db, now: datetime | None = None) -> dict:
         for f in db.scalars(q):
             if f.path:
                 Path(f.path).unlink(missing_ok=True)
+                wavmix.drop(f.path)
             db.delete(f)
             files += 1
     out["files"] = files
+    out["mixes"] = wavmix.sweep(data_dir() / "recordings", now.timestamp())
     held = select(AgentFile.call_id).where(AgentFile.legal_hold.is_(True))
     out["transcripts"] = db.execute(delete(Transcript).where(Transcript.created_at < now - timedelta(days=settings.keep_transcripts_days),
                                                              Transcript.call_id.not_in(held))).rowcount

@@ -1,35 +1,48 @@
 {% extends "base.html" %}{% block title %}Listening - ClearSpeak{% endblock %}
-{% block head %}<div class="page-head"><div><h1>Listening to {{ person }}</h1><p>Live, about a second behind. Left = the agent as the caller hears them, right = the caller. Nothing is recorded. The agent sees "Supervisor listening" unless the policy turns that off.</p></div></div>{% endblock %}
+{% block head %}<div class="page-head"><div><h1>Listening to {{ person }}</h1><p>Live, about a second behind. Both sides in both ears by default; untick it for the agent on the left and the caller on the right. Nothing is recorded. The agent sees "Supervisor listening" unless the policy turns that off.</p></div></div>{% endblock %}
 {% block body %}
 <div class="card" style="max-width:640px">
-<p id="st" class="muted">Waiting for the PC to start sending (it checks in every 30 seconds)...</p>
+<p id="st" class="muted">Waiting for the PC to pick up the request...</p>
 <div class="row"><button type="button" id="go">Start sound</button>
+<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="mix" checked> Both sides in both ears</label>
 <form method="post" action="/listen/{{ sess.id }}/stop"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="bad">Stop listening</button></form></div>
-<p class="muted small" style="margin-top:12px">Your browser needs a click before it may play sound: press <b>Start sound</b>.</p></div>
+<p class="muted small" style="margin-top:12px">Your browser needs a click before it may play sound: press <b>Start sound</b>. Untick <b>Both sides in both ears</b> to hear the agent on the left and the caller on the right.</p></div>
 <script>
 (function () {
-  var RATE = 16000, seq = 0, ctx = null, when = 0, st = document.getElementById('st'), ended = false;
+  // The PC sends 0.5 s of sound about every 0.5 s. Sound is played ~0.6 s behind what arrives; when more than 1.5 s
+  // has piled up (a slow network, or the tab was in the background) the old part is skipped, so the delay never grows.
+  var RATE = 16000, seq = -1, ctx = null, when = 0, st = document.getElementById('st'), ended = false, heard = 0;
+  var LEAD = 0.6, MAX_BEHIND = 1.5, mix = document.getElementById('mix');
   document.getElementById('go').onclick = function () {
     if (!ctx) { ctx = new (window.AudioContext || window.webkitAudioContext)(); }
-    ctx.resume(); this.disabled = true;
+    ctx.resume(); this.disabled = true; when = 0;
   };
   function play(buf) {
     if (!ctx || buf.byteLength < 4) return;
-    var pcm = new Int16Array(buf), frames = pcm.length / 2, ab = ctx.createBuffer(2, frames, RATE);
-    var l = ab.getChannelData(0), r = ab.getChannelData(1);
-    for (var i = 0; i < frames; i++) { l[i] = pcm[2 * i] / 32768; r[i] = pcm[2 * i + 1] / 32768; }
+    var pcm = new Int16Array(buf), frames = pcm.length >> 1, keep = Math.round(MAX_BEHIND * RATE), from = 0;
+    if (frames > keep) { from = frames - keep; }  // too much at once: only the newest part
+    var n = frames - from, ab = ctx.createBuffer(2, n, RATE), l = ab.getChannelData(0), r = ab.getChannelData(1), both = mix.checked;
+    for (var i = 0; i < n; i++) {
+      var a = pcm[2 * (from + i)] / 32768, c = pcm[2 * (from + i) + 1] / 32768;
+      if (both) { var m = Math.max(-1, Math.min(1, a + c)); l[i] = m; r[i] = m; } else { l[i] = a; r[i] = c; }
+    }
+    var now = ctx.currentTime;
+    if (when < now + 0.05 || when > now + LEAD + MAX_BEHIND) when = now + LEAD;  // ran dry, or too far behind: start over
     var src = ctx.createBufferSource(); src.buffer = ab; src.connect(ctx.destination);
-    var now = ctx.currentTime; if (when < now + 0.2) when = now + 0.4;
     src.start(when); when += ab.duration;
   }
   function poll() {
     if (ended) return;
     fetch('/listen/{{ sess.id }}/audio?after=' + seq, {credentials: 'same-origin'}).then(function (r) {
       if (!r.ok) { st.textContent = 'This session has ended.'; ended = true; return null; }
-      var s = parseInt(r.headers.get('X-Seq') || '0', 10);
-      if (r.headers.get('X-Ended') === '1') { st.textContent = 'This session has ended.'; ended = true; }
-      return r.arrayBuffer().then(function (b) { if (b.byteLength) { seq = s; st.textContent = 'Listening.'; play(b); } });
-    }).catch(function () {}).then(function () { setTimeout(poll, 400); });
+      var s = parseInt(r.headers.get('X-Seq') || '-1', 10), why = decodeURIComponent(r.headers.get('X-Status') || '');
+      if (r.headers.get('X-Ended') === '1') { st.textContent = why || 'This session has ended.'; ended = true; }
+      return r.arrayBuffer().then(function (b) {
+        if (b.byteLength) { seq = s; heard = Date.now(); st.textContent = ctx ? 'Listening.' : 'Sound is arriving: press Start sound.'; play(b); }
+        else if (!ended && why && Date.now() - heard > 3000) { st.textContent = why; }
+      });
+    }).catch(function () { if (Date.now() - heard > 3000) st.textContent = 'This browser lost contact with the Admin Server; trying again...'; })
+      .then(function () { setTimeout(poll, 400); });
   }
   poll();
 })();

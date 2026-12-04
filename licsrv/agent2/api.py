@@ -95,12 +95,22 @@ class ListenBuffers:
         self._lock = threading.Lock()
         self._chunks: dict[str, deque] = {}
         self._touched: dict[str, float] = {}
+        self._ended: dict[str, str] = {}  # why the PC stopped sending (from ClearSpeak 0.3.4)
 
     def push(self, session: str, seq: int, data: bytes) -> None:
         with self._lock:
             q = self._chunks.setdefault(session, deque(maxlen=40))
             q.append((seq, data))
             self._touched[session] = time.time()
+
+    def end(self, session: str, why: str) -> None:
+        with self._lock:
+            self._ended[session] = why
+            self._touched[session] = time.time()
+
+    def ended(self, session: str) -> str:
+        with self._lock:
+            return self._ended.get(session, "")
 
     def after(self, session: str, seq: int) -> tuple[int, bytes]:
         with self._lock:
@@ -114,6 +124,13 @@ class ListenBuffers:
         with self._lock:
             self._chunks.pop(session, None)
             self._touched.pop(session, None)
+            self._ended.pop(session, None)
+            # Sessions nobody stopped (the browser was closed): forgotten after an hour.
+            old = time.time() - 3600
+            for k in [k for k, t in self._touched.items() if t < old]:
+                self._chunks.pop(k, None)
+                self._touched.pop(k, None)
+                self._ended.pop(k, None)
 
 
 LISTEN = ListenBuffers()
@@ -568,11 +585,14 @@ def register(app: FastAPI, issue) -> None:
 
     # ---- 8. live listen ---------------------------------------------------------------------------------------------------
     @app.post("/v2/agent/listen/{session}")
-    async def listen_audio(session: str, request: Request, seq: int = 0, db: Session = Depends(get_db)):
+    async def listen_audio(session: str, request: Request, seq: int = 0, end: str = "", db: Session = Depends(get_db)):
         dev, raw = await verify(request, db, 256 * 1024)
         s = db.get(ListenSession, session)
         db.commit()
         if not s or s.device_id != dev.id or s.ended_at is not None:
+            return {"continue": False}
+        if end:  # the PC stopped sending, and says why (the call ended, the server could not be reached...)
+            LISTEN.end(session, end[:200])
             return {"continue": False}
         LISTEN.push(session, seq, raw)
         return {"continue": True}

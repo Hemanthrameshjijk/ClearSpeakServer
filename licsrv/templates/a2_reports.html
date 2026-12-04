@@ -41,7 +41,7 @@
   {% for k in ("nc", "bvc", "accent") %}<td data-l="{{ k | feature_short }}"><div class="share"><span class="pbar{{ ' warn' if 0 < r[k] < 80 }}"><i style="width:{{ r[k] }}%"></i></span><span>{{ r[k] }}%</span></div></td>{% endfor %}
   <td data-l="Pre-shift">{% if r.pre_all %}{% if r.pre_ok == r.pre_all %}Passed {{ r.preshift }}{% else %}Missed {{ r.pre_all - r.pre_ok }} <span class="muted small">({{ r.preshift }})</span>{% endif %}{% else %}-{% endif %}</td>
   <td data-l="Hearing dose">{% if r.dose >= 100 %}<span class="tag bad">{{ r.dose }}%</span>{% elif r.dose >= 80 %}<span class="tag warn">{{ r.dose }}%</span>{% else %}{{ r.dose }}%{% endif %}</td>
-  <td data-l="Errors">{{ r.errors }}</td></tr>{% endfor %}</tbody></table></div>
+  <td data-l="Errors">{% if r.errors %}<a class="tag bad" href="/reports/person/{{ r.uid }}?days={{ days }}#errors" title="See which errors, why, and how to fix them">{{ r.errors }}</a>{% else %}0{% endif %}</td></tr>{% endfor %}</tbody></table></div>
   <p class="muted small" id="rep-rows-none" hidden style="padding:12px 22px">No agent with that name.</p>
  {% else %}<div class="empty"><b>No calls in this period</b>Reports fill in once ClearSpeak on agents' PCs sends its call summaries to this server.</div>{% endif %}
 </div>

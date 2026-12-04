@@ -33,7 +33,8 @@
 <div class="page-head"><div><h1>Call by {{ person }}</h1>
 <p>{% if c.ts %}<time class="when" data-ms="{{ c.ts }}">{{ c.ts | ms_utc }} UTC</time>{% else %}Time not known{% endif %}{% if c.secs %} &middot; {{ c.secs // 60 }} min {{ c.secs % 60 }} s{% endif %}{% if team %} &middot; {{ team }}{% endif %}{% if c.apps %} &middot; {{ c.apps }}{% endif %}</p></div>
 <div class="acts">
-{% if c.audio and "download" in rights %}<a class="btn alt" href="/recordings/{{ c.rec.id }}/audio?download=1"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download</a>{% endif %}
+{% if c.audio and "download" in rights and c.rec.fmt == "wav" %}<a class="btn alt" href="/recordings/{{ c.rec.id }}/audio?download=1&amp;mix=1" title="Both sides in both ears: for any player, one earbud or a phone"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download (both ears)</a>{% endif %}
+{% if c.audio and "download" in rights %}<a class="btn alt" href="/recordings/{{ c.rec.id }}/audio?download=1" title="As recorded: agent on the left, caller on the right"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download (agent left, caller right)</a>{% endif %}
 {% if c.rec and can_manage %}<form method="post" action="/recordings/{{ c.rec.id }}/hold" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>{{ "Remove legal hold" if c.hold else "Legal hold" }}</button></form>
 {% elif c.hold %}<span class="tag warn">Legal hold</span>{% endif %}
 {% if c.rec and can_delete and not c.hold %}<form method="post" action="/recordings/{{ c.rec.id }}/delete" class="inline" onsubmit="return confirm('Delete this recording for good? The summary and transcript stay.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt" style="color:var(--bad);border-color:var(--bad-bg)">Delete</button></form>{% endif %}
@@ -149,16 +150,24 @@
   document.querySelectorAll('#sp button').forEach(function (b) {
     b.onclick = function () { au.playbackRate = parseFloat(b.dataset.v); document.querySelectorAll('#sp button').forEach(function (x) { x.classList.toggle('on', x === b); }); };
   });
-  // Agent on the left channel, caller on the right (how the PC records); Web Audio mutes one side.
+  // Agent on the left channel, caller on the right (how the PC records). Web Audio puts both sides in both ears (so one
+  // earbud or a mono speaker hears the whole call), or one side only. Set up at the first play: a browser allows sound
+  // only after a click.
   var ctx = null, gl, gr;
+  function mixer() {
+    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      var src = ctx.createMediaElementSource(au), split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
+      gl = ctx.createGain(); gr = ctx.createGain(); src.connect(split); split.connect(gl, 0); split.connect(gr, 1);
+      gl.connect(merge, 0, 0); gl.connect(merge, 0, 1); gr.connect(merge, 0, 0); gr.connect(merge, 0, 1); merge.connect(ctx.destination);
+    } catch (e) { ctx = null; }
+  }
+  au.addEventListener('play', mixer);
   document.querySelectorAll('#ch button').forEach(function (b) {
     b.onclick = function () {
-      if (!ctx) {
-        ctx = new (window.AudioContext || window.webkitAudioContext)();
-        var src = ctx.createMediaElementSource(au), split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
-        gl = ctx.createGain(); gr = ctx.createGain(); src.connect(split); split.connect(gl, 0); split.connect(gr, 1);
-        gl.connect(merge, 0, 0); gl.connect(merge, 0, 1); gr.connect(merge, 0, 0); gr.connect(merge, 0, 1); merge.connect(ctx.destination);
-      }
+      mixer();
+      if (!ctx) return;
       gl.gain.value = b.dataset.v === 'caller' ? 0 : 1; gr.gain.value = b.dataset.v === 'agent' ? 0 : 1;
       document.querySelectorAll('#ch button').forEach(function (x) { x.classList.toggle('on', x === b); });
     };
