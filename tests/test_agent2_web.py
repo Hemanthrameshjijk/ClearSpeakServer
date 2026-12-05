@@ -269,7 +269,8 @@ def test_pc_problems_are_kept_with_when_they_were_fixed(setup):
     assert "PC is struggling" in page and "Still now" in page and "1 still now" in page
     beat(state="ok")
     with SessionLocal() as db:
-        kinds = [e.type for e in db.query(AgentEvent).filter(AgentEvent.device_id == agent.dev).order_by(AgentEvent.ts)]
+        kinds = [e.type for e in db.query(AgentEvent).filter(AgentEvent.device_id == agent.dev, AgentEvent.type.like("status.%"))
+                 .order_by(AgentEvent.ts)]
     assert kinds == ["status.problem", "status.cleared"], "one problem (step 1 -> 2 is the same), then fixed"
     assert "Online, no problem" in owner.get(f"/reports/person/{uid}?part=now").text
     page = owner.get(f"/reports/person/{uid}").text
@@ -308,6 +309,54 @@ def test_person_report_daily_weekly_monthly(setup):
     assert rows[0].startswith("month,calls,talk minutes") and "monthly" in csv.headers["content-disposition"]
     assert sum(int(r.split(",")[1]) for r in rows[1:]) == 3 and sum(int(r.split(",")[8]) for r in rows[1:]) == 1
     assert "ClearSpeak crashed" not in owner.get(f"/reports/person/{uid}?days=30").text, "older than the period"
+
+
+def test_person_history_lists_everything_that_happened(setup):
+    """The History section: calls, checks, hearing dose, start/stop, errors, problems started and fixed, version updates,
+    failed updates, the PC connecting, and (owner only, as the audit log) what admins did, newest first, with filters,
+    "show more" and a CSV."""
+    import time as _t
+    world, agent, owner = setup
+    now = int(_t.time() * 1000)
+    with SessionLocal() as db:
+        uid = db.get(Device, agent.dev).user_id
+    agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "app_version": "0.3.3"})
+    agent.call("POST", "/v2/agent/events", {"events": [
+        {"id": "h1", "seq": 1, "type": "error", "ts": now - 50_000, "body": {"kind": "engine.start", "message": "ClearSpeak 0.3.3 started"}},
+        {"id": "h2", "seq": 2, "type": "preshift", "ts": now - 40_000, "body": {"verdict": "good", "speech_db": -20, "accent_ready": True}},
+        {"id": "h3", "seq": 3, "type": "call.summary", "ts": now - 30_000, "body": {"call_id": "k1", "duration_s": 272, "apps": ["eyeBeam.exe"],
+                                                                                  "features_pct": {"nc": 100, "bvc": 0, "accent": 50}}},
+        {"id": "h4", "seq": 4, "type": "exposure", "ts": now - 20_000, "body": {"dose_pct": 85, "listen_minutes": 240, "shocks_blocked": 2}},
+        {"id": "h5", "seq": 5, "type": "inventory", "ts": now - 60_000, "body": {"hostname": "DESK-7", "windows_user": "ACME\ravi",
+                                                                               "app_version": "0.3.3"}}]})
+    agent.call("POST", "/v2/agent/heartbeat", {"state": "attention", "problem": "pre-shift check not done", "app_version": "0.3.3"})
+    agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "app_version": "0.3.4"})
+    agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "app_version": "0.3.4", "update": {"state": "failed", "version": "0.3.5",
+                                                                                                "error": "disk full"}})
+    agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "app_version": "0.3.4", "update": {"state": "failed", "version": "0.3.5",
+                                                                                                "error": "disk full"}})
+    owner.post(f"/live/{agent.dev}/command", data={"csrf": csrf(owner, "/live"), "type": "message", "text": "Hello Ravi"})
+    page = owner.get(f"/reports/person/{uid}").text
+    hist = page.split('id="history"')[1].split('<div class="card flush">')[0]
+    for words in ("ClearSpeak started", "Pre-shift check: Good", "accent ready", "Call, 4:32", "eyeBeam.exe", "accent 50%",
+                  "Hearing dose 85%", "2 loud sounds blocked", "DESK-7", "Problem started: Pre-shift check not done", "Fixed: Pre-shift check not done",
+                  "ClearSpeak updated to 0.3.4", "was 0.3.3", "Update to 0.3.5 failed", "disk full", "Hello Ravi", "Admin actions"):
+        assert words in hist, words
+    assert hist.count("Update to 0.3.5 failed") == 1, "a failure is noted once, not at every heartbeat"
+    assert hist.index("Fixed: Pre-shift") < hist.index("Problem started: Pre-shift") < hist.index("Call, 4:32"), "newest first"
+    only = owner.get(f"/reports/person/{uid}?hk=problems").text.split('id="history"')[1].split('<div class="card flush">')[0]
+    assert "Fixed: Pre-shift" in only and "Call, 4:32" not in only and "Hearing dose" not in only
+    short = owner.get(f"/reports/person/{uid}?hn=1").text
+    assert "Show more" not in short and "Hello Ravi" in short, "at least 50 are shown, and there are fewer here"
+    csv = owner.get(f"/reports/person/{uid}?export=4").text.splitlines()
+    assert csv[0] == "time (UTC),kind,level,what,details" and any("Call, 4:32" in r for r in csv)
+    sup = add_signin(world, "supervisor")
+    with SessionLocal() as db:
+        db.get(AdminScope, db.query(AdminUser).filter(AdminUser.email == "supervisor@example.com").one().id).team_ids = []
+        db.commit()
+    r = sup.get(f"/reports/person/{uid}")
+    if r.status_code == 200:
+        assert "Hello Ravi" not in r.text and "Admin actions" not in r.text, "the audit log is the owner's"
 
 
 def test_supervisor_sees_only_own_teams_and_no_license_pages(setup):

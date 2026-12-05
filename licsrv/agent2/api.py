@@ -210,6 +210,12 @@ REENROL_REASON = "enrolled again on the same PC"
 UPDATE_PREFIX = "CLNUPD1."
 
 
+def server_event(db: Session, dev: Device, etype: str, when: datetime, body: dict, after_ms: int = 0) -> None:
+    """An event the server makes from what it sees (not sent by the PC; a PC cannot send these types, see EVENT_TYPES)."""
+    db.add(AgentEvent(id=f"srv-{secrets.token_hex(12)}", org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, seq=0, type=etype,
+                      ts=int(when.timestamp() * 1000) + after_ms, body=body))
+
+
 def problem_of(state: dict | None) -> tuple[str, str] | None:
     """The problem a heartbeat reports, as (state, text), or None while the PC is fine."""
     st = state if isinstance(state, dict) else {}
@@ -230,13 +236,10 @@ def record_problem_change(db: Session, dev: Device, was: tuple[str, str] | None,
     Made here (server clock); a PC cannot send these types itself (see EVENT_TYPES)."""
     if was == now_p or (was and now_p and _same_problem(was, now_p)):
         return
-    ts = int(now.timestamp() * 1000)
     if was is not None:
-        db.add(AgentEvent(id=f"srv-{secrets.token_hex(12)}", org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, seq=0,
-                          type="status.cleared", ts=ts, body={"state": was[0], "problem": was[1]}))
+        server_event(db, dev, "status.cleared", now, {"state": was[0], "problem": was[1]})
     if now_p is not None:
-        db.add(AgentEvent(id=f"srv-{secrets.token_hex(12)}", org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, seq=0,
-                          type="status.problem", ts=ts + (1 if was is not None else 0), body={"state": now_p[0], "problem": now_p[1]}))
+        server_event(db, dev, "status.problem", now, {"state": now_p[0], "problem": now_p[1]}, 1 if was is not None else 0)
 
 
 def release_kind(r: Release) -> str:
@@ -484,11 +487,17 @@ def register(app: FastAPI, issue) -> None:
             live = AgentLive(device_id=dev.id, org_id=dev.org_id, user_id=dev.user_id)
             db.add(live)
         was = problem_of(live.state)
+        was_upd = (live.state or {}).get("update") if isinstance((live.state or {}).get("update"), dict) else {}
         live.last_at, live.ip, live.user_id = now, security.client_ip(request), dev.user_id
         live.state = {k: v for k, v in list(state.items())[:30] if isinstance(v, (str, int, float, bool, dict, list, type(None)))}
         dev.last_seen_at, dev.last_ip = now, live.ip
         if isinstance(state.get("app_version"), str) and state["app_version"]:
+            if dev.app_version and dev.app_version != state["app_version"][:40]:
+                server_event(db, dev, "app.version", now, {"from": dev.app_version, "to": state["app_version"][:40]})
             dev.app_version = state["app_version"][:40]
+        upd = state.get("update") if isinstance(state.get("update"), dict) else {}
+        if upd.get("state") == "failed" and (was_upd.get("state") != "failed" or was_upd.get("version") != upd.get("version")):
+            server_event(db, dev, "update.failed", now, {"version": str(upd.get("version") or "")[:40], "error": str(upd.get("error") or "")[:200]})
         record_problem_change(db, dev, was, problem_of(live.state), now)
         user, org = device_user_org(db, dev)
         data, ver = pol.effective(db, org, user.id)

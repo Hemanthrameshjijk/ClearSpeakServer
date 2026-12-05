@@ -57,7 +57,9 @@ def test_reports_count_only_real_errors_and_the_person_report_lists_them(setup):
     page = owner.get(f"/reports/person/{uid}").text
     assert 'id="errors"' in page and "ClearSpeak crashed" in page and "panicked at audio.rs" in page
     assert "Recording: caller side silent" in page and "Call audio source" in page and 'class="tag warn"' in page
-    assert "ClearSpeak started" not in page and "/logs?type=error&amp;user=" in page
+    errs = page.split('id="errors"')[1].split('id="history"')[0]
+    assert "ClearSpeak started" not in errs and "/logs?type=error&amp;user=" in errs, "not an error"
+    assert "ClearSpeak started" in page.split('id="history"')[1], "but it is in the history"
 
 
 def test_overview_and_alerts_show_the_reason_and_the_fix(srv):

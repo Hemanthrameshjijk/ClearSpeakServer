@@ -21,7 +21,7 @@ from sqlalchemy import select
 from .. import service, tokens
 from ..config import settings
 from ..models import AdminUser, Device, Org, User
-from . import api, policy as pol, problems, roles, wavmix
+from . import api, history, policy as pol, problems, roles, wavmix
 from .models import (AdminScope, AgentCommand, AgentEvent, AgentFile, AgentLive, EnrollToken, ListenSession, Policy, Release, Team, UpdatePin,
                      Transcript, UserTeam)
 
@@ -749,10 +749,12 @@ def register(app: FastAPI, h) -> None:
                                                    "daily": sorted(((k, v["calls"], round(v["seconds"] / 60)) for k, v in daily.items()))})
 
     @app.get("/reports/person/{user_id}", response_class=HTMLResponse)
-    def report_person(user_id: str, request: Request, days: int = 30, export: int = 0, by: str = "day", part: str = ""):
+    def report_person(user_id: str, request: Request, days: int = 30, export: int = 0, by: str = "day", part: str = "", hk: str = "",
+                      hn: int = 200):
         """One agent: what ClearSpeak runs with now, talk time per day / week / month, how much of it each feature was on,
         every error and warning (also past PC problems, with when they were fixed) and every call.
-        export=1 calls CSV, 2 the day/week/month table, 3 errors and warnings. part=now: only the "Now" box (refreshed by the page)."""
+        export=1 calls CSV, 2 the day/week/month table, 3 errors and warnings, 4 the history. part=now: only the "Now" box
+        (refreshed by the page). hk = one kind of history entry (history.KINDS), hn = how many history entries to show."""
         s, r = org_session(request)
         if r:
             return r
@@ -855,6 +857,12 @@ def register(app: FastAPI, h) -> None:
                  "preshift": f"{v['pre_ok']}/{v['pre_all']}" if v["pre_all"] else "-", "dose": round(v["dose"]),
                  "errors": v["errors"], "warnings": v["warnings"]}
                 for k, v in sorted(periods.items(), reverse=True)]
+        owner_view = admin.role == "owner"  # admin actions come from the audit log, which only the owner reads
+        hist_all = history.build(db, admin, user_id, since, owner_view)
+        hist_counts = {k: sum(1 for x in hist_all if x["kind"] == k) for k in history.KINDS if k != "admin" or owner_view}
+        hk = hk if hk in hist_counts else ""
+        hist = [x for x in hist_all if not hk or x["kind"] == hk]
+        hn = max(50, min(hn, history.MAX_ROWS))
         fname = api.safe(user.name or "agent", 40)
         utc = lambda ms: datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         if export == 1:
@@ -875,6 +883,12 @@ def register(app: FastAPI, h) -> None:
             return _csv([head] + [[utc(x["ts"]), "error" if x["level"] == problems.BAD else "warning", x["title"], x["why"], x["fix"],
                                    utc(x["until"]) if x["until"] else "", x["took"], "yes" if x["now"] else ""] for x in errors],
                         f"clearspeak-{fname}-errors-{days}d.csv")
+        if export == 4:
+            db.close()
+            head = ["time (UTC)", "kind", "level", "what", "details"]
+            lv = {"ok": "ok", "bad": "error", "warn": "warning", "info": ""}
+            return _csv([head] + [[utc(x["ts"]), history.KINDS[x["kind"]], lv[x["level"]], x["title"], x["detail"]] for x in hist],
+                        f"clearspeak-{fname}-history-{days}d.csv")
         recs = {}
         ids = [c["id"] for c in calls if c["id"]]
         if ids:
@@ -891,6 +905,8 @@ def register(app: FastAPI, h) -> None:
         return h.page(request, "a2_report_person.html", {
             "_s": s, "user": user, "team": team, "days": days, "by": by, "summary": summary, "periods": prow, "calls": calls[:300],
             "more": max(0, len(calls) - 300), "recs": recs, "errors": errors[:500], "open_now": sum(1 for x in errors if x["now"]),
+            "hist": hist[:hn], "hist_total": len(hist), "hist_all": len(hist_all), "hist_counts": hist_counts, "hist_kinds": history.KINDS,
+            "hk": hk, "hn": hn,
             "can_logs": admin.role != "supervisor", "pcs": now_pcs, "can_listen": "listen" in roles.rights(db, admin),
             "voices": sorted(((v, hm(sec)) for v, sec in voices.items()), key=lambda x: x[0]), "apps": sorted(apps.items(), key=lambda x: -x[1])[:5]})
 

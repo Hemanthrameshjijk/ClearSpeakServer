@@ -3,8 +3,19 @@
 <div class="page-head"><div class="pcell"><span class="avatar" style="width:48px;height:48px;font-size:16px">{% set nm = user.name.split() %}{{ ((nm[0][:1] ~ (nm[-1][:1] if nm | length > 1 else nm[0][1:2])) if nm else "?") | upper }}</span><span><h1>{{ user.name }}</h1><p>{% if team %}{{ team }} &middot; {% endif %}What ClearSpeak runs with now, talk time per day, week or month, errors and warnings (also past ones, with when they were fixed), and every call.</p></span></div>
 <div class="acts"><nav class="seg" aria-label="Period">{% for d, label in [(1, "24 hours"), (7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year")] %}<a href="?days={{ d }}{{ q_by }}" class="{{ 'on' if days == d }}">{{ label }}</a>{% endfor %}</nav>
 {% if onprem %}<a class="btn alt" href="/calls?user={{ user.id }}&amp;days={{ days if days in (1, 7, 30, 90) else 90 }}">Calls</a>{% endif %}
+<a class="btn alt" href="#history">History</a>
 <a class="btn alt" href="?days={{ days }}&amp;export=1">Export calls (CSV)</a></div></div>{% endblock %}
-{% block body %}{% set q_by = "&by=" ~ by if by != "day" else "" %}
+{% block body %}<style>
+.hist{list-style:none;margin:0;padding:0 22px 8px}
+.hist li{display:grid;grid-template-columns:62px 12px minmax(0,1fr) auto;gap:10px;align-items:start;padding:9px 0;border-top:1px solid var(--line)}
+.hist li.hday{display:block;border-top:0;padding:16px 0 4px;font-weight:600;color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.03em}
+.hist time{color:var(--muted);font-size:13px;white-space:nowrap;padding-top:1px}
+.hist .dot{width:9px;height:9px;border-radius:50%;background:var(--line);margin-top:6px}
+.hist .dot.ok{background:var(--ok)} .hist .dot.bad{background:var(--bad)} .hist .dot.warn{background:var(--warn)}
+.hist .s{display:block;font-size:13.5px;color:var(--muted);word-break:break-word}
+.hist .chip{font-size:12px;white-space:nowrap}
+@media (max-width:640px){.hist li{grid-template-columns:52px 10px minmax(0,1fr)}.hist .chip{display:none}}
+</style>{% set q_by = "&by=" ~ by if by != "day" else "" %}
 <div class="card"><div class="card-head"><h3 class="sec-title">Now</h3><span class="aside">Updates by itself every 10 seconds</span></div>
 <div id="now-box" data-live="10" data-live-src="?part=now">{% include "a2_report_person_now.html" %}</div></div>
 
@@ -45,6 +56,18 @@ Pre-shift checks passed: {{ summary.preshift }}. Highest hearing dose: {{ summar
 <p class="muted small" style="padding:0 22px 12px;margin:0">Pick 90 days or 1 year above to see older ones. "Fixed" is when the PC stopped reporting the problem.</p>
 {% else %}<p class="muted" style="padding:0 22px 18px;margin:0">No errors or warnings from this person's PC in this period.</p>{% endif %}</div>
 
+<div class="card flush" id="history"><div class="card-head" style="padding:18px 22px;margin:0"><div><h3 class="sec-title">History</h3>
+ <p class="muted small" style="margin:2px 0 0">Everything that happened for {{ user.name }} in this period, newest first{{ ": calls, checks, errors and problems (with when they were fixed), the app and PC, and what admins did" if hist_counts.admin is defined else ": calls, checks, errors and problems (with when they were fixed), the app and PC" }}.</p></div>
+ {% if hist %}<a class="btn alt sm" href="?days={{ days }}{{ '&hk=' ~ hk if hk }}&amp;export=4">Export (CSV)</a>{% endif %}</div>
+ <nav class="seg" aria-label="Show in history" style="margin:0 22px 12px;flex-wrap:wrap"><a href="?days={{ days }}{{ q_by }}#history" class="{{ 'on' if not hk }}">All<b>{{ hist_all }}</b></a>{% for k, n in hist_counts.items() %}<a href="?days={{ days }}{{ q_by }}&amp;hk={{ k }}#history" class="{{ 'on' if hk == k }}">{{ hist_kinds[k] }}<b>{{ n }}</b></a>{% endfor %}</nav>
+{% if hist %}<ol class="hist">{% for x in hist %}{% if loop.first or x.day != loop.previtem.day %}<li class="hday">{{ x.day }}</li>{% endif %}
+ <li><time class="local-t" data-ms="{{ x.ts }}">{{ x.ts | ms_utc }}</time><span class="dot {{ x.level }}" aria-hidden="true"></span>
+ <div><b>{% if x.href %}<a href="{{ x.href }}">{{ x.title }}</a>{% else %}{{ x.title }}{% endif %}</b>{% if x.level in ("bad", "warn") %} <span class="tag {{ x.level }}">{{ "Error" if x.level == "bad" else "Warning" }}</span>{% elif x.level == "ok" and x.title.startswith("Fixed") %} <span class="tag ok">Fixed</span>{% endif %}{% if x.detail %}<span class="s">{{ x.detail }}</span>{% endif %}</div>
+ <span class="chip">{{ hist_kinds[x.kind] }}</span></li>{% endfor %}</ol>
+ {% if hist_total > hist | length %}<p style="padding:0 22px 16px;margin:0"><a class="btn alt sm" href="?days={{ days }}{{ q_by }}{{ '&hk=' ~ hk if hk }}&amp;hn={{ hn * 2 }}#history">Show more ({{ hist_total - hist | length }} older)</a></p>{% endif %}
+ <p class="muted small" style="padding:0 22px 14px;margin:0">Day headings are in UTC; times are in your time zone. Pick 90 days or 1 year at the top to go further back.</p>
+{% else %}<p class="muted" style="padding:0 22px 18px;margin:0">Nothing {{ "of this kind " if hk }}in this period.</p>{% endif %}</div>
+
 <div class="card flush">{% if calls %}<div class="tbl"><table class="stack"><tr><th>Call</th><th>Length</th><th>App</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Microphone</th><th></th></tr>
 {% for c in calls %}<tr><td><time class="local-ms" data-ms="{{ c.ts }}">{{ c.ts | ms_utc }} UTC</time></td><td data-l="Length">{{ c.secs | mmss }}</td><td data-l="App">{{ c.apps or "-" }}</td>
 <td data-l="Noise">{{ c.f.nc | round | int }}%</td><td data-l="Background voices">{{ c.f.bvc | round | int }}%</td>
@@ -57,6 +80,9 @@ Pre-shift checks passed: {{ summary.preshift }}. Highest hearing dose: {{ summar
 function localTimes() {
   document.querySelectorAll('time.local').forEach(function (t) {
     var d = new Date(t.getAttribute('datetime')); if (!isNaN(d)) t.textContent = d.toLocaleString(undefined, {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'});
+  });
+  document.querySelectorAll('time.local-t').forEach(function (t) {
+    var d = new Date(Number(t.dataset.ms)); if (!isNaN(d)) t.textContent = d.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'});
   });
   document.querySelectorAll('time.local-ms').forEach(function (t) {
     var d = new Date(Number(t.dataset.ms)); if (!isNaN(d)) t.textContent = d.toLocaleString(undefined, {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'});
