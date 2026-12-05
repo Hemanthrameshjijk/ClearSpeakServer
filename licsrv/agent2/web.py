@@ -1045,7 +1045,7 @@ def register(app: FastAPI, h) -> None:
             elif pin and pin.mode == "pin":
                 choice = f"Version {pin.version}"
             else:
-                choice = f"Ring: {ring}"
+                choice = f"Ring: {pol.show_value('update_ring', ring)}"
             if target is None:
                 status = "Up to date" if not (pin and pin.mode == "hold") else "Held"
             else:

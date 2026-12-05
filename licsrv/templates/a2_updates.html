@@ -42,7 +42,7 @@ tr:target td{background:var(--primary-soft)}
    <div class="segr" role="radiogroup" aria-label="Offer {{ r.version }} to" data-was="{{ r.ring }}">{% for g, label in [("off", "Nobody"), ("pilot", "Pilot"), ("everyone", "Everyone")] %}<label title="{{ 'Only PCs pinned to it' if g == 'off' else '' }}"><input type="radio" name="ring" value="{{ g }}" {{ "checked" if r.ring == g }}><span>{{ label }}</span></label>{% endfor %}</div>
    <noscript><button class="sm alt">Save</button></noscript></form>
  </div>{% else %}<div class="empty"><b>No versions uploaded yet</b>Upload the ClearSpeak installer to offer it to PCs.</div>{% endfor %}
- {% if rels %}<p class="muted small" style="margin:12px 0 0">Nobody = only PCs pinned to that version below. Pilot = PCs whose policy puts them in the pilot ring. A PC that already has a version is not offered it again.</p>{% endif %}
+ {% if rels %}<p class="muted small" style="margin:12px 0 0">Nobody = only PCs pinned to that version below. Pilot = PCs whose policy puts them in the pilot ring (<a href="/policies">Policies</a>, App, Update ring); they also get Everyone versions. PCs set to "Only what I pick" get only a version chosen for them below. A PC that already has a version is not offered it again.</p>{% endif %}
 </div>
 <div class="card">
  <div class="card-head"><h3 class="sec-title">Need a hand</h3>{% if hands %}<span class="tag warn">{{ hands | length }} PC{{ "s" if hands | length != 1 }}</span>{% endif %}</div>

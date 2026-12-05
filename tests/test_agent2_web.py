@@ -184,7 +184,7 @@ def test_admin_picks_each_pcs_version_rolls_back_and_holds(setup):
     beat = lambda v: agent.call("POST", "/v2/agent/heartbeat", {"app_version": v}).json()["update"]
     assert beat("0.1.0") is None, "offered to nobody yet"
     page = owner.get("/updates").text
-    assert "0.1.0" in page and "Ring: everyone" in page and "Up to date" in page
+    assert "0.1.0" in page and "Ring: Everyone" in page and "Up to date" in page
     pick = lambda action, version="": owner.post("/updates/pcs", data={"csrf": csrf(owner, "/updates"), "dev": agent.dev, "action": action,
                                                                          "version": version}, follow_redirects=False)
     assert "will get version 0.2.0" in pick("pin", "0.2.0").headers["location"].replace("%20", " ")
@@ -211,6 +211,24 @@ def test_admin_picks_each_pcs_version_rolls_back_and_holds(setup):
     assert beat("0.1.0") is None, "back on the ring, and neither version is offered to it"
     assert "Pick a version" in owner.post("/updates/pcs", data={"csrf": csrf(owner, "/updates"), "dev": agent.dev, "action": "pin", "version": "9.9"},
                                           follow_redirects=False).headers["location"].replace("%20", " ")
+
+
+def test_only_what_i_pick_gets_no_ring_updates_and_says_so(setup):
+    """Update ring "Only what I pick" (stored as "pinned"): no version offered to a ring reaches the PC; one the admin
+    picks for it does. The Policies page explains each choice and the Updates page shows the same words."""
+    from test_agent2 import set_policy
+    world, agent, owner = setup
+    owner.post("/updates", data={"csrf": csrf(owner, "/updates"), "version": "2.0.0", "ring": "everyone"},
+               files={"file": ("ClearSpeak.msi", b"MSI 2.0.0", "application/octet-stream")})
+    set_policy(agent.dev, "org", {"settings": {"update_ring": "pinned"}})
+    beat = lambda v: agent.call("POST", "/v2/agent/heartbeat", {"app_version": v}).json()["update"]
+    assert beat("1.0.0") is None, "offered to Everyone, but this PC takes only what the admin picks"
+    assert "Ring: Only what I pick" in owner.get("/updates").text
+    owner.post("/updates/pcs", data={"csrf": csrf(owner, "/updates"), "dev": agent.dev, "action": "pin", "version": "2.0.0"})
+    assert beat("1.0.0")["version"] == "2.0.0", "picked for this PC"
+    page = owner.get("/policies").text
+    assert "Only what I pick" in page and "no automatic updates" in page and 'href="/updates"' in page
+    assert "Pinned" not in page
 
 
 def test_person_report_shows_settings_talk_time_features_and_calls(setup):

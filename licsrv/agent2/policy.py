@@ -83,7 +83,8 @@ _LOCKED = {"agent": "Agent chooses", "on": "On, locked", "off": "Off, locked"}
 VALUE_LABELS = {
     "recording": {"never": "No", "always": "Yes", "agent": "Yes, when the agent records"},
     "preshift": {"off": "Off", "optional": "Optional", "required": "Required before work"},
-    "update_ring": {"pilot": "Pilot", "everyone": "Everyone", "pinned": "Pinned"},
+    # "pinned" (stored word kept): no ring updates; only a version the admin picks per PC on the Updates page.
+    "update_ring": {"pilot": "Pilot", "everyone": "Everyone", "pinned": "Only what I pick"},
     "transcription": _LOCKED,
     "call_recording": _LOCKED,
     "record_sides": {"both": "Both sides", "agent": "Agent only", "caller": "Caller only"},

@@ -48,6 +48,7 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--te
 {%- set spec = settings_spec[k] -%}{%- set mine = (level.settings or {}).get(k) -%}
 <div class="prow">
  <div class="pname">{% if k == "settings_password_hash" %}<b>App's admin password</b><span>{{ ("Set here: " ~ show(k, mine)) if mine is not none else ("As above: " ~ show(k, above.settings[k])) }}</span>
+  {% elif k == "update_ring" %}<b>{{ labels[k] }}</b><span>Pilot: gets new versions first (offered to Pilot or Everyone). Everyone: gets versions offered to Everyone. Only what I pick: no automatic updates; choose a version per PC on <a href="/updates">Updates</a>.</span>
   {% else %}<b>{{ labels[k] }}</b>{% endif %}</div>
  <div class="pctl">
  {%- if k == "settings_password_hash" -%}
