@@ -451,6 +451,7 @@ def register(app: FastAPI, h) -> None:
                         "team": tn.get(member.get(d.user_id, ""), ""), "colour": colour, "label": label, "state": state,
                         "online": online, "in_call": bool(st.get("in_call")) and online, "call_app": st.get("call_app", ""), "features": feats,
                         "feat_map": fmap, "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version,
+                        "speaker": problems.speaker_now(st),
                         "problem": str(st.get("problem") or "")[:200] if colour in ("red", "amber") else "", "code": d.device_code[:9],
                         "last": last, "ago": int((now - last).total_seconds()) if last else None, "ip": lv.ip if lv else d.last_ip})
         order = {"red": 0, "amber": 1, "green": 2, "blue": 3, "grey": 4}
@@ -777,6 +778,7 @@ def register(app: FastAPI, h) -> None:
                             "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version, "call_app": st.get("call_app", ""),
                             "state": st.get("state", ""), "problem": str(st.get("problem") or "")[:200],
                             "why": problems.status(str(st.get("problem") or "")[:200], str(st.get("state") or "")),
+                            "speaker": problems.speaker_now(st),
                             "last": _aware(lv.last_at) if lv else _aware(d.last_seen_at)})
         if part == "now":
             return h.page(request, "a2_report_person_now.html", {"_s": s, "pcs": now_pcs})
@@ -802,6 +804,8 @@ def register(app: FastAPI, h) -> None:
 
         calls, periods, active = [], defaultdict(blank), set()
         tot = blank()
+        spk = {k: 0.0 for _, k, _ in problems.SPEAKER_FEATURES}  # seconds each speaker feature was on (0.3.5+ calls)
+        spk_secs = 0.0
         voices, apps = defaultdict(float), defaultdict(int)
         hist_rows = []
         for e in db.scalars(q):
@@ -828,8 +832,19 @@ def register(app: FastAPI, h) -> None:
                 app_names = [str(a) for a in (b.get("apps") or []) if a][:3]
                 for a in app_names:
                     apps[a] += 1
+                side = {}
+                for _, k, _label in problems.SPEAKER_FEATURES:
+                    try:
+                        if pct.get(k) is not None:
+                            side[k] = max(0.0, min(100.0, float(pct[k])))
+                    except (TypeError, ValueError):
+                        pass
+                if side:
+                    spk_secs += secs
+                    for k, v in side.items():
+                        spk[k] += secs * v / 100
                 calls.append({"id": str(b.get("call_id") or ""), "ts": e.ts, "secs": secs, "apps": ", ".join(app_names), "f": f,
-                              "voice": voice, "mic": str(b.get("mic") or "")})
+                              "voice": voice, "mic": str(b.get("mic") or ""), "side": side})
             elif e.type == "preshift":
                 ok = 1 if str(b.get("verdict", "")).lower() in ("good", "ok", "pass", "ready") else 0
                 for bucket in (tot, periods[key(e.ts)]):
@@ -867,9 +882,11 @@ def register(app: FastAPI, h) -> None:
         utc = lambda ms: datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         if export == 1:
             db.close()
-            head = ["start (UTC)", "minutes", "call app", "noise %", "background voices %", "accent %", "accent voice", "microphone"]
+            head = ["start (UTC)", "minutes", "call app", "noise %", "background voices %", "accent %", "accent voice", "microphone",
+                    *[f"{label.lower()} %" for _, _, label in problems.SPEAKER_FEATURES]]
             return _csv([head] + [[utc(c["ts"]), round(c["secs"] / 60, 1),
-                                   c["apps"], round(c["f"]["nc"]), round(c["f"]["bvc"]), round(c["f"]["accent"]), c["voice"], c["mic"]] for c in calls],
+                                   c["apps"], round(c["f"]["nc"]), round(c["f"]["bvc"]), round(c["f"]["accent"]), c["voice"], c["mic"],
+                                   *[round(c["side"][k]) if k in c["side"] else "" for _, k, _ in problems.SPEAKER_FEATURES]] for c in calls],
                         f"clearspeak-{fname}-{days}d.csv")
         if export == 2:
             db.close()
@@ -899,14 +916,15 @@ def register(app: FastAPI, h) -> None:
                    "nc": share(tot, "nc"), "bvc": share(tot, "bvc"), "accent": share(tot, "accent"),
                    "preshift": f"{tot['pre_ok']}/{tot['pre_all']}" if tot["pre_all"] else "-", "dose": round(tot["dose"]),
                    "errors": tot["errors"] + tot["warnings"], "red": tot["errors"], "yellow": tot["warnings"],
-                   "active_days": len(active), "per_day": hm(tot["seconds"] / len(active)) if active else "0:00"}
+                   "active_days": len(active), "per_day": hm(tot["seconds"] / len(active)) if active else "0:00",
+                   "speaker": [(label, round(100 * spk[k] / spk_secs)) for _, k, label in problems.SPEAKER_FEATURES] if spk_secs else None}
         tid = user_team_map(db, admin.org_id).get(user_id)
         team = (db.get(Team, tid).name if tid and db.get(Team, tid) else "")
         return h.page(request, "a2_report_person.html", {
             "_s": s, "user": user, "team": team, "days": days, "by": by, "summary": summary, "periods": prow, "calls": calls[:300],
             "more": max(0, len(calls) - 300), "recs": recs, "errors": errors[:500], "open_now": sum(1 for x in errors if x["now"]),
             "hist": hist[:hn], "hist_total": len(hist), "hist_all": len(hist_all), "hist_counts": hist_counts, "hist_kinds": history.KINDS,
-            "hk": hk, "hn": hn,
+            "hk": hk, "hn": hn, "speaker_features": problems.SPEAKER_FEATURES,
             "can_logs": admin.role != "supervisor", "pcs": now_pcs, "can_listen": "listen" in roles.rights(db, admin),
             "voices": sorted(((v, hm(sec)) for v, sec in voices.items()), key=lambda x: x[0]), "apps": sorted(apps.items(), key=lambda x: -x[1])[:5]})
 

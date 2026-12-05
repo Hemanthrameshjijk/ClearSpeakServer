@@ -67,6 +67,9 @@ def build(db, admin, user_id: str, since_ms: int, owner: bool) -> list[dict]:
             bits.append("accent " + (acc or "-") + (f" ({b.get('accent_voice')})" if b.get("accent_voice") and acc not in ("", "0%") else ""))
             if b.get("mic"):
                 bits.append("mic " + str(b["mic"])[:60])
+            side = [f"{label.lower()} {_num(pct.get(k), '%')}" for _, k, label in problems.SPEAKER_FEATURES if _num(pct.get(k))]
+            if side:
+                bits.append("caller side: " + ", ".join(side))
             rec = recs.get(str(b.get("call_id") or ""))
             add(e.ts, "calls", "info", f"Call, {_mmss(float(b.get('duration_s') or 0))}" + (" (recorded)" if rec else ""),
                 " · ".join(x for x in bits if x), f"/recordings/{rec}" if rec else "")

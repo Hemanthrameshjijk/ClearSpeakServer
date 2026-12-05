@@ -61,6 +61,8 @@
  {% if r.in_call and can_listen %}<form class="listen" method="post" action="/live/{{ r.id }}/listen"><input type="hidden" name="csrf" value="{{ csrf }}">
   <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.5"/><rect x="16.5" y="14" width="4" height="6" rx="1.5"/></svg>Listen to this call</button></form>{% endif %}
  <dl class="facts"><dt>Call app</dt><dd>{{ r.call_app or "-" }}</dd><dt>Accent voice</dt><dd>{{ r.voice or "-" }}</dd>
+  {% if r.speaker %}<dt>Call audio</dt><dd>{% if r.speaker.on %}<span class="tag ok">On</span>{% else %}<span class="tag">Off</span>{% endif %}{% if r.speaker.source %} <span class="muted small">{{ r.speaker.source }}</span>{% endif %}
+   {% if r.speaker.on %}<div class="small" style="margin-top:4px">{% for label, on in r.speaker.features %}<span class="chip{{ '' if on else ' off' }}" title="{{ label }} {{ 'on' if on else 'off' }}">{{ label }}{{ " (" ~ r.speaker.model ~ ")" if label == "Caller background voices" and on and r.speaker.model }}</span> {% endfor %}</div>{% endif %}</dd>{% endif %}
   <dt>Version</dt><dd><code>{{ r.version or "?" }}</code></dd><dt>PC</dt><dd><span class="code">{{ r.code }}</span></dd>
   <dt>Last seen</dt><dd>{% if r.last %}<time class="local" datetime="{{ r.last.isoformat() }}">{{ r.last.strftime("%d %b, %H:%M") }} UTC</time>{% else %}never{% endif %}</dd></dl>
  <form class="msg" method="post" action="/live/{{ r.id }}/command"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="message">

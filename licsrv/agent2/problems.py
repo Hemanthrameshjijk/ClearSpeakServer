@@ -121,3 +121,20 @@ def took(ms: int) -> str:
     if s < 86400:
         return f"{s // 3600} h {s % 3600 // 60} min" if s % 3600 >= 60 else f"{s // 3600} h"
     return f"{s // 86400} day{'s' if s // 86400 != 1 else ''}"
+
+
+# The speaker side (what the agent hears), as the PC reports it from ClearSpeak 0.3.5: heartbeat "speaker" keys and
+# call-summary "features_pct" keys -> words.
+SPEAKER_FEATURES = ((None, "call_audio", "Call audio (caller sound cleaned)"), ("nc", "spk_nc", "Caller noise removal"), ("bvc", "spk_bvc", "Caller background voices"),
+                    ("studio", "spk_studio", "Caller studio voice"), ("echo", "echo", "Echo removal"),
+                    ("shock", "shock", "Loud-sound protection"))
+
+
+def speaker_now(state: dict | None) -> dict | None:
+    """The speaker side from a heartbeat: {"on", "source", "model", "features": [(label, on)]}, or None (older app)."""
+    sp = (state or {}).get("speaker")
+    if not isinstance(sp, dict):
+        return None
+    feats = [(label, bool(sp.get(k))) for k, _, label in SPEAKER_FEATURES if k]
+    return {"on": bool(sp.get("on")), "source": str(sp.get("source") or "")[:80], "model": str(sp.get("bvc_model") or "")[:40],
+            "features": feats, "on_labels": [label for label, on in feats if on]}

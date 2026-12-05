@@ -359,6 +359,38 @@ def test_person_history_lists_everything_that_happened(setup):
         assert "Hello Ravi" not in r.text and "Admin actions" not in r.text, "the audit log is the owner's"
 
 
+def test_speaker_side_is_shown_from_the_pc(setup):
+    """ClearSpeak 0.3.5 sends the speaker side: live (call audio on, its source, each caller-side feature) and per call
+    (share of the call each was on). Live, the person report, its CSV and History show it; older PCs say what they need."""
+    import time as _t
+    world, agent, owner = setup
+    with SessionLocal() as db:
+        uid = db.get(Device, agent.dev).user_id
+    agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "app_version": "0.3.4"})
+    assert "Needs ClearSpeak 0.3.5" in owner.get(f"/reports/person/{uid}?part=now").text
+    agent.call("POST", "/v2/agent/heartbeat", {"state": "in_call", "in_call": True, "app_version": "0.3.5", "speaker": {
+        "on": True, "source": "ClearSpeak Speaker", "nc": True, "bvc": True, "bvc_model": "Hush", "studio": False, "echo": True, "shock": True}})
+    live = owner.get(f"/live?pc={agent.dev}").text
+    assert "Call audio" in live and "ClearSpeak Speaker" in live and "Caller background voices (Hush)" in live
+    now = owner.get(f"/reports/person/{uid}?part=now").text
+    assert "Call audio on (ClearSpeak Speaker)" in now and "Caller noise removal, Caller background voices, Echo removal, Loud-sound protection" in now
+    ts = int(_t.time() * 1000)
+    agent.call("POST", "/v2/agent/events", {"events": [
+        {"id": "s1", "seq": 1, "type": "call.summary", "ts": ts - 5000, "body": {"call_id": "k1", "duration_s": 600, "features_pct": {
+            "nc": 100, "call_audio": 100, "spk_nc": 100, "spk_bvc": 50, "spk_studio": 0, "echo": 100, "shock": 100}}},
+        {"id": "s2", "seq": 2, "type": "call.summary", "ts": ts - 4000, "body": {"call_id": "k2", "duration_s": 600, "features_pct": {"nc": 100}}}]})
+    page = owner.get(f"/reports/person/{uid}").text
+    assert "Speaker side (what" in page and "Caller background voices 50%" in page.replace("<br>", " ")
+    feats = page.split("Speaker side (what")[1].split('id="periods"')[0]
+    assert ">50%<" in feats and ">100%<" in feats, "only the 0.3.5 call counts for the speaker side"
+    csv = owner.get(f"/reports/person/{uid}?export=1").text.splitlines()
+    assert csv[0].endswith("call audio (caller sound cleaned) %,caller noise removal %,caller background voices %,caller studio voice %,"
+                           "echo removal %,loud-sound protection %")
+    assert any(r.endswith(",100,100,50,0,100,100") for r in csv) and any(r.endswith(",,,,,,") for r in csv)
+    hist = page.split('id="history"')[1]
+    assert "caller side: call audio (caller sound cleaned) 100%, caller noise removal 100%, caller background voices 50%" in hist
+
+
 def test_supervisor_sees_only_own_teams_and_no_license_pages(setup):
     world, agent, owner = setup
     with SessionLocal() as db:

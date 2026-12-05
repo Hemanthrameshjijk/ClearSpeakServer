@@ -31,7 +31,12 @@
 <span class="pbar{{ ' warn' if 0 < v < 80 }}" style="height:8px"><i style="width:{{ v }}%"></i></span></div>{% endfor %}
 <p class="small">{% if voices %}Accent voices used: {% for v, t in voices %}<b>{{ v }}</b> ({{ t }}){{ ", " if not loop.last }}{% endfor %}. {% endif %}
 {% if apps %}Call apps: {% for a, n in apps %}{{ a }} ({{ n }}){{ ", " if not loop.last }}{% endfor %}. {% endif %}
-Pre-shift checks passed: {{ summary.preshift }}. Highest hearing dose: {{ summary.dose }}%.</p></div>
+Pre-shift checks passed: {{ summary.preshift }}. Highest hearing dose: {{ summary.dose }}%.</p>
+<h3 class="sec-title" style="margin:18px 0 4px">Speaker side (what {{ user.name }} hears)</h3>
+{% if summary.speaker %}<p class="muted small">Share of talk time each caller-side feature was on.</p>
+{% for label, v in summary.speaker %}<div style="margin:10px 0"><div class="row" style="justify-content:space-between"><span>{{ label }}</span><b>{{ v }}%</b></div>
+<span class="pbar" style="height:8px"><i style="width:{{ v }}%"></i></span></div>{% endfor %}
+{% else %}<p class="muted small">No calls with speaker-side figures in this period: the PC sends them from ClearSpeak 0.3.5.</p>{% endif %}</div>
 
 <div class="card flush" id="periods"><div class="card-head" style="padding:18px 22px;margin:0"><h3 class="sec-title">{{ {"day": "Daily", "week": "Weekly", "month": "Monthly"}[by] }} report</h3>
  <div class="acts"><nav class="seg" aria-label="Group by">{% for b, label, d in [("day", "Daily", days), ("week", "Weekly", days if days >= 30 else 90), ("month", "Monthly", days if days >= 90 else 365)] %}<a href="?days={{ d }}{{ '&by=' ~ b if b != 'day' }}#periods" class="{{ 'on' if by == b }}">{{ label }}</a>{% endfor %}</nav>
@@ -68,10 +73,11 @@ Pre-shift checks passed: {{ summary.preshift }}. Highest hearing dose: {{ summar
  <p class="muted small" style="padding:0 22px 14px;margin:0">Day headings are in UTC; times are in your time zone. Pick 90 days or 1 year at the top to go further back.</p>
 {% else %}<p class="muted" style="padding:0 22px 18px;margin:0">Nothing {{ "of this kind " if hk }}in this period.</p>{% endif %}</div>
 
-<div class="card flush">{% if calls %}<div class="tbl"><table class="stack"><tr><th>Call</th><th>Length</th><th>App</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Microphone</th><th></th></tr>
+<div class="card flush">{% if calls %}<div class="tbl"><table class="stack"><tr><th>Call</th><th>Length</th><th>App</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Caller side</th><th>Microphone</th><th></th></tr>
 {% for c in calls %}<tr><td><time class="local-ms" data-ms="{{ c.ts }}">{{ c.ts | ms_utc }} UTC</time></td><td data-l="Length">{{ c.secs | mmss }}</td><td data-l="App">{{ c.apps or "-" }}</td>
 <td data-l="Noise">{{ c.f.nc | round | int }}%</td><td data-l="Background voices">{{ c.f.bvc | round | int }}%</td>
 <td data-l="Accent">{{ c.f.accent | round | int }}%{% if c.voice and c.f.accent > 0 %}<div class="muted small">{{ c.voice }}</div>{% endif %}</td>
+<td data-l="Caller side" class="small">{% if c.side %}{% for _k, k, label in speaker_features if k in c.side %}{{ label }} {{ c.side[k] | round | int }}%{{ "<br>" | safe if not loop.last }}{% endfor %}{% else %}<span class="muted">-</span>{% endif %}</td>
 <td data-l="Microphone" class="small">{{ c.mic or "-" }}</td>
 <td>{% if recs.get(c.id) %}<a href="/recordings/{{ recs[c.id] }}">Recording</a>{% endif %}</td></tr>{% endfor %}</table></div>
 {% if more %}<p class="muted small" style="padding:0 16px 12px">{{ more }} older calls are in the CSV export.</p>{% endif %}
