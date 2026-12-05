@@ -77,10 +77,11 @@ def collect(db, admin, app) -> dict:
 
     def add(kind, level, who, what, why, label, href, when=None, uid="", fix=""):
         items.append({"kind": kind, "level": level, "who": who, "what": what, "why": why, "fix": fix, "label": label, "href": href,
-                      "ago": _ago(when, now) if when else "", "person": bool(uid), "initials": initials(who),
+                      "ago": _ago(when, now) if when else "", "person": bool(uid), "uid": uid, "initials": initials(who),
                       "team": teams.get(member.get(uid, ""), "") if uid else ""})
 
     # ---- PCs: live status ----
+    live_now: set[str] = set()  # PCs online that report a problem right now
     for d in db.scalars(select(Device).where(Device.org_id == org.id, Device.status == "active")):
         if d.user_id not in allowed:
             continue
@@ -91,6 +92,7 @@ def collect(db, admin, app) -> dict:
         label, href = pc_link(d.user_id, d.id)
         if api.is_online(lv):
             if st.get("state") in ("error", "attention"):
+                live_now.add(d.id)
                 w = problems.status(str(st.get("problem") or "")[:200], st["state"])
                 add("pc" if st["state"] == "error" else "attention", w["level"], who, w["title"], w["why"], label, href, last, d.user_id, w["fix"])
             try:
@@ -120,23 +122,30 @@ def collect(db, admin, app) -> dict:
         return q.order_by(AgentEvent.ts.desc())
 
     cols = (AgentEvent.ts, AgentEvent.user_id, AgentEvent.type, AgentEvent.body)
-    rows = list(db.execute(recent("exposure", *cols))) + list(db.execute(recent("error", *cols).limit(200)))
-    for e in rows:
+    for e in db.execute(recent("exposure", *cols)):
         if e.user_id not in allowed:
             continue
         b = e.body if isinstance(e.body, dict) else {}
-        if e.type == "exposure":
-            try:
-                pct = float(b.get("dose_pct") or 0)
-            except (TypeError, ValueError):
-                continue
-            if pct > dose.get(e.user_id, (0.0, 0))[0]:
-                dose[e.user_id] = (pct, e.ts)
-        elif len(today) < 20 and problems.counts(b):
-            when = datetime.fromtimestamp(e.ts / 1000, timezone.utc)
-            w = problems.event(b)
-            today.append({"who": names.get(e.user_id, "?"), "what": w["title"], "why": w["why"], "fix": w["fix"], "level": w["level"],
-                          "uid": e.user_id, "ago": _ago(when, now)})
+        try:
+            pct = float(b.get("dose_pct") or 0)
+        except (TypeError, ValueError):
+            continue
+        if pct > dose.get(e.user_id, (0.0, 0))[0]:
+            dose[e.user_id] = (pct, e.ts)
+    # Errors and PC problems of the last 24 h, each with whether it is fixed (problems.history pairs start and clear).
+    q = select(AgentEvent.ts, AgentEvent.device_id, AgentEvent.user_id, AgentEvent.type, AgentEvent.body).where(
+        AgentEvent.org_id == org.id, AgentEvent.ts >= since, AgentEvent.type.in_(problems.HISTORY_TYPES))
+    if len(allowed) <= 900:
+        q = q.where(AgentEvent.user_id.in_(allowed))
+    hist = [tuple(e) for e in db.execute(q.order_by(AgentEvent.ts.desc()).limit(1000)) if e.user_id in allowed]
+    for x in problems.history(hist[::-1], live_now)[:20]:
+        when = datetime.fromtimestamp(x["ts"] / 1000, timezone.utc)
+        fixed = ""
+        if x["lasting"]:
+            fixed = "Still now" if x["now"] else (f"Fixed {_ago(datetime.fromtimestamp(x['until'] / 1000, timezone.utc), now)}, after "
+                                                  f"{problems.took(x['until'] - x['ts'])}" if x["until"] else "Not reported now (PC offline)")
+        today.append({"who": names.get(x["uid"], "?"), "what": x["title"], "why": x["why"], "fix": x["fix"], "level": x["level"],
+                      "uid": x["uid"], "ago": _ago(when, now), "fixed": fixed, "now": x["now"]})
     for uid, (pct, ts) in dose.items():
         if pct >= DOSE_PCT:
             add("dose", "warn", names.get(uid, "?"), "Hearing dose", f"{pct:.0f}% of the safe daily limit", "Report", f"/reports/person/{uid}",

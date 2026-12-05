@@ -37,7 +37,7 @@
  {% for c in rows %}{% set href = "/calls/" ~ c.key ~ (("?q=" ~ (f.q | urlencode)) if f.q else "") %}
  <tr data-href="{{ href }}">
   <td data-l="When">{% if c.ts %}<time class="when" data-ms="{{ c.ts }}">{{ c.ts | ms_utc }} UTC</time>{% else %}-{% endif %}</td>
-  <td data-l="Agent"><div class="pcell"><span class="avatar">{{ initials(c.person) }}</span><span><b>{{ c.person }}</b><span>{{ c.team or "No team" }}</span></span></div></td>
+  <td data-l="Agent"><div class="pcell"><span class="avatar">{{ initials(c.person) }}</span><span><b><a href="/reports/person/{{ c.user_id }}" title="Open {{ c.person }}'s report">{{ c.person }}</a></b><span>{{ c.team or "No team" }}</span></span></div></td>
   <td data-l="Length" class="len">{{ c.secs | mmss if c.secs else "-" }}</td>
   {% if f.q %}<td data-l="Where it was said" class="said">{% if c.hit %}<span class="muted small mono">{{ c.hit.at | mmss }}</span> {{ c.hit.pre }}<mark>{{ c.hit.hit }}</mark>{{ c.hit.post }}{% endif %}</td>
   {% else %}<td data-l="Call app and features"><span class="small">{{ c.apps or "-" }}</span>

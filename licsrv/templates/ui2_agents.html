@@ -43,7 +43,7 @@
  <div class="tbl"><table class="stack"><thead><tr><th>Person</th><th>Team</th><th>PCs</th><th>Features</th><th>Status</th><th>License ends</th><th class="actions"><span class="sr">Manage</span></th></tr></thead>
  <tbody id="people">
  {% for p in rows %}<tr>
-  <td><div class="pcell"><span class="avatar">{{ p.initials }}</span><div><b>{{ p.name }}</b><span>{{ p.email or (p.employee_id and "ID " ~ p.employee_id) or "No email" }}</span></div></div></td>
+  <td><div class="pcell"><span class="avatar">{{ p.initials }}</span><div><a href="/reports/person/{{ p.id }}" title="Open {{ p.name }}'s report"><b>{{ p.name }}</b></a><span>{{ p.email or (p.employee_id and "ID " ~ p.employee_id) or "No email" }}</span></div></div></td>
   <td data-l="Team">{{ p.team }}</td>
   <td data-l="PCs">{{ p.pcs_label }}</td>
   <td data-l="Features">{% if p.feats %}<div class="feats">{% for f in features %}<span class="chip feat{{ '' if f in p.feats else ' off' }}" title="{{ f | feature }}{{ '' if f in p.feats else ' (off)' }}">{{ short.get(f, f) }}</span>{% endfor %}</div>{% else %}<span class="muted">-</span>{% endif %}</td>

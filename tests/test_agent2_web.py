@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from conftest import PASSWORD
 from licsrv import security
 from licsrv.agent2 import api, policy as pol
-from licsrv.agent2.models import AdminScope, AgentCommand, AgentFile, EnrollToken, ListenSession, Release, Team, UserTeam
+from licsrv.agent2.models import AdminScope, AgentCommand, AgentEvent, AgentFile, EnrollToken, ListenSession, Release, Team, UserTeam
 from licsrv.config import settings
 from licsrv.db import SessionLocal
 from licsrv.models import AdminUser, Device
@@ -253,6 +253,61 @@ def test_person_report_shows_settings_talk_time_features_and_calls(setup):
     csv = owner.get(f"/reports/person/{uid}?export=1").text
     assert csv.splitlines()[0].startswith("start (UTC),minutes,call app") and len(csv.strip().splitlines()) == 3
     assert owner.get("/reports/person/not-a-person").status_code in (403, 404)
+
+
+def test_pc_problems_are_kept_with_when_they_were_fixed(setup):
+    """A problem in the heartbeat is recorded when it starts and when it goes away (the same kind of problem with a new
+    step number is not a new one). The person report lists it as fixed with how long it lasted, Reports counts it,
+    the "Now" box and Alerts show the PC as fine straight away, and names link to the person's report."""
+    world, agent, owner = setup
+    beat = lambda **st: agent.call("POST", "/v2/agent/heartbeat", {"app_version": "0.3.4", **st})
+    with SessionLocal() as db:
+        uid = db.get(Device, agent.dev).user_id
+    beat(state="attention", problem="running, saving CPU (step 1)")
+    beat(state="attention", problem="running, saving CPU (step 2)")
+    page = owner.get(f"/reports/person/{uid}").text
+    assert "PC is struggling" in page and "Still now" in page and "1 still now" in page
+    beat(state="ok")
+    with SessionLocal() as db:
+        kinds = [e.type for e in db.query(AgentEvent).filter(AgentEvent.device_id == agent.dev).order_by(AgentEvent.ts)]
+    assert kinds == ["status.problem", "status.cleared"], "one problem (step 1 -> 2 is the same), then fixed"
+    assert "Online, no problem" in owner.get(f"/reports/person/{uid}?part=now").text
+    page = owner.get(f"/reports/person/{uid}").text
+    assert "PC is struggling" in page and ">Fixed<" in page and "after 0 s" in page and "Still now" not in page
+    assert "Fixed just" not in page
+    assert re.search(rf'/reports/person/{uid}\?days=7#errors"[^>]*>1<', owner.get("/reports").text), "counted on Reports"
+    csv = owner.get(f"/reports/person/{uid}?export=3").text.splitlines()
+    assert csv[0].startswith("start (UTC),level,what") and "PC is struggling" in csv[1] and ",warning," in csv[1]
+    # A PC cannot send these event types itself.
+    agent.call("POST", "/v2/agent/events", {"events": [{"id": "fake1", "seq": 1, "type": "status.problem", "ts": 1, "body": {}}]})
+    with SessionLocal() as db:
+        assert db.get(AgentEvent, "fake1").type.startswith("other.")
+    for p in ("/live", "/updates", "/logs"):
+        assert f"/reports/person/{uid}" in owner.get(p).text, p
+
+
+def test_person_report_daily_weekly_monthly(setup):
+    import time as _t
+    world, agent, owner = setup
+    now = int(_t.time() * 1000)
+    day = 86_400_000
+    ev = lambda i, ts, secs: {"id": f"c{i}", "seq": i, "type": "call.summary", "ts": ts, "body": {"call_id": f"k{i}", "duration_s": secs,
+                                                                                                "features_pct": {"nc": 100}}}
+    err = {"id": "e1", "seq": 9, "type": "error", "ts": now - 40 * day, "body": {"kind": "crash", "message": "boom"}}
+    agent.call("POST", "/v2/agent/events", {"events": [ev(1, now - 1000, 600), ev(2, now - 40 * day, 1200), ev(3, now - 41 * day, 600), err]})
+    with SessionLocal() as db:
+        uid = db.get(Device, agent.dev).user_id
+    daily = owner.get(f"/reports/person/{uid}?days=90").text
+    assert "Daily report" in daily and daily.count("<td><b>") == 3, "three days with activity"
+    monthly = owner.get(f"/reports/person/{uid}?days=365&by=month").text
+    assert "Monthly report" in monthly and "ClearSpeak crashed" in monthly and "One-time event" in monthly
+    weekly = owner.get(f"/reports/person/{uid}?days=90&by=week").text
+    assert "Weekly report" in weekly and "Week of " in weekly
+    csv = owner.get(f"/reports/person/{uid}?days=365&by=month&export=2")
+    rows = csv.text.strip().splitlines()
+    assert rows[0].startswith("month,calls,talk minutes") and "monthly" in csv.headers["content-disposition"]
+    assert sum(int(r.split(",")[1]) for r in rows[1:]) == 3 and sum(int(r.split(",")[8]) for r in rows[1:]) == 1
+    assert "ClearSpeak crashed" not in owner.get(f"/reports/person/{uid}?days=30").text, "older than the period"
 
 
 def test_supervisor_sees_only_own_teams_and_no_license_pages(setup):

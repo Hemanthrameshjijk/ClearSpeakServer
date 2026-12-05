@@ -10,17 +10,17 @@
 .feed li span.s{display:block;font-size:13.5px;color:var(--muted)} .feed li small{color:var(--muted);white-space:nowrap}
 .watch li{grid-template-columns:minmax(0,1fr) auto}
 </style>
-<div class="page-head"><div><h1>Alerts</h1><p>What needs a look now, worked out from what the PCs report and from this server's own state.{% if admin.role == "supervisor" %} Only your teams' PCs.{% endif %}</p></div>
+<div class="page-head"><div><h1>Alerts</h1><p>What needs a look now, worked out from what the PCs report and from this server's own state. Updates by itself every 10 seconds: a problem fixed on the PC leaves this list.{% if admin.role == "supervisor" %} Only your teams' PCs.{% endif %}</p></div>
 <div class="acts"><a class="btn alt" href="/alerts{{ '?tab=' ~ tab if tab != 'all' }}">Check again</a></div></div>{% endblock %}
 {% block body %}
-<div class="cols">
+<div class="cols" id="al-body" data-live="10">
 <div class="card">
  <div class="card-head"><h3 class="sec-title">Now</h3>
   <nav class="seg" aria-label="Show">{% for k, label in [("all", "All"), ("bad", "Errors"), ("warn", "Checks")] %}<a href="/alerts{{ '?tab=' ~ k if k != 'all' }}" class="{{ 'on' if tab == k }}"{% if tab == k %} aria-current="page"{% endif %}>{{ label }}<b>{{ counts[k] }}</b></a>{% endfor %}</nav></div>
  {% if shown %}<ul class="list-rows al-list">
  {% for a in shown %}<li>
   <span class="tag {{ a.level }}">{{ "Error" if a.level == "bad" else "Check" }}</span>
-  <div class="{{ 'pcell' if a.person }}">{% if a.person %}<span class="avatar">{{ a.initials }}</span>{% endif %}<div style="min-width:0"><b>{{ a.who }} · {{ a.what }}</b><span class="s">{{ a.why }}{% if a.team %} · {{ a.team }}{% endif %}</span>{% if a.fix %}<span class="s"><b>Fix:</b> {{ a.fix }}</span>{% endif %}</div></div>
+  <div class="{{ 'pcell' if a.person }}">{% if a.person %}<span class="avatar">{{ a.initials }}</span>{% endif %}<div style="min-width:0"><b>{% if a.uid %}<a href="/reports/person/{{ a.uid }}">{{ a.who }}</a>{% else %}{{ a.who }}{% endif %} · {{ a.what }}</b><span class="s">{{ a.why }}{% if a.team %} · {{ a.team }}{% endif %}</span>{% if a.fix %}<span class="s"><b>Fix:</b> {{ a.fix }}</span>{% endif %}</div></div>
   <span class="ago">{{ a.ago }}</span>
   <a class="btn alt sm" href="{{ a.href }}">{{ a.label }}</a>
  </li>{% endfor %}</ul>
@@ -29,7 +29,7 @@
 <div>
  <div class="card">
   <div class="card-head"><h3 class="sec-title">Errors today</h3><span class="aside">Last 24 hours</span></div>
-  {% if today %}<ul class="feed">{% for e in today %}<li><i aria-hidden="true"></i><div><b><span class="tag {{ e.level }}">{{ "Error" if e.level == "bad" else "Warning" }}</span> {{ e.who }} · {{ e.what }}</b>{% if e.why %}<span class="s">{{ e.why }}</span>{% endif %}{% if e.fix %}<span class="s"><b>Fix:</b> {{ e.fix }}</span>{% endif %}{% if admin.role != "supervisor" %}<span class="s"><a href="/logs?type=error&amp;user={{ e.uid }}">In the log</a></span>{% endif %}</div><small>{{ e.ago }}</small></li>{% endfor %}</ul>
+  {% if today %}<ul class="feed">{% for e in today %}<li><i aria-hidden="true"></i><div><b><span class="tag {{ e.level }}">{{ "Error" if e.level == "bad" else "Warning" }}</span> <a href="/reports/person/{{ e.uid }}">{{ e.who }}</a> · {{ e.what }}</b>{% if e.fixed %}<span class="s"><span class="tag {{ (e.level if e.now else 'ok') if e.fixed != 'Not reported now (PC offline)' else '' }}">{{ e.fixed }}</span></span>{% endif %}{% if e.why %}<span class="s">{{ e.why }}</span>{% endif %}{% if e.fix %}<span class="s"><b>Fix:</b> {{ e.fix }}</span>{% endif %}{% if admin.role != "supervisor" %}<span class="s"><a href="/reports/person/{{ e.uid }}#errors">All of {{ e.who }}'s errors</a> · <a href="/logs?user={{ e.uid }}">In the log</a></span>{% endif %}</div><small>{{ e.ago }}</small></li>{% endfor %}</ul>
   {% if admin.role != "supervisor" %}<p class="small" style="margin:12px 0 0"><a href="/logs?type=error">All error events</a></p>{% endif %}
   {% else %}<p class="muted small" style="margin:0">No error events from {{ "your teams' " if admin.role == "supervisor" }}PCs in the last 24 hours.</p>{% endif %}
  </div>

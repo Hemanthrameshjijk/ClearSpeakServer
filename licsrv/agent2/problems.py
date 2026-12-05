@@ -77,3 +77,47 @@ def status(problem: str, state: str) -> dict:
                 "fix": "Usually a pre-shift check not done, or a slow PC. Update ClearSpeak on this PC to see the reason."}
     return {"level": level, "title": "PC error" if state == "error" else "Needs attention", "why": text,
             "fix": "Press Collect logs for this PC on Live agents to see what happened."}
+
+
+HISTORY_TYPES = ("error", "status.problem", "status.cleared")
+
+
+def history(rows, live_now: set[str] | frozenset = frozenset()) -> list[dict]:
+    """Errors and warnings over time, newest first. `rows` are events oldest first as (ts, device_id, user_id, type, body)
+    of HISTORY_TYPES; `live_now` holds the PCs online that report a problem right now.
+
+    An "error" event is one moment. A "status.problem" (recorded by the server when a PC's heartbeat starts reporting a
+    problem) lasts until that PC's next "status.cleared" or "status.problem": its "until" is that time; "now" is True when
+    the PC still reports it. Each row: {"ts", "until", "now", "lasting", "level", "title", "why", "fix", "kind", "device_id", "uid"}."""
+    out, open_ = [], {}
+    for ts, dev, uid, typ, body in rows:
+        b = body if isinstance(body, dict) else {}
+        if typ == "error":
+            w = event(b)
+            if w["level"] != INFO:
+                out.append({**w, "ts": ts, "until": None, "now": False, "lasting": False, "device_id": dev, "uid": uid})
+        elif typ in ("status.problem", "status.cleared"):
+            prev = open_.pop(dev, None)
+            if prev is not None:
+                prev["until"] = ts
+            if typ == "status.problem":
+                w = status(str(b.get("problem") or "")[:200], str(b.get("state") or ""))
+                row = {**w, "kind": "status", "ts": ts, "until": None, "now": False, "lasting": True, "device_id": dev, "uid": uid}
+                out.append(row)
+                open_[dev] = row
+    for dev, row in open_.items():
+        row["now"] = dev in live_now
+    out.reverse()
+    return out
+
+
+def took(ms: int) -> str:
+    """How long a problem lasted, in words: "40 s", "12 min", "3 h 5 min", "2 days"."""
+    s = max(0, int(ms // 1000))
+    if s < 60:
+        return f"{s} s"
+    if s < 3600:
+        return f"{s // 60} min"
+    if s < 86400:
+        return f"{s // 3600} h {s % 3600 // 60} min" if s % 3600 >= 60 else f"{s // 3600} h"
+    return f"{s // 86400} day{'s' if s // 86400 != 1 else ''}"

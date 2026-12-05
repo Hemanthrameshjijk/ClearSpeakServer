@@ -99,17 +99,35 @@ def seed_alerts(srv):
 def test_alerts_come_from_live_status_events_and_licences(server):
     seed_alerts(server)
     page = server["owner"].get("/alerts").text
+    text = re.sub(r"<a [^>]*>|</a>", "", page)  # names link to the person's report
     for words in ("Ravi K · PC error", "Microphone disconnected", "Meena R · PC offline", "Not heard from for 3 days",
                   "Kavya T · Update failed", "1.4.0: disk full", "Kavya T · Upload backlog", "640 events waiting",
                   "Ravi K · Hearing dose", "86% of the safe daily limit", "Kavya T · Licence ends soon", "Offline licence ends in 9 days",
                   "Subscription · Ends soon", "Ends in 5 days", "Headset unplugged", 'href="/updates"', 'href="/plan"', 'href="/licenses"'):
-        assert words in page, words
+        assert words in (page if words.startswith("href") else text), words
     assert "Day" in page, "the team is shown next to the reason"
-    errors = server["owner"].get("/alerts?tab=bad").text
+    errors = re.sub(r"<a [^>]*>|</a>", "", server["owner"].get("/alerts?tab=bad").text).split("Errors today")[0]
     assert "Ravi K · PC error" in errors and "Kavya T · Update failed" in errors and "Meena R · PC offline" not in errors
-    checks = server["owner"].get("/alerts?tab=warn").text
+    checks = re.sub(r"<a [^>]*>|</a>", "", server["owner"].get("/alerts?tab=warn").text).split("Errors today")[0]
     assert "Meena R · PC offline" in checks and "Ravi K · PC error" not in checks
     assert ">Errors<b>2</b>" in page.replace("\n", "")
+
+
+def test_alerts_clear_when_the_pc_is_fixed_and_link_to_the_person(server):
+    """Alerts refresh themselves; a fixed PC problem leaves "Now" at its next heartbeat and shows as fixed under
+    Errors today; names link to the person's report (also on Overview and People)."""
+    ravi, uid = server["pcs"]["Ravi K"]
+    owner = server["owner"]
+    ravi.call("POST", "/v2/agent/heartbeat", {"state": "attention", "problem": "pre-shift check not done", "app_version": "0.3.4"})
+    page = owner.get("/alerts").text
+    now, today = page.split("Errors today")
+    assert 'data-live="10"' in page and "Pre-shift check not done" in now and f'href="/reports/person/{uid}"' in now
+    assert "Still now" in today
+    assert f"/reports/person/{uid}" in owner.get("/").text and f"/reports/person/{uid}" in owner.get("/agents").text
+    ravi.call("POST", "/v2/agent/heartbeat", {"state": "ok", "app_version": "0.3.4"})
+    now, today = owner.get("/alerts").text.split("Errors today")
+    assert "Pre-shift check not done" not in now, "gone at once"
+    assert "Pre-shift check not done" in today and "Fixed" in today and "Still now" not in today
 
 
 def test_alerts_follow_the_supervisors_teams_and_open_for_every_role(server):
@@ -117,12 +135,12 @@ def test_alerts_follow_the_supervisors_teams_and_open_for_every_role(server):
     sup = signin(server["app"], server["world"], "supervisor", teams=[server["day"]])
     r = sup.get("/alerts", follow_redirects=False)
     assert r.status_code == 200, "supervisors may open Alerts"
-    assert "Ravi K · PC error" in r.text and "Headset unplugged" in r.text
+    assert "Ravi K · PC error" in re.sub(r"<a [^>]*>|</a>", "", r.text) and "Headset unplugged" in r.text
     for other in ("Meena R", "Kavya T", "Subscription", "Licence ends soon", "Cloud link"):
         assert other not in r.text, other
     aud = signin(server["app"], server["world"], "auditor")
     page = aud.get("/alerts", follow_redirects=False)
-    assert page.status_code == 200 and "Kavya T · Update failed" in page.text and "/logs?user=" in page.text
+    assert page.status_code == 200 and "Kavya T · Update failed" in re.sub(r"<a [^>]*>|</a>", "", page.text) and "/logs?user=" in page.text
     assert "Subscription · Ends soon" not in page.text, "server-wide items are for the owner and admins"
 
 

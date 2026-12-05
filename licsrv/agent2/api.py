@@ -26,6 +26,7 @@ from ..config import settings
 from ..db import get_db
 from ..models import AdminUser, AuditLog, Device, License, Org, User
 from . import policy as pol
+from . import problems
 from .auth import verify
 from .models import (AgentCommand, AgentEvent, AgentFile, AgentLive, EnrollToken, ListenSession, Release, Team, Transcript, UpdatePin,
                      UserTeam, WindowsLogin)
@@ -207,6 +208,35 @@ def device_user_org(db: Session, dev: Device) -> tuple[User, Org]:
 
 REENROL_REASON = "enrolled again on the same PC"
 UPDATE_PREFIX = "CLNUPD1."
+
+
+def problem_of(state: dict | None) -> tuple[str, str] | None:
+    """The problem a heartbeat reports, as (state, text), or None while the PC is fine."""
+    st = state if isinstance(state, dict) else {}
+    if st.get("state") not in ("error", "attention"):
+        return None
+    return str(st["state"]), str(st.get("problem") or "")[:200]
+
+
+def _same_problem(a: tuple[str, str], b: tuple[str, str]) -> bool:
+    """The same kind of problem, though its text changed a little (e.g. "saving CPU (step 1)" -> "(step 2)")."""
+    ta, tb = problems.status(a[1], a[0])["title"], problems.status(b[1], b[0])["title"]
+    return a[0] == b[0] and ta == tb and ta not in ("PC error", "Needs attention")
+
+
+def record_problem_change(db: Session, dev: Device, was: tuple[str, str] | None, now_p: tuple[str, str] | None, now: datetime) -> None:
+    """Keep a history of what a PC reported in its heartbeat: "status.problem" when a problem starts (or changes) and
+    "status.cleared" when it goes away, so a person's report shows past problems with when they started and were fixed.
+    Made here (server clock); a PC cannot send these types itself (see EVENT_TYPES)."""
+    if was == now_p or (was and now_p and _same_problem(was, now_p)):
+        return
+    ts = int(now.timestamp() * 1000)
+    if was is not None:
+        db.add(AgentEvent(id=f"srv-{secrets.token_hex(12)}", org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, seq=0,
+                          type="status.cleared", ts=ts, body={"state": was[0], "problem": was[1]}))
+    if now_p is not None:
+        db.add(AgentEvent(id=f"srv-{secrets.token_hex(12)}", org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, seq=0,
+                          type="status.problem", ts=ts + (1 if was is not None else 0), body={"state": now_p[0], "problem": now_p[1]}))
 
 
 def release_kind(r: Release) -> str:
@@ -453,11 +483,13 @@ def register(app: FastAPI, issue) -> None:
         if live is None:
             live = AgentLive(device_id=dev.id, org_id=dev.org_id, user_id=dev.user_id)
             db.add(live)
+        was = problem_of(live.state)
         live.last_at, live.ip, live.user_id = now, security.client_ip(request), dev.user_id
         live.state = {k: v for k, v in list(state.items())[:30] if isinstance(v, (str, int, float, bool, dict, list, type(None)))}
         dev.last_seen_at, dev.last_ip = now, live.ip
         if isinstance(state.get("app_version"), str) and state["app_version"]:
             dev.app_version = state["app_version"][:40]
+        record_problem_change(db, dev, was, problem_of(live.state), now)
         user, org = device_user_org(db, dev)
         data, ver = pol.effective(db, org, user.id)
         cmds = []

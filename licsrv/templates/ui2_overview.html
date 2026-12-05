@@ -55,7 +55,7 @@ td.num,th.num{text-align:right}
  <div class="card"><div class="card-head"><h3 class="sec-title">Needs attention</h3>{% if ov.attention %}<span class="tag warn">{{ ov.attention | length }}</span>{% endif %}</div>
   {% if ov.attention %}<ul class="list-rows ov-attn">
   {% for a in ov.attention %}<li><span class="tag {{ 'bad' if a.kind == 'error' else 'warn' }}">{{ "Error" if a.kind == "error" else "Check" }}</span>
-   <div><b>{{ a.who }}</b><span class="s">{{ a.text }}</span>{% if a.fix %}<span class="s"><b>Fix:</b> {{ a.fix }}</span>{% endif %}</div>
+   <div><b>{% if a.uid %}<a href="/reports/person/{{ a.uid }}" title="Open {{ a.who }}'s report">{{ a.who }}</a>{% else %}{{ a.who }}{% endif %}</b><span class="s">{{ a.text }}</span>{% if a.fix %}<span class="s"><b>Fix:</b> {{ a.fix }}</span>{% endif %}</div>
    {% if a.href %}<a class="btn alt sm" href="{{ a.href }}">{{ a.action }}</a>{% else %}<span></span>{% endif %}</li>{% endfor %}
   </ul>{% else %}<p class="muted" style="margin:0">Nothing needs attention now: no PC reports an error or a warning{% if not ov.limited %}, and no licence ends in the next 14 days{% endif %}.</p>{% endif %}
  </div>

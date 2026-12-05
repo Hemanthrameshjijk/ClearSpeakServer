@@ -56,7 +56,7 @@
 
 <div>{% for r in rows %}
 <section class="card detail" data-for="{{ r.id }}" aria-label="{{ r.person }}"{% if r.id != selected %} hidden{% endif %}>
- <div class="hd"><span class="avatar" aria-hidden="true">{{ ini(r.person) }}</span><div><b>{{ r.person }}</b><span>{{ r.team or "No team" }}</span></div></div>
+ <div class="hd"><span class="avatar" aria-hidden="true">{{ ini(r.person) }}</span><div><b><a href="/reports/person/{{ r.uid }}" title="Open {{ r.person }}'s report">{{ r.person }}</a></b><span>{{ r.team or "No team" }}</span></div></div>
  <span class="tag {{ tagcls[r.colour] }}">{{ r.label }}</span>{% if r.problem %}<span class="why{{ ' warn' if r.colour == 'amber' }}">{{ r.problem }}</span>{% endif %}
  {% if r.in_call and can_listen %}<form class="listen" method="post" action="/live/{{ r.id }}/listen"><input type="hidden" name="csrf" value="{{ csrf }}">
   <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.5"/><rect x="16.5" y="14" width="4" height="6" rx="1.5"/></svg>Listen to this call</button></form>{% endif %}

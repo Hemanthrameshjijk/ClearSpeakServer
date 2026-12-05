@@ -9,10 +9,10 @@
 <div class="card flush"><div class="card-head"><nav class="seg"><a href="/logs?tab=events" class="{{ 'on' if tab == 'events' }}">Events</a><a href="/logs?tab=files" class="{{ 'on' if tab == 'files' }}">App log files</a></nav>
 <span class="muted small">{{ (events if tab == "events" else files) | length }} shown</span></div>
 {% if tab == "events" %}{% if events %}<div class="tbl"><table><tr><th>Time (UTC)</th><th>Person</th><th>Type</th><th>Details</th></tr>
-{% for e in events %}<tr><td>{{ e.ts | ms_utc }}</td><td>{{ names.get(e.user_id, "?") }}</td><td><span class="tag">{{ e.type }}</span></td>
+{% for e in events %}<tr><td>{{ e.ts | ms_utc }}</td><td><a href="/reports/person/{{ e.user_id }}">{{ names.get(e.user_id, "?") }}</a></td><td><span class="tag">{{ e.type }}</span></td>
 <td class="small mono" style="max-width:520px;word-break:break-word">{% for k, v in (e.body or {}).items() %}{{ k }}={{ v }}{{ "; " if not loop.last }}{% endfor %}</td></tr>{% endfor %}</table></div>
 {% else %}<div class="empty"><b>Nothing in this period</b>PCs send events once ClearSpeak connects to this server.</div>{% endif %}
 {% else %}{% if files %}<div class="tbl"><table><tr><th>Day</th><th>Person</th><th>File</th><th>Size</th><th></th></tr>
-{% for x in files %}<tr><td>{{ x.day }}</td><td>{{ names.get(x.user_id, "?") }}</td><td class="mono small">{{ x.name }}</td><td>{{ (x.size / 1024) | round(1) }} KB</td><td><a class="btn alt sm" href="/logs/files/{{ x.id }}">Download</a></td></tr>{% endfor %}</table></div>
+{% for x in files %}<tr><td>{{ x.day }}</td><td><a href="/reports/person/{{ x.user_id }}">{{ names.get(x.user_id, "?") }}</a></td><td class="mono small">{{ x.name }}</td><td>{{ (x.size / 1024) | round(1) }} KB</td><td><a class="btn alt sm" href="/logs/files/{{ x.id }}">Download</a></td></tr>{% endfor %}</table></div>
 {% else %}<div class="empty"><b>No log files in this period</b>PCs send yesterday's log once a day, or now when you press <b>Collect logs</b> on Live agents.</div>{% endif %}{% endif %}
 </div>{% endblock %}

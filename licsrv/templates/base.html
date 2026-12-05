@@ -524,6 +524,27 @@ document.querySelectorAll("form.wizard").forEach(function(f){
  if(+(f.dataset.start||0)>0)reached=steps.length-1;
 });
 
+/* Self-refreshing parts: <div id="x" data-live="10" [data-live-src="?part=now"]> is fetched again every N seconds while the
+   tab is visible (data-live-src answers just its inside; else the same page, and the element with the same id is taken),
+   so a problem that is fixed on the PC disappears without a reload. Fires "live:updated" after a change. */
+(function(){
+ var els=[].slice.call(document.querySelectorAll("[data-live][id]"));if(!els.length)return;
+ var busy=false,every=Math.max(5,+els[0].dataset.live||10)*1000;
+ function grab(url){return fetch(url,{credentials:"same-origin",cache:"no-store"}).then(function(r){if(r.redirected){location.reload();return null}return r.ok?r.text():null})}
+ function tick(){
+  if(busy||document.hidden)return;
+  var ae=document.activeElement;if(ae&&ae!==document.body&&els.some(function(el){return el.contains(ae)}))return; /* not while someone uses it */
+  if(document.querySelector("dialog[open]"))return;
+  busy=true;var page=null,changed=false;
+  Promise.all(els.map(function(el){
+   if(el.dataset.liveSrc)return grab(el.dataset.liveSrc).then(function(t){if(t!==null&&t.trim()!==(el.dataset.was||"")){el.dataset.was=t.trim();el.innerHTML=t;changed=true}});
+   page=page||grab(location.href).then(function(t){return t&&new DOMParser().parseFromString(t,"text/html")});
+   return page.then(function(doc){var n=doc&&doc.getElementById(el.id);if(n&&n.innerHTML.trim()!==(el.dataset.was||"")){el.dataset.was=n.innerHTML.trim();el.innerHTML=n.innerHTML;changed=true}});
+  })).catch(function(){}).then(function(){busy=false;if(changed)document.dispatchEvent(new Event("live:updated"))});
+ }
+ setInterval(tick,every);document.addEventListener("visibilitychange",function(){if(!document.hidden)tick()});
+})();
+
 /* A side panel the server asked to reopen (for example after an error). */
 document.querySelectorAll('dialog.drawer[data-autoopen="1"]').forEach(function(d){window.openDrawer(d)});
 

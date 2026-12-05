@@ -673,7 +673,7 @@ def register(app: FastAPI, h) -> None:
         per = defaultdict(lambda: {"calls": 0, "seconds": 0, "nc": 0.0, "bvc": 0.0, "accent": 0.0, "pre_ok": 0, "pre_all": 0, "dose": 0.0, "errors": 0})
         daily = defaultdict(lambda: {"calls": 0, "seconds": 0})
         q = select(AgentEvent).where(AgentEvent.org_id == admin.org_id, AgentEvent.ts >= since,
-                                     AgentEvent.type.in_(["call.summary", "preshift", "exposure", "error"]))
+                                     AgentEvent.type.in_(["call.summary", "preshift", "exposure", "error", "status.problem"]))
         for e in db.scalars(q):
             if e.user_id not in allowed:
                 continue
@@ -699,7 +699,7 @@ def register(app: FastAPI, h) -> None:
                     p["dose"] = max(p["dose"], float(b.get("dose_pct") or 0))
                 except (TypeError, ValueError):
                     pass
-            elif problems.counts(b):
+            elif e.type == "status.problem" or problems.counts(b):  # as the person report counts them (problems.history)
                 p["errors"] += 1
         rows = []
         for uid, p in per.items():
@@ -749,9 +749,10 @@ def register(app: FastAPI, h) -> None:
                                                    "daily": sorted(((k, v["calls"], round(v["seconds"] / 60)) for k, v in daily.items()))})
 
     @app.get("/reports/person/{user_id}", response_class=HTMLResponse)
-    def report_person(user_id: str, request: Request, days: int = 30, export: int = 0):
-        """One agent: what ClearSpeak runs with now, talk time per day, how much of it each feature was on, and every
-        call (app, length, features, accent voice, microphone, recording)."""
+    def report_person(user_id: str, request: Request, days: int = 30, export: int = 0, by: str = "day", part: str = ""):
+        """One agent: what ClearSpeak runs with now, talk time per day / week / month, how much of it each feature was on,
+        every error and warning (also past PC problems, with when they were fixed) and every call.
+        export=1 calls CSV, 2 the day/week/month table, 3 errors and warnings. part=now: only the "Now" box (refreshed by the page)."""
         s, r = org_session(request)
         if r:
             return r
@@ -760,16 +761,51 @@ def register(app: FastAPI, h) -> None:
         if not user or user.org_id != admin.org_id or user_id not in set(roles.users_in_scope(db, admin)):
             h.deny(db, "That person is not one of yours.")
         days = max(1, min(days, 366))
+        by = by if by in ("day", "week", "month") else "day"
+        now_pcs, live_now = [], set()
+        for d in db.scalars(select(Device).where(Device.org_id == admin.org_id, Device.user_id == user_id, Device.status == "active")):
+            lv = db.get(AgentLive, d.id)
+            st = (lv.state if lv else {}) or {}
+            feats = st.get("features") if isinstance(st.get("features"), dict) else {}
+            online = api.is_online(lv)
+            if online and st.get("state") in ("error", "attention"):
+                live_now.add(d.id)
+            now_pcs.append({"code": d.device_code[:9], "online": online, "in_call": bool(st.get("in_call")) and online,
+                            "nc": bool(feats.get("nc")), "bvc": bool(feats.get("bvc")), "accent": bool(feats.get("accent")),
+                            "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version, "call_app": st.get("call_app", ""),
+                            "state": st.get("state", ""), "problem": str(st.get("problem") or "")[:200],
+                            "why": problems.status(str(st.get("problem") or "")[:200], str(st.get("state") or "")),
+                            "last": _aware(lv.last_at) if lv else _aware(d.last_seen_at)})
+        if part == "now":
+            return h.page(request, "a2_report_person_now.html", {"_s": s, "pcs": now_pcs})
         since = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000)
         q = select(AgentEvent).where(AgentEvent.org_id == admin.org_id, AgentEvent.user_id == user_id, AgentEvent.ts >= since,
-                                     AgentEvent.type.in_(["call.summary", "preshift", "exposure", "error"])).order_by(AgentEvent.ts.desc())
-        calls, daily = [], defaultdict(lambda: {"calls": 0, "seconds": 0.0, "nc": 0.0, "bvc": 0.0, "accent": 0.0})
-        tot = {"calls": 0, "seconds": 0.0, "nc": 0.0, "bvc": 0.0, "accent": 0.0, "pre_ok": 0, "pre_all": 0, "dose": 0.0, "errors": 0}
+                                     AgentEvent.type.in_(["call.summary", "preshift", "exposure", *problems.HISTORY_TYPES])).order_by(AgentEvent.ts)
+
+        def key(ts: int) -> str:
+            d = datetime.fromtimestamp(ts / 1000, timezone.utc).date()
+            if by == "week":
+                return (d - timedelta(days=d.weekday())).isoformat()
+            return d.strftime("%Y-%m") if by == "month" else d.isoformat()
+
+        def label(k: str) -> str:
+            if by == "month":
+                return datetime.strptime(k, "%Y-%m").strftime("%B %Y")
+            d = datetime.strptime(k, "%Y-%m-%d")
+            return "Week of " + d.strftime("%d %b %Y") if by == "week" else d.strftime("%a %d %b %Y")
+
+        def blank():
+            return {"calls": 0, "seconds": 0.0, "nc": 0.0, "bvc": 0.0, "accent": 0.0, "pre_ok": 0, "pre_all": 0, "dose": 0.0,
+                    "errors": 0, "warnings": 0}
+
+        calls, periods, active = [], defaultdict(blank), set()
+        tot = blank()
         voices, apps = defaultdict(float), defaultdict(int)
-        errors = []
+        hist_rows = []
         for e in db.scalars(q):
             b = e.body or {}
             if e.type == "call.summary":
+                per = periods[key(e.ts)]
                 secs = float(b.get("duration_s") or 0)
                 pct = b.get("features_pct") or {}
                 f = {}
@@ -778,8 +814,8 @@ def register(app: FastAPI, h) -> None:
                         f[k] = max(0.0, min(100.0, float(pct.get(k) or 0)))
                     except (TypeError, ValueError):
                         f[k] = 0.0
-                day = datetime.fromtimestamp(e.ts / 1000, timezone.utc).strftime("%Y-%m-%d")
-                for bucket in (tot, daily[day]):
+                active.add(datetime.fromtimestamp(e.ts / 1000, timezone.utc).date())
+                for bucket in (tot, per):
                     bucket["calls"] += 1
                     bucket["seconds"] += secs
                     for k in ("nc", "bvc", "accent"):
@@ -793,52 +829,68 @@ def register(app: FastAPI, h) -> None:
                 calls.append({"id": str(b.get("call_id") or ""), "ts": e.ts, "secs": secs, "apps": ", ".join(app_names), "f": f,
                               "voice": voice, "mic": str(b.get("mic") or "")})
             elif e.type == "preshift":
-                tot["pre_all"] += 1
-                tot["pre_ok"] += 1 if str(b.get("verdict", "")).lower() in ("good", "ok", "pass", "ready") else 0
+                ok = 1 if str(b.get("verdict", "")).lower() in ("good", "ok", "pass", "ready") else 0
+                for bucket in (tot, periods[key(e.ts)]):
+                    bucket["pre_all"] += 1
+                    bucket["pre_ok"] += ok
             elif e.type == "exposure":
                 try:
-                    tot["dose"] = max(tot["dose"], float(b.get("dose_pct") or 0))
+                    v = float(b.get("dose_pct") or 0)
                 except (TypeError, ValueError):
-                    pass
-            elif problems.counts(b):
-                tot["errors"] += 1
-                if len(errors) < 200:
-                    errors.append({"ts": e.ts, "day": datetime.fromtimestamp(e.ts / 1000, timezone.utc).strftime("%Y-%m-%d"), **problems.event(b)})
+                    continue
+                for bucket in (tot, periods[key(e.ts)]):
+                    bucket["dose"] = max(bucket["dose"], v)
+            else:
+                hist_rows.append((e.ts, e.device_id, e.user_id, e.type, b))
+        errors = problems.history(hist_rows, live_now)
+        for x in errors:
+            for bucket in (tot, periods[key(x["ts"])]):
+                bucket["errors" if x["level"] == problems.BAD else "warnings"] += 1
+            x["day"] = datetime.fromtimestamp(x["ts"] / 1000, timezone.utc).strftime("%Y-%m-%d")
+            x["took"] = problems.took(x["until"] - x["ts"]) if x["until"] else ""
+        calls.reverse()
         share = lambda b, k: round(100 * b[k] / b["seconds"]) if b["seconds"] else 0
-        if export:
+        prow = [{"key": k, "label": label(k), "calls": v["calls"], "hours": hm(v["seconds"]), "minutes": round(v["seconds"] / 60),
+                 "nc": share(v, "nc"), "bvc": share(v, "bvc"), "accent": share(v, "accent"),
+                 "preshift": f"{v['pre_ok']}/{v['pre_all']}" if v["pre_all"] else "-", "dose": round(v["dose"]),
+                 "errors": v["errors"], "warnings": v["warnings"]}
+                for k, v in sorted(periods.items(), reverse=True)]
+        fname = api.safe(user.name or "agent", 40)
+        utc = lambda ms: datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        if export == 1:
             db.close()
             head = ["start (UTC)", "minutes", "call app", "noise %", "background voices %", "accent %", "accent voice", "microphone"]
-            return _csv([head] + [[datetime.fromtimestamp(c["ts"] / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), round(c["secs"] / 60, 1),
+            return _csv([head] + [[utc(c["ts"]), round(c["secs"] / 60, 1),
                                    c["apps"], round(c["f"]["nc"]), round(c["f"]["bvc"]), round(c["f"]["accent"]), c["voice"], c["mic"]] for c in calls],
-                        f"clearspeak-{api.safe(user.name or 'agent', 40)}-{days}d.csv")
+                        f"clearspeak-{fname}-{days}d.csv")
+        if export == 2:
+            db.close()
+            head = [{"day": "day", "week": "week starting", "month": "month"}[by], "calls", "talk minutes", "noise %", "background voices %",
+                    "accent %", "pre-shift passed", "max hearing dose %", "errors", "warnings"]
+            return _csv([head] + [[x["key"], x["calls"], x["minutes"], x["nc"], x["bvc"], x["accent"], x["preshift"], x["dose"], x["errors"],
+                                   x["warnings"]] for x in prow], f"clearspeak-{fname}-{ {'day': 'daily', 'week': 'weekly', 'month': 'monthly'}[by] }-{days}d.csv")
+        if export == 3:
+            db.close()
+            head = ["start (UTC)", "level", "what", "reason (from the PC)", "how to fix", "fixed (UTC)", "lasted", "still now"]
+            return _csv([head] + [[utc(x["ts"]), "error" if x["level"] == problems.BAD else "warning", x["title"], x["why"], x["fix"],
+                                   utc(x["until"]) if x["until"] else "", x["took"], "yes" if x["now"] else ""] for x in errors],
+                        f"clearspeak-{fname}-errors-{days}d.csv")
         recs = {}
         ids = [c["id"] for c in calls if c["id"]]
         if ids:
             for f in db.scalars(select(AgentFile).where(AgentFile.org_id == admin.org_id, AgentFile.kind == "recording",
                                                          AgentFile.complete.is_(True), AgentFile.call_id.in_(ids[:500]))):
                 recs[f.call_id] = f.id
-        now_pcs = []
-        for d in db.scalars(select(Device).where(Device.org_id == admin.org_id, Device.user_id == user_id, Device.status == "active")):
-            lv = db.get(AgentLive, d.id)
-            st = (lv.state if lv else {}) or {}
-            feats = st.get("features") if isinstance(st.get("features"), dict) else {}
-            now_pcs.append({"code": d.device_code[:9], "online": api.is_online(lv), "in_call": bool(st.get("in_call")) and api.is_online(lv),
-                            "nc": bool(feats.get("nc")), "bvc": bool(feats.get("bvc")), "accent": bool(feats.get("accent")),
-                            "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version, "call_app": st.get("call_app", ""),
-                            "state": st.get("state", ""), "problem": str(st.get("problem") or "")[:200],
-                            "why": problems.status(str(st.get("problem") or "")[:200], str(st.get("state") or "")),
-                            "last": _aware(lv.last_at) if lv else _aware(d.last_seen_at)})
         summary = {"calls": tot["calls"], "hours": hm(tot["seconds"]), "avg": hm(tot["seconds"] / tot["calls"]) if tot["calls"] else "0:00",
                    "nc": share(tot, "nc"), "bvc": share(tot, "bvc"), "accent": share(tot, "accent"),
-                   "preshift": f"{tot['pre_ok']}/{tot['pre_all']}" if tot["pre_all"] else "-", "dose": round(tot["dose"]), "errors": tot["errors"],
-                   "active_days": len(daily), "per_day": hm(tot["seconds"] / len(daily)) if daily else "0:00"}
-        day_rows = [{"day": k, "calls": v["calls"], "hours": hm(v["seconds"]), "nc": share(v, "nc"), "bvc": share(v, "bvc"), "accent": share(v, "accent")}
-                    for k, v in sorted(daily.items(), reverse=True)]
+                   "preshift": f"{tot['pre_ok']}/{tot['pre_all']}" if tot["pre_all"] else "-", "dose": round(tot["dose"]),
+                   "errors": tot["errors"] + tot["warnings"], "red": tot["errors"], "yellow": tot["warnings"],
+                   "active_days": len(active), "per_day": hm(tot["seconds"] / len(active)) if active else "0:00"}
         tid = user_team_map(db, admin.org_id).get(user_id)
         team = (db.get(Team, tid).name if tid and db.get(Team, tid) else "")
         return h.page(request, "a2_report_person.html", {
-            "_s": s, "user": user, "team": team, "days": days, "summary": summary, "days_list": day_rows, "calls": calls[:300],
-            "more": max(0, len(calls) - 300), "recs": recs, "errors": errors,
+            "_s": s, "user": user, "team": team, "days": days, "by": by, "summary": summary, "periods": prow, "calls": calls[:300],
+            "more": max(0, len(calls) - 300), "recs": recs, "errors": errors[:500], "open_now": sum(1 for x in errors if x["now"]),
             "can_logs": admin.role != "supervisor", "pcs": now_pcs, "can_listen": "listen" in roles.rights(db, admin),
             "voices": sorted(((v, hm(sec)) for v, sec in voices.items()), key=lambda x: x[0]), "apps": sorted(apps.items(), key=lambda x: -x[1])[:5]})
 
@@ -1052,7 +1104,7 @@ def register(app: FastAPI, h) -> None:
                 status = {"downloading": f"Downloading {target.version}", "ready": f"{target.version} waits for the call to end",
                           "installing": f"Installing {target.version}", "failed": f"{upd.get('version') or target.version} failed: {upd.get('error') or '?'}",
                           "manual": f"{target.version} offered: the agent clicks Update now"}.get(str(upd.get("state", "")), f"{target.version} offered")
-            out.append({"id": d.id, "person": nm.get(d.user_id, "?"), "code": d.device_code[:9], "version": version, "choice": choice,
+            out.append({"id": d.id, "uid": d.user_id, "person": nm.get(d.user_id, "?"), "code": d.device_code[:9], "version": version, "choice": choice,
                         "pin": pin.version if pin and pin.mode == "pin" else "", "hold": bool(pin and pin.mode == "hold"),
                         "target": target.version if target else "", "status": status, "bad": upd.get("state") == "failed",
                         "online": api.is_online(lv), "last": _aware(lv.last_at) if lv else None, "upd_state": str(upd.get("state") or ""),

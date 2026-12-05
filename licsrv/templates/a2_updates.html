@@ -47,7 +47,7 @@ tr:target td{background:var(--primary-soft)}
 <div class="card">
  <div class="card-head"><h3 class="sec-title">Need a hand</h3>{% if hands %}<span class="tag warn">{{ hands | length }} PC{{ "s" if hands | length != 1 }}</span>{% endif %}</div>
  {% if hands %}<ul class="list-rows hand">{% for p in hands %}<li>{% set nm = p.person.split() or ["?"] %}<span class="avatar">{{ (nm[0][:1] ~ (nm[-1][:1] if nm | length > 1 else nm[0][1:2])) | upper }}</span>
-  <div><b>{{ p.person }}</b><span class="s">{{ p.why }}</span></div><span class="mono small">{{ p.version or "?" }}</span><a class="btn alt sm" href="#pc-{{ p.id }}">Choose</a></li>{% endfor %}</ul>
+  <div><b><a href="/reports/person/{{ p.uid }}" title="Open {{ p.person }}'s report">{{ p.person }}</a></b><span class="s">{{ p.why }}</span></div><span class="mono small">{{ p.version or "?" }}</span><a class="btn alt sm" href="#pc-{{ p.id }}">Choose</a></li>{% endfor %}</ul>
  {% else %}<p class="muted small" style="margin:0">No PC has a failed install or is stuck waiting.</p>{% endif %}
 </div>
 </div>
@@ -63,7 +63,7 @@ tr:target td{background:var(--primary-soft)}
 <div class="tbl"><table class="stack"><tr><th><input type="checkbox" aria-label="Tick all" onclick="document.querySelectorAll('#pcs input[name=dev]').forEach(function(c){c.checked=this.checked}.bind(this))"></th>
 <th>Agent</th><th>Running</th><th>Admin's choice</th><th>Update</th><th>Last seen</th></tr>
 {% for p in pcs %}<tr id="pc-{{ p.id }}"><td><input type="checkbox" name="dev" value="{{ p.id }}" aria-label="{{ p.person }}"></td>
-<td class="person"><b>{{ p.person }}</b><div class="muted small mono">{{ p.code }}…</div></td>
+<td class="person"><b><a href="/reports/person/{{ p.uid }}" title="Open {{ p.person }}'s report">{{ p.person }}</a></b><div class="muted small mono">{{ p.code }}…</div></td>
 <td data-l="Running"><b>{{ p.version or "?" }}</b></td>
 <td data-l="Choice">{{ p.choice }}</td>
 <td data-l="Update"><span class="tag {{ 'bad' if p.bad else ('ok' if p.status in ('Up to date', 'Held') else 'warn') }}">{{ p.status }}</span></td>

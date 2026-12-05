@@ -110,7 +110,7 @@
  <div class="drawer-head"><div><h2 id="put-title">Put agents in teams</h2><p>Agents in no team get the organisation's rules. A change is saved at once.</p></div><button type="button" class="x" data-close aria-label="Close">&times;</button></div>
  <div class="drawer-body">{% if not teams %}<div class="note warn"><span>Make a team first.</span></div>{% endif %}
   <div class="tbl"><table class="ptbl"><tr><th>Agent</th><th>Team</th></tr>
-  {% for p in people %}<tr><td>{{ p.name }}{% if p.email %}<div class="small muted">{{ p.email }}</div>{% endif %}</td>
+  {% for p in people %}<tr><td><a href="/reports/person/{{ p.id }}" title="Open {{ p.name }}'s report">{{ p.name }}</a>{% if p.email %}<div class="small muted">{{ p.email }}</div>{% endif %}</td>
   <td><form class="inline" method="post" action="/teams/assign"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="user_id" value="{{ p.id }}"><input type="hidden" name="open" value="put">
   <select name="team_id" onchange="this.form.submit()" aria-label="Team of {{ p.name }}"><option value="">No team</option>{% for t in teams %}<option value="{{ t.id }}" {{ "selected" if member.get(p.id) == t.id }}>{{ t.name }}</option>{% endfor %}</select>
   <noscript><button class="sm">Save</button></noscript></form></td></tr>{% endfor %}</table></div></div>

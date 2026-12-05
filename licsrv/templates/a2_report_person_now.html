@@ -1,0 +1,9 @@
+{#- The person report's "Now" box: also served alone (/reports/person/<id>?part=now) so the page refreshes it every 10 s. -#}
+{% if pcs %}<div class="tbl"><table class="stack"><tr><th>PC</th><th>Status</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Version</th><th>Last seen</th></tr>
+{% for p in pcs %}<tr><td class="mono small">{{ p.code }}…</td>
+<td data-l="Status">{% if not p.online %}<span class="tag">Offline</span>{% elif p.state in ("error", "attention") %}<span class="tag {{ p.why.level }}">{{ p.why.title }}</span><div class="small">{{ p.why.why }}</div><div class="small muted"><b>Fix:</b> {{ p.why.fix }}</div>{% elif p.in_call %}<span class="tag ok">In call{{ " (" ~ p.call_app ~ ")" if p.call_app }}</span>{% else %}<span class="tag ok">Online, no problem</span>{% endif %}</td>
+<td data-l="Noise">{{ "On" if p.nc else "Off" }}</td><td data-l="Background voices">{{ "On" if p.bvc else "Off" }}</td>
+<td data-l="Accent">{{ "On" if p.accent else "Off" }}{% if p.accent and p.voice %}<div class="muted small">{{ p.voice }}</div>{% endif %}</td>
+<td data-l="Version">{{ p.version or "?" }}</td>
+<td data-l="Last seen">{% if p.last %}<time class="local" datetime="{{ p.last.isoformat() }}">{{ p.last.strftime("%d %b, %H:%M") }} UTC</time>{% else %}never{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">No PC of this person has connected to this server.</p>{% endif %}

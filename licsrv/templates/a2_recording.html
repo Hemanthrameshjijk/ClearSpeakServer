@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}Recording - ClearSpeak{% endblock %}
 {% block body %}
 <p style="margin-bottom:10px"><a href="/recordings">Recordings</a></p>
-<div class="page-head"><div><h1>Call by {{ person }}</h1><p>{{ f.start_ms | ms_utc if f.start_ms else f.created_at.strftime("%d %b %Y, %H:%M") }} UTC &middot; {{ f.duration_s | mmss }}</p></div></div>
+<div class="page-head"><div><h1>Call by <a href="/reports/person/{{ f.user_id }}">{{ person }}</a></h1><p>{{ f.start_ms | ms_utc if f.start_ms else f.created_at.strftime("%d %b %Y, %H:%M") }} UTC &middot; {{ f.duration_s | mmss }}</p></div></div>
 {% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}
 <div class="card">{% if "listen" in rights %}<audio id="au" controls preload="metadata" src="/recordings/{{ f.id }}/audio{{ '?mix=1' if f.fmt == 'wav' }}" style="width:100%"></audio>
 <div class="row" style="margin-top:8px"><label>Speed <select id="sp">{% for v in ["0.5", "0.75", "1", "1.25", "1.5", "2"] %}<option value="{{ v }}" {{ "selected" if v == "1" }}>{{ v }}x</option>{% endfor %}</select></label>

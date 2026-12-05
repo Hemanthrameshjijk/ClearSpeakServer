@@ -1,25 +1,18 @@
 {% extends "base.html" %}{% block title %}{{ user.name }} - Reports - ClearSpeak{% endblock %}
-{% block head %}<a href="/reports?days={{ days }}" style="display:inline-block;margin-bottom:8px;text-decoration:none">&larr; Reports</a>
-<div class="page-head"><div class="pcell"><span class="avatar" style="width:48px;height:48px;font-size:16px">{% set nm = user.name.split() %}{{ ((nm[0][:1] ~ (nm[-1][:1] if nm | length > 1 else nm[0][1:2])) if nm else "?") | upper }}</span><span><h1>{{ user.name }}</h1><p>{% if team %}{{ team }} &middot; {% endif %}What ClearSpeak runs with now, talk time, how much of it each feature was on, and every call.</p></span></div>
-<div class="acts"><nav class="seg" aria-label="Period">{% for d, label in [(1, "24 hours"), (7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year")] %}<a href="?days={{ d }}" class="{{ 'on' if days == d }}">{{ label }}</a>{% endfor %}</nav>
+{% block head %}{% set q_by = "&by=" ~ by if by != "day" else "" %}<a href="/reports?days={{ days if days in (1, 7, 30, 90) else 30 }}" style="display:inline-block;margin-bottom:8px;text-decoration:none">&larr; Reports</a>
+<div class="page-head"><div class="pcell"><span class="avatar" style="width:48px;height:48px;font-size:16px">{% set nm = user.name.split() %}{{ ((nm[0][:1] ~ (nm[-1][:1] if nm | length > 1 else nm[0][1:2])) if nm else "?") | upper }}</span><span><h1>{{ user.name }}</h1><p>{% if team %}{{ team }} &middot; {% endif %}What ClearSpeak runs with now, talk time per day, week or month, errors and warnings (also past ones, with when they were fixed), and every call.</p></span></div>
+<div class="acts"><nav class="seg" aria-label="Period">{% for d, label in [(1, "24 hours"), (7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year")] %}<a href="?days={{ d }}{{ q_by }}" class="{{ 'on' if days == d }}">{{ label }}</a>{% endfor %}</nav>
 {% if onprem %}<a class="btn alt" href="/calls?user={{ user.id }}&amp;days={{ days if days in (1, 7, 30, 90) else 90 }}">Calls</a>{% endif %}
 <a class="btn alt" href="?days={{ days }}&amp;export=1">Export calls (CSV)</a></div></div>{% endblock %}
-{% block body %}
-<div class="card"><h3 class="sec-title" style="margin-bottom:12px">Now</h3>
-{% if pcs %}<div class="tbl"><table class="stack"><tr><th>PC</th><th>Status</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Version</th><th>Last seen</th></tr>
-{% for p in pcs %}<tr><td class="mono small">{{ p.code }}…</td>
-<td data-l="Status">{% if not p.online %}<span class="tag">Offline</span>{% elif p.state in ("error", "attention") %}<span class="tag {{ p.why.level }}">{{ p.why.title }}</span><div class="small">{{ p.why.why }}</div><div class="small muted"><b>Fix:</b> {{ p.why.fix }}</div>{% elif p.in_call %}<span class="tag ok">In call{{ " (" ~ p.call_app ~ ")" if p.call_app }}</span>{% else %}<span class="tag ok">Online</span>{% endif %}</td>
-<td data-l="Noise">{{ "On" if p.nc else "Off" }}</td><td data-l="Background voices">{{ "On" if p.bvc else "Off" }}</td>
-<td data-l="Accent">{{ "On" if p.accent else "Off" }}{% if p.accent and p.voice %}<div class="muted small">{{ p.voice }}</div>{% endif %}</td>
-<td data-l="Version">{{ p.version or "?" }}</td>
-<td data-l="Last seen">{% if p.last %}<time class="local" datetime="{{ p.last.isoformat() }}">{{ p.last.strftime("%d %b, %H:%M") }} UTC</time>{% else %}never{% endif %}</td></tr>{% endfor %}</table></div>
-{% else %}<p class="muted">No PC of this person has connected to this server.</p>{% endif %}</div>
+{% block body %}{% set q_by = "&by=" ~ by if by != "day" else "" %}
+<div class="card"><div class="card-head"><h3 class="sec-title">Now</h3><span class="aside">Updates by itself every 10 seconds</span></div>
+<div id="now-box" data-live="10" data-live-src="?part=now">{% include "a2_report_person_now.html" %}</div></div>
 
 <div class="kpis">
 <div class="kpi"><span class="lbl"><i class="ok"></i>Talk time</span><b>{{ summary.hours }}</b><span class="n">h:mm</span></div>
 <div class="kpi"><span class="lbl"><i class="call"></i>Calls</span><b>{{ summary.calls }}</b><span class="n">{{ summary.avg }} each on average</span></div>
 <div class="kpi"><span class="lbl"><i class="call"></i>Talk per working day</span><b>{{ summary.per_day }}</b><span class="n">{{ summary.active_days }} day{{ "s" if summary.active_days != 1 }}</span></div>
-<a class="kpi" href="#errors" style="text-decoration:none;color:inherit"><span class="lbl"><i class="{{ 'bad' if summary.errors else 'off' }}"></i>Errors</span><b>{{ summary.errors }}</b><span class="n">reported by the PC{{ " - see below" if summary.errors }}</span></a></div>
+<a class="kpi" href="#errors" style="text-decoration:none;color:inherit"><span class="lbl"><i class="{{ 'bad' if summary.red else ('warn' if summary.yellow else 'off') }}"></i>Errors and warnings</span><b>{{ summary.errors }}</b><span class="n">{{ summary.red }} error{{ "s" if summary.red != 1 }}, {{ summary.yellow }} warning{{ "s" if summary.yellow != 1 }}{{ " - see below" if summary.errors }}</span></a></div>
 
 <div class="card"><h3 class="sec-title" style="margin-bottom:4px">Features during calls</h3><p class="muted small">Share of talk time each feature was on.</p>
 {% for label, v in [("Noise cancellation", summary.nc), ("Background voice removal", summary.bvc), ("Accent", summary.accent)] %}
@@ -29,16 +22,27 @@
 {% if apps %}Call apps: {% for a, n in apps %}{{ a }} ({{ n }}){{ ", " if not loop.last }}{% endfor %}. {% endif %}
 Pre-shift checks passed: {{ summary.preshift }}. Highest hearing dose: {{ summary.dose }}%.</p></div>
 
-{% if days_list %}<div class="card"><h3 class="sec-title" style="margin-bottom:12px">Per day</h3><div class="tbl"><table><tr><th>Day</th><th>Calls</th><th>Talk (h:mm)</th><th>Noise</th><th>Background voices</th><th>Accent</th></tr>
-{% for d in days_list %}<tr><td>{{ d.day }}</td><td>{{ d.calls }}</td><td>{{ d.hours }}</td><td>{{ d.nc }}%</td><td>{{ d.bvc }}%</td><td>{{ d.accent }}%</td></tr>{% endfor %}</table></div></div>{% endif %}
+<div class="card flush" id="periods"><div class="card-head" style="padding:18px 22px;margin:0"><h3 class="sec-title">{{ {"day": "Daily", "week": "Weekly", "month": "Monthly"}[by] }} report</h3>
+ <div class="acts"><nav class="seg" aria-label="Group by">{% for b, label, d in [("day", "Daily", days), ("week", "Weekly", days if days >= 30 else 90), ("month", "Monthly", days if days >= 90 else 365)] %}<a href="?days={{ d }}{{ '&by=' ~ b if b != 'day' }}#periods" class="{{ 'on' if by == b }}">{{ label }}</a>{% endfor %}</nav>
+ {% if periods %}<a class="btn alt sm" href="?days={{ days }}{{ q_by }}&amp;export=2">Export (CSV)</a>{% endif %}</div></div>
+{% if periods %}<div class="tbl"><table class="stack"><tr><th>{{ {"day": "Day", "week": "Week", "month": "Month"}[by] }}</th><th>Calls</th><th>Talk (h:mm)</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Pre-shift passed</th><th>Hearing dose</th><th>Errors</th><th>Warnings</th></tr>
+{% for d in periods %}<tr><td><b>{{ d.label }}</b></td><td data-l="Calls">{{ d.calls }}</td><td data-l="Talk">{{ d.hours }}</td><td data-l="Noise">{{ d.nc }}%</td><td data-l="Background voices">{{ d.bvc }}%</td><td data-l="Accent">{{ d.accent }}%</td>
+<td data-l="Pre-shift passed">{{ d.preshift }}</td><td data-l="Hearing dose">{{ d.dose }}%</td>
+<td data-l="Errors">{% if d.errors %}<span class="tag bad">{{ d.errors }}</span>{% else %}0{% endif %}</td><td data-l="Warnings">{% if d.warnings %}<span class="tag warn">{{ d.warnings }}</span>{% else %}0{% endif %}</td></tr>{% endfor %}</table></div>
+<p class="muted small" style="padding:0 22px 12px;margin:0">Days in UTC. {{ "Weeks start on Monday." if by == "week" }} Only {{ {"day": "days", "week": "weeks", "month": "months"}[by] }} with activity are listed.</p>
+{% else %}<p class="muted" style="padding:0 22px 18px;margin:0">Nothing from this person's PC in this period.</p>{% endif %}</div>
 
-<div class="card flush" id="errors"><div class="card-head" style="padding:18px 22px;margin:0"><h3 class="sec-title">Errors and warnings</h3><span class="aside">Red = error, yellow = warning</span></div>
-{% if errors %}<div class="tbl"><table class="stack"><tr><th>When</th><th>What</th><th>Reason (from the PC)</th><th>How to fix</th><th></th></tr>
+<div class="card flush" id="errors"><div class="card-head" style="padding:18px 22px;margin:0"><h3 class="sec-title">Errors and warnings</h3>
+ <div class="acts"><span class="aside">{% if open_now %}<span class="tag bad">{{ open_now }} still now</span>{% else %}Red = error, yellow = warning{% endif %}</span>
+ {% if errors %}<a class="btn alt sm" href="?days={{ days }}&amp;export=3">Export (CSV)</a>{% endif %}</div></div>
+{% if errors %}<div class="tbl"><table class="stack"><tr><th>When</th><th>What</th><th>Reason (from the PC)</th><th>How to fix</th><th>Fixed</th><th></th></tr>
 {% for e in errors %}<tr><td><time class="local-ms" data-ms="{{ e.ts }}">{{ e.ts | ms_utc }} UTC</time></td>
 <td data-l="What"><span class="tag {{ e.level }}">{{ "Error" if e.level == "bad" else "Warning" }}</span> {{ e.title }}</td>
 <td data-l="Reason" class="small">{{ e.why or "-" }}</td><td data-l="Fix" class="small">{{ e.fix }}</td>
-<td>{% if can_logs %}<a href="/logs?type=error&amp;user={{ user.id }}&amp;since={{ e.day }}&amp;until={{ e.day }}">In the log</a>{% endif %}</td></tr>{% endfor %}</table></div>
-{% if summary.errors > errors | length %}<p class="muted small" style="padding:0 22px 12px">Showing the newest {{ errors | length }}.</p>{% endif %}
+<td data-l="Fixed" class="small">{% if not e.lasting %}<span class="muted">One-time event</span>{% elif e.now %}<span class="tag {{ e.level }}">Still now</span>{% elif e.until %}<span class="tag ok">Fixed</span> <time class="local-ms" data-ms="{{ e.until }}">{{ e.until | ms_utc }} UTC</time><div class="muted">after {{ e.took }}</div>{% else %}<span class="muted">Not reported now (PC offline)</span>{% endif %}</td>
+<td>{% if can_logs %}<a href="/logs?{{ "type=error&amp;" | safe if not e.lasting }}user={{ user.id }}&amp;since={{ e.day }}&amp;until={{ e.day }}">In the log</a>{% endif %}</td></tr>{% endfor %}</table></div>
+{% if summary.errors > errors | length %}<p class="muted small" style="padding:0 22px 12px">Showing the newest {{ errors | length }}; the CSV has them all.</p>{% endif %}
+<p class="muted small" style="padding:0 22px 12px;margin:0">Pick 90 days or 1 year above to see older ones. "Fixed" is when the PC stopped reporting the problem.</p>
 {% else %}<p class="muted" style="padding:0 22px 18px;margin:0">No errors or warnings from this person's PC in this period.</p>{% endif %}</div>
 
 <div class="card flush">{% if calls %}<div class="tbl"><table class="stack"><tr><th>Call</th><th>Length</th><th>App</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Microphone</th><th></th></tr>
@@ -50,10 +54,13 @@ Pre-shift checks passed: {{ summary.preshift }}. Highest hearing dose: {{ summar
 {% if more %}<p class="muted small" style="padding:0 16px 12px">{{ more }} older calls are in the CSV export.</p>{% endif %}
 {% else %}<div class="empty"><b>No calls in this period</b>Calls show up here once this person's ClearSpeak sends its call summaries.</div>{% endif %}</div>
 <script>
-document.querySelectorAll('time.local').forEach(function (t) {
-  var d = new Date(t.getAttribute('datetime')); if (!isNaN(d)) t.textContent = d.toLocaleString(undefined, {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'});
-});
-document.querySelectorAll('time.local-ms').forEach(function (t) {
-  var d = new Date(Number(t.dataset.ms)); if (!isNaN(d)) t.textContent = d.toLocaleString(undefined, {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'});
-});
+function localTimes() {
+  document.querySelectorAll('time.local').forEach(function (t) {
+    var d = new Date(t.getAttribute('datetime')); if (!isNaN(d)) t.textContent = d.toLocaleString(undefined, {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'});
+  });
+  document.querySelectorAll('time.local-ms').forEach(function (t) {
+    var d = new Date(Number(t.dataset.ms)); if (!isNaN(d)) t.textContent = d.toLocaleString(undefined, {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'});
+  });
+}
+localTimes(); document.addEventListener('live:updated', localTimes);
 </script>{% endblock %}
