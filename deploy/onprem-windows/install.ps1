@@ -9,6 +9,10 @@ Installs Python 3.12 if missing (from bundle\ in the release zip, else python.or
 SYSTEM (run_server.py restarts it if it stops) and a firewall rule for -Port on the Domain and Private networks.
 No third-party service tool is needed. Running it again upgrades the code and keeps .env, the database, the server key
 and uploaded files. Then open https://<Hostname>/setup and enter the activation code from ClearSpeak.
+
+The call form model (optional, about 1.5 GB): with -FormModel <folder> (llama-server.exe, its DLLs and one .gguf), or a
+form_model folder next to this script, it is copied to <DataDir>\files\form_model, and admins can fill call forms and ask
+about a call on the call page with this server's own model. Without it, only the agents' PCs fill forms.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Hostname,
@@ -18,7 +22,8 @@ param(
     [string]$CloudUrl = "https://clearspeak.quantanex.io",
     [string]$DatabaseUrl = "",
     [string]$CertFile = "",
-    [string]$KeyFile = ""
+    [string]$KeyFile = "",
+    [string]$FormModel = ""
 )
 $ErrorActionPreference = "Stop"
 $Task = "ClearSpeak Admin Server"
@@ -78,6 +83,16 @@ Copy-Item -Force (Join-Path $PSScriptRoot "run_server.py") (Join-Path $InstallDi
 Remove-Item -Recurse -Force (Join-Path $InstallDir "licsrv\cloud") -ErrorAction SilentlyContinue  # ClearSpeak Cloud code never goes to a customer
 Get-ChildItem $InstallDir -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 foreach ($s in @("newkey.py", "make_cloud_key.py", "make_vectors.py")) { Remove-Item -Force (Join-Path $InstallDir "scripts\$s") -ErrorAction SilentlyContinue }
+if (-not $FormModel -and (Test-Path (Join-Path $PSScriptRoot "form_model"))) { $FormModel = Join-Path $PSScriptRoot "form_model" }
+if ($FormModel) {
+    if (-not (Test-Path (Join-Path $FormModel "llama-server.exe")) -or -not (Get-ChildItem $FormModel -Filter "*.gguf")) {
+        throw "-FormModel $FormModel needs llama-server.exe and a .gguf model file."
+    }
+    $fm = Join-Path $DataDir "files\form_model"
+    Write-Host "    Copying the call form model to $fm"
+    if (Test-Path $fm) { Remove-Item -Recurse -Force $fm }
+    Copy-Item -Recurse $FormModel $fm
+}
 
 Write-Host "4/8 Python packages"
 $venv = Join-Path $InstallDir ".venv"

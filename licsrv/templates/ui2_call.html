@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% block title %}Call by {{ person }} - ClearSpeak{% endblock %}
 {% block head %}<style>
+.cform{margin-bottom:18px} .ask{margin:0 0 14px} .ask summary{cursor:pointer;font-weight:600;color:var(--primary)} .askrow{display:grid;grid-template-columns:minmax(180px,1.4fr) 160px minmax(140px,1fr) minmax(160px,1.2fr);gap:8px;margin-top:8px} .askrow input,.askrow select{width:100%} @media (max-width:900px){.askrow{grid-template-columns:1fr}} .formrows{display:grid;grid-template-columns:minmax(140px,max-content) 1fr;gap:8px 18px;margin:0} .formrows dt{color:var(--muted);font-weight:500} .formrows dd{margin:0;font-weight:600;word-break:break-word}
 .back{display:inline-block;margin-bottom:8px;text-decoration:none}
 .player{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;align-items:center}
 .play{width:56px;height:56px;border-radius:50%;padding:0;min-height:0}
@@ -62,6 +63,33 @@
  <div class="missing"><svg viewBox="0 0 24 24"><path d="M3 3l18 18M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M19 11a7 7 0 0 1-1.1 3.8M5 11a7 7 0 0 0 11.2 5.6M12 18v3"/></svg><div><b>No recording for this call</b>
  <span class="muted">{% if pol_rec == "never" %}Sending recordings to this server is off in this person's policy.{% elif pol_rec == "agent" %}This person's policy sends a recording only when the agent records the call; none arrived for this one.{% else %}This person's policy sends recordings, but none arrived for this call. It may have been deleted, or removed after the retention period.{% endif %}</span></div></div>
 {% endif %}
+</div>
+
+<div class="card cform">
+ <div class="card-head"><h3 class="sec-title">Call form</h3>
+  <span class="aside">{% if form %}{% if form.reviewed %}<span class="tag ok">Checked by the agent</span>{% elif form.status == "done" %}<span class="tag">Filled on {{ "this server" if form.source == "server" else "the PC" }}{% if form.model %} &middot; {{ form.model }}{% endif %}</span>{% elif form.status == "failed" and form.source == "server" %}<span class="tag warn">This server could not read it</span>{% else %}<span class="tag warn">Partial: phone, email, ZIP and state only</span>{% endif %}{% endif %}
+  {% if running %}<span class="tag">Reading on this server&hellip; {{ running.secs }} s</span><script>setTimeout(function(){location.replace(location.pathname)},5000)</script>{% elif can_srv and srv_model %}<form method="post" action="/calls-form/fill" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="where" value="server"><button class="alt sm" title="This server's own model reads the transcript stored here (masked numbers stay masked) and fills the form now. Nothing leaves the server.">Fill on this server</button></form>{% endif %}
+  {% if can_fill and pol_form_on %}<form method="post" action="/calls-form/fill" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}"><button class="{{ 'alt ' if form }}sm" title="The agent's PC fills it with its own model, on the full transcript, between calls, and sends it here. With the newest questions of the Call form page.">{{ "Fill again on the PC" if form else "Fill the form on the agent's PC" }}</button></form>{% endif %}</span></div>
+ {% if (can_fill and pol_form_on) or (can_srv and srv_model) %}
+ <details class="ask"{{ " open" if not form }}><summary>Ask about this call</summary>
+  <form method="post" action="/calls-form/fill"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}">
+  <p class="muted small" style="margin:6px 0 10px">Ask anything about this recording: the answers come with the form. For example "Was the claim number given?" as One of a list with yes, no, or "Why was the caller upset?" as Text.{% if can_srv and srv_model %} <b>On this server</b>: answered now from the transcript stored here (card and phone numbers are masked there).{% endif %}{% if can_fill and pol_form_on %} <b>On the agent's PC</b>: from the full call, between calls, in a few minutes.{% endif %}</p>
+  {% for i in range(3) %}<div class="askrow">
+   <input name="ask_label" maxlength="80" placeholder="{{ ['Was the claim number given?', 'What was the reference number?', 'Another question'][i] }}" aria-label="Question {{ i + 1 }}">
+   <select name="ask_type" aria-label="Answer type {{ i + 1 }}">{% for t, tl in types.items() %}<option value="{{ t }}" {{ "selected" if (i == 0 and t == "choice") or (i > 0 and t == "text") }}>{{ tl }}</option>{% endfor %}</select>
+   <input name="ask_options" placeholder="{{ 'yes, no' if i == 0 else 'Answers to pick from (list types)' }}" value="{{ 'yes, no' if i == 0 else '' }}" aria-label="Answers to pick from {{ i + 1 }}">
+   <input name="ask_description" maxlength="300" placeholder="What to look for (optional)" aria-label="What to look for {{ i + 1 }}">
+  </div>{% endfor %}
+  {% if can_srv and srv_model %}<button class="sm" name="where" value="server" style="margin-top:8px"{{ " disabled" if running }}>Ask on this server</button>{% endif %}
+  {% if can_fill and pol_form_on %}<button class="{{ 'alt ' if can_srv and srv_model }}sm" name="where" value="pc" style="margin-top:8px">Ask on the agent's PC</button>{% endif %}
+  </form>
+ </details>
+ {% endif %}
+ {% if can_srv and not srv_model %}<p class="muted small" style="margin:0 0 10px">This server can also read calls and answer questions itself: copy the form_model folder (llama-server.exe and the .gguf, about 1.5 GB) to {{ model_dir }} on this server. No restart needed.</p>{% endif %}
+ {% if form %}
+ <dl class="formrows">{% for r in form.rows %}<dt>{{ r.label }}</dt><dd>{% if r.value %}{{ r.value }}{% else %}<span class="muted">Not said</span>{% endif %}</dd>{% endfor %}</dl>
+ {% if form.error and not form.reviewed %}<p class="muted small" style="margin:8px 0 0">{{ form.error }}</p>{% endif %}
+ {% else %}<p class="muted" style="margin:0">{% if not pol_form_on %}The call form is switched off in this person's policy.{% elif running %}Reading this call on this server. The answers appear here when done.{% elif not pol_form and not (can_srv and srv_model) %}No form here yet: "Send call forms to this server" is off in this person's policy (Policies &gt; Recording). The agent still sees the form on the PC.{% elif can_srv and srv_model %}No form for this call yet. Click "Fill on this server" to fill it now from the transcript stored here{% if can_fill %}, or "Fill the form on the agent's PC" for the full call (in a few minutes){% endif %}.{% elif can_fill %}No form for this call yet. Click "Fill the form on the agent's PC": the PC fills it from its own copy of the call and sends it here, in a few minutes.{% else %}No form for this call yet.{% endif %}</p>{% endif %}
 </div>
 
 <div class="cols wide-side">

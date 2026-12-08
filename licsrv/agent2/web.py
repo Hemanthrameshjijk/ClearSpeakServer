@@ -329,6 +329,10 @@ def register(app: FastAPI, h) -> None:
                 old = db.scalar(select(Policy).where(Policy.org_id == admin.org_id, Policy.scope == scope, Policy.scope_id == sid))
                 if old and "settings_password_hash" in ((old.data or {}).get("settings") or {}):
                     data["settings"]["settings_password_hash"] = old.data["settings"]["settings_password_hash"]
+            # The call form's questions are edited on their own page: this form keeps them as they are.
+            old = db.scalar(select(Policy).where(Policy.org_id == admin.org_id, Policy.scope == scope, Policy.scope_id == sid))
+            if old and pol.FORM_FIELDS in ((old.data or {}).get("settings") or {}):
+                data["settings"][pol.FORM_FIELDS] = old.data["settings"][pol.FORM_FIELDS]
             p = pol.save(db, admin.org_id, scope, sid, data, admin.id)
             db.commit()
             logged = {**p.data, "settings": {k: (pol.show_value(k, v) if k in pol.SECRET_SETTINGS else v) for k, v in p.data["settings"].items()}}
@@ -353,6 +357,101 @@ def register(app: FastAPI, h) -> None:
             db.commit()
             h.audit(db, request, admin, "command_refresh_policy_all", "org", admin.org_id, pcs=n)
             return h.go("/policies", f"Asked {n} PC{'s' if n != 1 else ''} to fetch their rules now. Online PCs do it within about 15 seconds.")
+        finally:
+            db.close()
+
+    # ---- call form (the questions the PCs fill from each call) ------------------------------------------------------
+    def _form_level(db, org_id: str, scope: str, sid: str):
+        row = db.scalar(select(Policy).where(Policy.org_id == org_id, Policy.scope == scope, Policy.scope_id == sid))
+        return row, ((row.data or {}) if row else {"features": {}, "settings": {}})
+
+    @app.get("/call-form", response_class=HTMLResponse)
+    def call_form_page(request: Request, scope: str = "org", id: str = "", msg: str = "", error: str = ""):
+        s, r = org_session(request, manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        org = db.get(Org, admin.org_id)
+        teams = teams_of(db, org.id)
+        if scope != "team" or not any(t.id == id for t in teams):
+            scope, id = "org", ""
+        sid = org.id if scope == "org" else id
+        _, level = _form_level(db, org.id, scope, sid)
+        own = (level.get("settings") or {}).get(pol.FORM_FIELDS)
+        _, org_level = _form_level(db, org.id, "org", org.id)
+        org_form = (org_level.get("settings") or {}).get(pol.FORM_FIELDS)
+        # What the people at this level get without a form of their own here.
+        above = org_form if scope == "team" else None
+        shown = own if own is not None else (above if above is not None else pol.FORM_EXAMPLE)
+        people = db.scalars(select(User).where(User.org_id == org.id, User.active.is_(True))).all()
+        member = user_team_map(db, org.id)
+        team_counts = defaultdict(int)
+        for p in people:
+            if member.get(p.id):
+                team_counts[member[p.id]] += 1
+        affected = len(people) if scope == "org" else team_counts[sid]
+        mode = ((level.get("settings") or {}).get("call_form")) or "inherit"
+        return h.page(request, "a2_call_form.html", {
+            "_s": s, "scope": scope, "sid": sid, "teams": teams, "team_counts": team_counts, "people": people, "affected": affected,
+            "fields": shown, "own": own is not None, "org_has": org_form is not None, "types": pol.FORM_TYPES, "max": pol.FORM_MAX,
+            "scope_name": "Whole organisation" if scope == "org" else next((t.name for t in teams if t.id == sid), ""),
+            "mode": mode, "msg": msg, "error": error})
+
+    @app.post("/call-form")
+    async def call_form_save(request: Request):
+        form = await request.form()
+        s, r = org_session(request, str(form.get("csrf", "")), manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            scope = "team" if form.get("scope") == "team" else "org"
+            sid = admin.org_id if scope == "org" else str(form.get("sid", ""))
+            back = {"scope": "team", "id": sid} if scope == "team" else {}
+            if scope == "team" and not ((t := db.get(Team, sid)) and t.org_id == admin.org_id):
+                return h.go("/call-form", error="Pick a team.")
+            row, level = _form_level(db, admin.org_id, scope, sid)
+            data = {"features": dict(level.get("features") or {}), "settings": dict(level.get("settings") or {})}
+            action = str(form.get("action", "save"))
+            if action == "inherit":
+                data["settings"].pop(pol.FORM_FIELDS, None)
+                done = "This team now uses the organisation's form." if scope == "team" else "The PCs now use the app's built-in form."
+            else:
+                labels, types = form.getlist("label"), form.getlist("type")
+                keys, opts, descs = form.getlist("key"), form.getlist("options"), form.getlist("description")
+                fields, taken = [], set()
+                for i, label in enumerate(labels):
+                    label = " ".join(str(label).split())
+                    if not label:
+                        continue  # an empty row (or a removed one) is not a question
+                    kind = str(types[i]) if i < len(types) else "text"
+                    key = str(keys[i]).strip() if i < len(keys) else ""
+                    if not key or key in taken:
+                        key = pol.form_key(label, taken | {str(k) for k in keys})
+                    taken.add(key)
+                    options = [o for o in (x.strip() for x in str(opts[i] if i < len(opts) else "").replace("\n", ",").split(",")) if o]
+                    fields.append({"key": key, "label": label, "type": kind, "options": options,
+                                   "description": str(descs[i]) if i < len(descs) else ""})
+                cleaned = pol.clean_form(fields)
+                if cleaned is None:
+                    bad = next((f["label"] for f in fields if f["type"] in ("choice", "multi") and not f["options"]), None)
+                    why = (f'"{bad}" needs its list of answers (comma separated).' if bad else
+                           f"At most {pol.FORM_MAX} questions." if len(fields) > pol.FORM_MAX else "Check the questions.")
+                    return h.go("/call-form", error=why + " Nothing was saved.", **back)
+                if not cleaned:
+                    return h.go("/call-form", error="Add at least one question, or use the button that goes back to the default form.", **back)
+                data["settings"][pol.FORM_FIELDS] = cleaned
+                done = f"Saved {len(cleaned)} question{'s' if len(cleaned) != 1 else ''}."
+            mode = str(form.get("mode", ""))
+            if mode in ("agent", "on", "off"):
+                data["settings"]["call_form"] = mode
+            elif mode == "inherit":
+                data["settings"].pop("call_form", None)
+            p = pol.save(db, admin.org_id, scope, sid, data, admin.id)
+            db.commit()
+            h.audit(db, request, admin, "call_form_save", "policy", p.id, scope=scope, scope_id=sid, ver=p.ver,
+                    questions=len((p.data.get("settings") or {}).get(pol.FORM_FIELDS) or []), how=action)
+            return h.go("/call-form", done + " PCs pick it up within about 15 seconds while ClearSpeak is running.", **back)
         finally:
             db.close()
 

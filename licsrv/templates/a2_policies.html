@@ -106,8 +106,8 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--te
   <div class="pabove">{{ {"agent": "Agent chooses", "on": "On, locked", "off": "Off"}[up.mode] }}</div>
  </div>{% endfor %}
 </div>
-{%- set calls = ["transcription", "show_listen_notice"] -%}
-{%- set rec = ["call_recording", "record_sides", "record_method", "recording", "transcript_upload", "keep_days"] -%}
+{%- set calls = ["transcription", "show_listen_notice", "call_form"] -%}
+{%- set rec = ["call_recording", "record_sides", "record_method", "recording", "transcript_upload", "form_upload", "keep_days"] -%}
 {%- set spk = ["call_audio", "speaker_noise", "speaker_bvc", "echo_cancel", "speaker_studio", "shock_guard", "exposure_meter"] -%}
 {%- set appk = ["settings_password", "settings_password_hash", "can_quit", "preshift", "update_ring"] -%}
 <div class="pgrid">

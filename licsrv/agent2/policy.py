@@ -51,6 +51,11 @@ SETTINGS = {
     "speaker_studio": ("agent", str, ("agent", "on", "off")),
     "shock_guard": ("agent", str, ("agent", "on", "off")),
     "exposure_meter": ("agent", str, ("agent", "on", "off")),
+    # The call form: filled on the PC (live during the call from patterns, all of it after the call). Apps before 0.3.5
+    # ignore it.
+    "call_form": ("agent", str, ("agent", "on", "off")),
+    # The PC sends each call's filled form here (shown on the call's page). Off: forms stay on the PC.
+    "form_upload": (False, bool, None),
 }
 SPEAKER_SETTINGS = ("call_audio", "speaker_noise", "speaker_bvc", "echo_cancel", "speaker_studio", "shock_guard", "exposure_meter")
 SETTING_LABELS = {
@@ -77,6 +82,9 @@ SETTING_LABELS = {
     "speaker_studio": "Caller studio voice",
     "shock_guard": "Loud-sound protection",
     "exposure_meter": "Listening exposure meter",
+    "call_form": "Fill the call form",
+    "form_upload": "Send call forms to this server",
+    "call_form_fields": "Call form questions",
 }
 _LOCKED = {"agent": "Agent chooses", "on": "On, locked", "off": "Off, locked"}
 # Words shown for the str choices (the stored value stays the short word the app reads).
@@ -91,8 +99,82 @@ VALUE_LABELS = {
     "record_method": {"agent": "Agent chooses", "screen": "VICIdial screen", "voice": "Caller's voice", "api": "VICIdial API",
                       "eyebeam": "eyeBeam call"},
     **{k: _LOCKED for k in SPEAKER_SETTINGS},
+    "call_form": _LOCKED,
 }
 SECRET_SETTINGS = ("settings_password_hash",)
+
+# The call form's questions: kept in the policy's settings (so a team's form beats the organisation's, signed like the
+# rest) but edited on the Call form page, not the Policies page. None at a level = the level above's; [] = the app's
+# own form. Each: {"key", "label", "type", "options", "description"}.
+FORM_FIELDS = "call_form_fields"
+FORM_TYPES = {"text": "Text", "phone": "Phone number", "email": "Email", "zip": "ZIP code", "state": "US state",
+              "choice": "One of a list", "multi": "Any of a list"}
+FORM_MAX = 40
+_KEY_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
+# The app's built-in form (cable / internet support), the starting point the page offers.
+FORM_EXAMPLE = [
+    {"key": "caller_name", "label": "Caller name", "type": "text", "options": [],
+     "description": "Full name of the person calling, as they gave it (corrected spelling if they spelled it out)"},
+    {"key": "account_holder_name", "label": "Account holder", "type": "text", "options": [],
+     "description": "Name the account is under, only if said to be different from the caller; otherwise null"},
+    {"key": "phone_number", "label": "Phone", "type": "phone", "options": [], "description": "Customer's contact or account phone number, digits only"},
+    {"key": "email", "label": "Email", "type": "email", "options": [], "description": "Customer's email address"},
+    {"key": "street_address", "label": "Street address", "type": "text", "options": [],
+     "description": "Service address: house number and street only (no city/state/zip)"},
+    {"key": "city", "label": "City", "type": "text", "options": [], "description": "City of the service address"},
+    {"key": "state", "label": "State", "type": "state", "options": [], "description": "US state of the service address, 2-letter code"},
+    {"key": "zip_code", "label": "ZIP", "type": "zip", "options": [], "description": "5-digit ZIP code of the service address"},
+    {"key": "call_reason", "label": "Reason for the call", "type": "choice", "description": "Main reason for the call",
+     "options": ["no_service_outage", "tv_problem", "internet_problem", "billing", "new_service_sales", "equipment_replacement",
+                 "email_or_login", "other"]},
+    {"key": "services", "label": "Services", "type": "multi", "options": ["internet", "tv", "phone", "email"],
+     "description": "Which services the call is about"},
+    {"key": "issue_summary", "label": "Summary", "type": "text", "options": [],
+     "description": "One sentence: what the customer wanted and what the agent did"},
+]
+
+
+def form_key(label: str, taken: set[str]) -> str:
+    """A key for a new question, from its label ("Callback number" -> "callback_number"), not one of `taken`."""
+    base = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")[:36] or "question"
+    if not base[0].isalpha():
+        base = "q_" + base[:34]
+    key, n = base, 2
+    while key in taken:
+        key, n = f"{base}_{n}", n + 1
+    return key
+
+
+def clean_form(fields) -> list | None:
+    """The questions as the app reads them, or None when they are not valid: at most FORM_MAX, each with a unique key
+    (a-z, 0-9, _), a label, a known type, and options for the list types. Text is trimmed and capped."""
+    if isinstance(fields, str):
+        try:
+            fields = json.loads(fields)
+        except ValueError:
+            return None
+    if not isinstance(fields, list) or len(fields) > FORM_MAX:
+        return None
+    out, keys = [], set()
+    for f in fields:
+        if not isinstance(f, dict):
+            return None
+        key, label = str(f.get("key", "")).strip(), " ".join(str(f.get("label", "")).split())[:80]
+        kind = str(f.get("type", "text"))
+        if not _KEY_RE.fullmatch(key) or key in keys or not label or kind not in FORM_TYPES:
+            return None
+        opts = f.get("options") or []
+        if not isinstance(opts, list):
+            return None
+        opts = list(dict.fromkeys(o for o in (" ".join(str(x).split())[:60] for x in opts) if o))[:30]
+        if kind in ("choice", "multi") and not opts:
+            return None
+        if kind not in ("choice", "multi"):
+            opts = []
+        keys.add(key)
+        out.append({"key": key, "label": label, "type": kind, "options": opts,
+                    "description": " ".join(str(f.get("description", "")).split())[:300]})
+    return out
 PBKDF2_ROUNDS = 100000
 _HASH_RE = re.compile(r"pbkdf2-sha256\$100000\$[A-Za-z0-9_-]{22}\$[A-Za-z0-9_-]{43}")
 
@@ -114,6 +196,8 @@ def valid_app_password_hash(v: str) -> bool:
 
 def show_value(key: str, v) -> str:
     """A setting's value in words for the page (the password hash is never shown)."""
+    if key == FORM_FIELDS:
+        return f"{len(v)} question{'s' if len(v) != 1 else ''}" if v else "The app's built-in form"
     if key == "settings_password_hash":
         return "Custom password set" if v else "Built-in password"
     if isinstance(v, bool):
@@ -136,6 +220,11 @@ def clean(data: dict) -> dict:
                 r["default"] = bool(rule["default"])
             out["features"][f] = r
     for k, v in (data.get("settings") or {}).items():
+        if k == FORM_FIELDS:
+            form = clean_form(v)
+            if form is not None:
+                out["settings"][k] = form
+            continue
         if k not in SETTINGS:
             continue
         _, kind, allowed = SETTINGS[k]

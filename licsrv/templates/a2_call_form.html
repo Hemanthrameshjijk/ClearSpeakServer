@@ -1,0 +1,92 @@
+{% extends "base.html" %}{% block title %}Call form - ClearSpeak{% endblock %}
+{% block head %}<style>
+.pol{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:1100px){.pol{grid-template-columns:1fr}}
+.scopes{list-style:none;margin:10px 0 14px;padding:0}
+.scopes a{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:10px;color:var(--text);text-decoration:none;font-weight:500}
+.scopes a:hover{background:var(--soft)} .scopes a.on{background:var(--primary-soft);color:var(--primary);font-weight:600}
+.scopes a span{color:var(--muted);font-weight:500} .scopes a.on span{color:var(--primary)}
+.segr{display:inline-flex;flex-wrap:wrap;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+.segr label{position:relative;margin:0;font-weight:500;font-size:14px;color:var(--muted-strong);padding:5px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
+.segr label.inh{color:var(--muted);font-style:italic}
+.segr input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.segr label:has(input:checked){background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.segr label:has(input:focus-visible){box-shadow:var(--focus)}
+.qrow{display:grid;grid-template-columns:28px minmax(160px,1.1fr) 170px minmax(160px,1.2fr) minmax(180px,1.4fr) auto;gap:10px;align-items:start;padding:12px 0;border-top:1px solid var(--line)}
+.qrow input,.qrow select{width:100%}
+.qhead{display:grid;grid-template-columns:28px minmax(160px,1.1fr) 170px minmax(160px,1.2fr) minmax(180px,1.4fr) auto;gap:10px;font-size:12.5px;font-weight:600;color:var(--muted);padding:0 0 6px}
+.qnum{color:var(--muted);font-weight:600;padding-top:9px;text-align:right}
+.qrow .opt-off{opacity:.45}
+.mode{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;padding:6px 0 14px}
+.mode b{display:block} .mode span{color:var(--muted);font-size:13px}
+.savebar{position:sticky;bottom:16px;z-index:10;display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#17213D;color:#C9D2E3;border-radius:12px;padding:14px 18px;margin-top:14px;box-shadow:0 10px 30px rgba(15,25,50,.25)}
+.savebar b{color:#fff} .savebar .grow{flex:1;min-width:200px}
+.savebar button.alt{background:#fff;color:#17213D;border-color:#fff}
+@media (max-width:1000px){.qhead{display:none}.qrow{grid-template-columns:1fr}.qnum{text-align:left;padding:0}}
+</style>
+<div class="page-head"><div><h1>Call form</h1><p>The questions ClearSpeak fills from each call, on the agent's PC. During the call phone, email, ZIP and state show as they are said; after the call the whole form is filled for the agent to check and copy into the CRM. Calls never leave the PC for this.</p></div></div>{% endblock %}
+{% block body %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+<div class="pol">
+<div class="card">
+ <h3 class="sec-title">Form for</h3>
+ <ul class="scopes">
+  <li><a href="/call-form" class="{{ 'on' if scope == 'org' }}">Whole organisation <span>{{ people | length }}</span></a></li>
+  {% for t in teams %}<li><a href="/call-form?scope=team&id={{ t.id }}" class="{{ 'on' if scope == 'team' and sid == t.id }}">{{ t.name }} <span>{{ team_counts[t.id] }}</span></a></li>{% endfor %}
+ </ul>
+ {% if not teams %}<p class="muted small">No teams yet. <a href="/teams">Add teams</a> to give a group its own form (for example one per client campaign).</p>
+ {% else %}<p class="muted small">A team's own form beats the organisation's.</p>{% endif %}
+ <p class="muted small">Needs ClearSpeak 0.3.5 or later on the PC. The answers are filled best by the version with the form model (the 1.5 GB installer); without it only phone, email, ZIP and state are filled.</p>
+</div>
+
+<div>
+<form id="cform" method="post" action="/call-form" onsubmit="return (event.submitter &amp;&amp; event.submitter.value === 'inherit') || confirm('Save this form? It reaches {{ affected }} {{ "person" if affected == 1 else "people" }}.')">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="sid" value="{{ sid if scope == 'team' else '' }}">
+<div class="card">
+ <div class="card-head"><h3 class="sec-title">{{ scope_name }}</h3>
+  <span class="aside">{% if own %}Its own form: {{ fields | length }} question{{ "s" if fields | length != 1 }}{% elif scope == "team" and org_has %}Uses the organisation's form (shown below; saving gives this team its own){% elif scope == "team" %}Uses the app's built-in form (shown below){% else %}The app's built-in form (shown below; change it and save){% endif %}</span></div>
+ <div class="mode">
+  <div><b>Fill the call form</b><span>Agent chooses: the agent's own switch in the app. On / Off: locked.</span></div>
+  <div class="segr" role="radiogroup" aria-label="Fill the call form">{% for v, label in [("inherit", "Default" if scope == "org" else "As organisation"), ("agent", "Agent chooses"), ("on", "On, locked"), ("off", "Off, locked")] %}<label{{ ' class="inh"' if v == "inherit" }}><input type="radio" name="mode" value="{{ v }}" {{ "checked" if mode == v }}><span>{{ label }}</span></label>{% endfor %}</div>
+ </div>
+ <div class="qhead"><span></span><span>Question (what the agent sees)</span><span>Answer type</span><span>Answers to pick from (comma separated)</span><span>What to look for (helps the model)</span><span></span></div>
+ <div id="rows">
+ {% for f in fields %}
+ <div class="qrow">
+  <span class="qnum">{{ loop.index }}</span>
+  <input type="hidden" name="key" value="{{ f.key }}">
+  <input name="label" value="{{ f.label }}" maxlength="80" aria-label="Question {{ loop.index }}" placeholder="Callback number">
+  <select name="type" aria-label="Answer type {{ loop.index }}">{% for t, tl in types.items() %}<option value="{{ t }}" {{ "selected" if f.type == t }}>{{ tl }}</option>{% endfor %}</select>
+  <input name="options" value="{{ f.options | join(', ') }}" aria-label="Answers to pick from {{ loop.index }}" placeholder="Only for the list types">
+  <input name="description" value="{{ f.description }}" maxlength="300" aria-label="What to look for {{ loop.index }}" placeholder="The number the customer wants a callback on">
+  <button type="button" class="alt sm rm" title="Remove this question">Remove</button>
+ </div>
+ {% endfor %}
+ </div>
+ <template id="blank"><div class="qrow"><span class="qnum"></span><input type="hidden" name="key" value="">
+  <input name="label" value="" maxlength="80" aria-label="Question" placeholder="Callback number">
+  <select name="type" aria-label="Answer type">{% for t, tl in types.items() %}<option value="{{ t }}">{{ tl }}</option>{% endfor %}</select>
+  <input name="options" value="" aria-label="Answers to pick from" placeholder="Only for the list types">
+  <input name="description" value="" maxlength="300" aria-label="What to look for" placeholder="The number the customer wants a callback on">
+  <button type="button" class="alt sm rm" title="Remove this question">Remove</button></div></template>
+ <p style="margin:14px 0 0"><button type="button" class="alt" id="add">Add question</button> <span class="muted small">Up to {{ max }} questions. Phone, email, ZIP and US state are also found live during the call.</span></p>
+</div>
+<div class="savebar" role="region" aria-label="Save"><span class="grow"><b>Saving reaches {{ affected }} {{ "person" if affected == 1 else "people" }}</b> · PCs pick it up within about 15 seconds; calls already filled keep the questions they had</span>
+ {% if own %}<button type="submit" class="alt" name="action" value="inherit" formnovalidate onclick="return confirm('{{ "Use the organisation form for this team?" if scope == "team" else "Go back to the built-in form?" }}')">{{ "Use the organisation's form" if scope == "team" else "Back to the built-in form" }}</button>{% endif %}
+ <button type="submit" name="action" value="save">Save form</button></div>
+</form>
+</div>
+</div>
+<script>
+(function(){
+ var rows=document.getElementById("rows"),blank=document.getElementById("blank"),max={{ max }};
+ function number(){var n=0;[].forEach.call(rows.querySelectorAll(".qrow"),function(r){if(r.style.display!=="none"){n++;r.querySelector(".qnum").textContent=n}})}
+ function lists(r){var t=r.querySelector("select[name=type]").value,o=r.querySelector("input[name=options]");var on=t==="choice"||t==="multi";o.classList.toggle("opt-off",!on);o.required=on;o.placeholder=on?"billing, outage, new service":"Only for the list types"}
+ rows.addEventListener("change",function(e){if(e.target.name==="type")lists(e.target.closest(".qrow"))});
+ rows.addEventListener("click",function(e){if(!e.target.classList.contains("rm"))return;var r=e.target.closest(".qrow");r.querySelector("input[name=label]").value="";var o=r.querySelector("input[name=options]");o.required=false;r.style.display="none";number()});
+ document.getElementById("add").addEventListener("click",function(){if(rows.querySelectorAll(".qrow:not([style*='none'])").length>=max){alert("At most "+max+" questions.");return}
+  var r=blank.content.firstElementChild.cloneNode(true);rows.appendChild(r);lists(r);number();r.querySelector("input[name=label]").focus()});
+ [].forEach.call(rows.querySelectorAll(".qrow"),lists);
+})();
+</script>
+{% endblock %}

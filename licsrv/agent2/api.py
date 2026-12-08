@@ -32,12 +32,12 @@ from .models import (AgentCommand, AgentEvent, AgentFile, AgentLive, EnrollToken
                      UserTeam, WindowsLogin)
 
 TOKEN_PREFIX = "CSE1-"
-EVENT_TYPES = {"call.summary", "call.quality", "preshift", "exposure", "perf", "error", "status", "inventory"}
+EVENT_TYPES = {"call.summary", "call.quality", "call.form", "preshift", "exposure", "perf", "error", "status", "inventory"}
 MAX_EVENTS = 200
 PART_BYTES = 8 * 1024 * 1024
 LOG_BYTES = 20 * 1024 * 1024
 ONLINE_SECONDS = 90  # several missed heartbeats (every HEARTBEAT_S) before a PC shows offline
-COMMANDS = ("message", "refresh_policy", "collect_logs", "sign_out", "listen.start", "listen.stop")
+COMMANDS = ("message", "refresh_policy", "collect_logs", "sign_out", "listen.start", "listen.stop", "fill_form")
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 

@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import csv
 import io
+import time
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import and_, or_, select
 
-from ..agent2 import api, policy as pol, roles
+from ..agent2 import api, askmodel, policy as pol, roles
 from ..agent2.models import AgentEvent, AgentFile, Team, Transcript, UserTeam
 from ..config import settings
 from ..models import Device, Org, User
@@ -195,6 +196,31 @@ def wave(t: Transcript | None, secs: int) -> list[dict]:
     return out
 
 
+def call_form(db, org_id: str, device_id: str, call_id: str) -> dict | None:
+    """The newest form the PC sent for this call (`call.form` events; a checked form replaces the model's), as rows of
+    (label, value) for the page, or None."""
+    q = select(AgentEvent).where(AgentEvent.org_id == org_id, AgentEvent.device_id == device_id, AgentEvent.type == "call.form")
+    ev = db.scalars(q.where(AgentEvent.body["call_id"].as_string() == call_id).order_by(AgentEvent.ts.desc()).limit(1)).first()
+    if not ev or not isinstance(ev.body, dict):
+        return None
+    b = ev.body
+    fields = b.get("fields") if isinstance(b.get("fields"), dict) else {}
+    questions = [f for f in (b.get("form") or []) if isinstance(f, dict) and f.get("key")] or [{"key": k, "label": k} for k in fields]
+    rows = []
+    for f in questions[:pol.FORM_MAX]:
+        v = fields.get(f["key"])
+        v = ", ".join(str(x) for x in v) if isinstance(v, list) else ("" if v is None else str(v))
+        rows.append({"label": str(f.get("label") or f["key"])[:80], "value": v[:500]})
+    return {"rows": rows, "reviewed": bool(b.get("reviewed")), "status": str(b.get("status") or ""), "model": str(b.get("model") or "")[:60],
+            "error": str(b.get("error") or "")[:200], "ts": ev.ts, "source": "server" if b.get("source") == "server" else "pc"}
+
+
+def form_for(db, org, user_id: str) -> list[dict]:
+    """The questions this person's policy asks (a team's beat the organisation's), else the built-in form."""
+    fields = pol.effective(db, org, user_id)[0].get("settings", {}).get(pol.FORM_FIELDS) if org else None
+    return pol.clean_form(fields) or list(pol.FORM_EXAMPLE) if isinstance(fields, list) else list(pol.FORM_EXAMPLE)
+
+
 def register(app, h) -> None:
     def scope(db, admin):
         allowed = set(roles.users_in_scope(db, admin))
@@ -303,6 +329,7 @@ def register(app, h) -> None:
                                                          AgentFile.kind == "recording", AgentFile.call_id == cid))
             c["t"] = db.scalar(select(Transcript).where(Transcript.org_id == admin.org_id, Transcript.device_id == dev,
                                                         Transcript.call_id == cid))
+            c["form"] = call_form(db, admin.org_id, dev, cid)
             c["user_id"] = c["user_id"] or (c["rec"].user_id if c["rec"] else "") or (c["t"].user_id if c["t"] else "")
             if not (c["summary"] or c["quality"] or c["rec"] or c["t"]):
                 c = None
@@ -327,6 +354,8 @@ def register(app, h) -> None:
         pset = pol.effective(db, org, c["user_id"])[0].get("settings", {}) if org else {}
         dev = db.get(Device, c["device_id"])
         rights = roles.rights(db, admin)
+        if c["t"] and c["t"].segments and c.get("call_id") and admin.role != "auditor":
+            askmodel.warm(key, list(c["t"].segments))  # a head start for "Ask about this call"
         segs = [{"at": _int(g.get("start_ms")) // 1000, "ms": _int(g.get("start_ms")), "speaker": "caller" if g.get("speaker") == "caller" else "agent",
                  "parts": str(g.get("text") or "").split("[masked]")} for g in (c["t"].segments if c["t"] else [])]
         return h.page(request, "ui2_call.html", {
@@ -334,4 +363,103 @@ def register(app, h) -> None:
             "team": teams.get(tmap.get(c["user_id"], ""), ""), "segs": segs, "bars": wave(c["t"], c["secs"]), "q": q.strip(),
             "quality": c["quality"] or {}, "pc": (dev.device_code[:9] if dev else ""), "rights": rights, "can_manage": roles.can_manage(admin),
             "can_delete": "delete" in rights and admin.role != "auditor", "pol_rec": pset.get("recording", "never"),
-            "pol_tr": bool(pset.get("transcript_upload", False)), "msg": msg, "error": error})
+            "pol_tr": bool(pset.get("transcript_upload", False)), "pol_form": bool(pset.get("form_upload", False)),
+            "pol_form_on": pset.get("call_form", "agent") != "off", "form": c.get("form"), "key": key,
+            "can_fill": bool(dev and dev.status == "active" and c.get("call_id")) and admin.role != "auditor", "types": pol.FORM_TYPES,
+            "can_srv": bool(c.get("call_id") and c["t"] and c["t"].segments) and admin.role != "auditor",
+            "srv_model": askmodel.available(), "model_dir": str(askmodel.model_dir().resolve()), "running": ({"secs": int(time.time() - askmodel.JOBS[key]["started"])} if key in askmodel.JOBS else None), "msg": msg, "error": error})
+
+    @app.post("/calls-form/fill")
+    async def call_form_fill(request: Request):
+        """Asks the agent's PC to fill this call's form (its model runs there, on the full transcript) and send it."""
+        form = await request.form()
+        s, r = org_session(h, request, str(form.get("csrf", "")))
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            return _fill(db, admin, request, str(form.get("key", "")), form)
+        finally:
+            db.close()
+
+    def asked_questions(form) -> list | None:
+        """The questions typed in "Ask about this call" (empty rows skipped), checked like the Call form page's; their
+        keys start with ask_ so they never replace a question of the form. None when one is not valid."""
+        labels, types = form.getlist("ask_label"), form.getlist("ask_type")
+        opts, descs = form.getlist("ask_options"), form.getlist("ask_description")
+        rows, taken = [], set()
+        for i, label in enumerate(labels):
+            label = " ".join(str(label).split())
+            if not label:
+                continue
+            key = pol.form_key("ask " + label, taken)
+            taken.add(key)
+            options = [o.strip() for o in str(opts[i] if i < len(opts) else "").replace("\n", ",").split(",") if o.strip()]
+            rows.append({"key": key, "label": label, "type": str(types[i]) if i < len(types) else "text", "options": options,
+                         "description": str(descs[i]) if i < len(descs) else ""})
+        return pol.clean_form(rows)
+
+    def _fill(db, admin, request, key: str, form):
+        back = f"/calls/{key}"
+        kind, _, rest = key.partition(".")
+        dev_id, _, cid = rest.partition(".")
+        if kind != "c" or not cid or admin.role == "auditor":
+            return h.go(back, error="This call cannot be filled from here.")
+        allowed = set(roles.users_in_scope(db, admin))
+        dev = db.get(Device, dev_id)
+        if not dev or dev.org_id != admin.org_id or dev.user_id not in allowed:
+            h.deny(db, "No such call, or it is not one of your teams' calls.")
+        asked = asked_questions(form)
+        if asked is None:
+            return h.go(back, error="Each question needs its words, and a list question its answers (comma separated). Nothing was sent.")
+        if str(form.get("where", "")) == "server":
+            return _fill_here(db, admin, request, key, dev, cid, asked)
+        if dev.status != "active":
+            return h.go(back, error="This PC is no longer active.")
+        rec = db.scalar(select(AgentFile).where(AgentFile.org_id == admin.org_id, AgentFile.device_id == dev.id,
+                                                AgentFile.kind == "recording", AgentFile.call_id == cid))
+        start_ms = rec.start_ms if rec and rec.start_ms else 0
+        if not start_ms:
+            ev = db.scalars(select(AgentEvent).where(AgentEvent.org_id == admin.org_id, AgentEvent.device_id == dev.id,
+                                                     AgentEvent.type == "call.summary",
+                                                     AgentEvent.body["call_id"].as_string() == cid)).first()
+            if ev and isinstance(ev.body, dict):
+                try:
+                    start_ms = int(ev.body.get("start") or 0)
+                except (TypeError, ValueError):
+                    start_ms = 0
+        args = {"call_id": cid, "start_ms": start_ms}
+        if asked:
+            args["fields"] = asked
+        api.queue_command(db, dev, "fill_form", args, admin, hours=24)
+        db.commit()
+        h.audit(db, request, admin, "command_fill_form", "device", dev.id, call_id=cid, asked=len(asked))
+        more = f" with your {len(asked)} question{'s' if len(asked) != 1 else ''}" if asked else ""
+        return h.go(back, f"Asked the agent's PC to fill this call's form{more}. It appears here in a few minutes (the PC fills it between calls; refresh the page).")
+
+    def _fill_here(db, admin, request, key: str, dev, cid: str, asked: list):
+        """Fills the form (and the questions asked) with this server's own model, from the transcript stored here."""
+        back = f"/calls/{key}"
+        if not askmodel.available():
+            return h.go(back, error=f"The form model is not installed on this server: put the form_model folder (llama-server.exe "
+                                    f"and the .gguf) at {askmodel.model_dir().resolve()}. The agent's PC can still fill it.")
+        t = db.scalar(select(Transcript).where(Transcript.org_id == admin.org_id, Transcript.device_id == dev.id, Transcript.call_id == cid))
+        if not t or not t.segments:
+            return h.go(back, error="This server has no transcript of this call to read. The agent's PC can still fill it from its own copy.")
+        if key in askmodel.JOBS:
+            return h.go(back, "This call is already being read. Refresh the page in a minute.")
+        org = db.get(Org, admin.org_id)
+        q = select(AgentEvent).where(AgentEvent.org_id == admin.org_id, AgentEvent.device_id == dev.id, AgentEvent.type == "call.form")
+        before = db.scalars(q.where(AgentEvent.body["call_id"].as_string() == cid).order_by(AgentEvent.ts.desc()).limit(1)).first()
+        before = before.body if before and isinstance(before.body, dict) else None
+        if asked:  # only the questions asked (quick); the form's answers it had are kept
+            fields = asked
+        else:
+            fields = form_for(db, org, t.user_id or dev.user_id)
+        from ..db import SessionLocal
+
+        askmodel.start_job(key, dev, cid, fields, asked, list(t.segments), SessionLocal, before)
+        h.audit(db, request, admin, "server_fill_form", "device", dev.id, call_id=cid, asked=len(asked))
+        more = f" for your {len(asked)} question{'s' if len(asked) != 1 else ''}" if asked else ""
+        return h.go(back, f"This server is reading the call{more}. A long call takes a minute or two the first time; the next "
+                          "question about it is quicker. This page refreshes itself.")

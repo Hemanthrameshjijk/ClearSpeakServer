@@ -365,6 +365,7 @@ tr[data-href]{cursor:pointer} tr[data-href]:hover td{background:var(--soft)}
 {%- elif p.startswith("/calls") or p.startswith("/recordings") -%}{%- set sec = "calls" -%}
 {%- elif p.startswith("/reports") -%}{%- set sec = "reports" -%}
 {%- elif p.startswith("/policies") -%}{%- set sec = "policies" -%}
+{%- elif p.startswith("/call-form") -%}{%- set sec = "callform" -%}
 {%- elif p.startswith("/alerts") -%}{%- set sec = "alerts" -%}
 {%- elif p.startswith("/updates") -%}{%- set sec = "updates" -%}
 {%- elif p.startswith("/logs") -%}{%- set sec = "logs" -%}
@@ -387,7 +388,7 @@ tr[data-href]{cursor:pointer} tr[data-href]:hover td{background:var(--soft)}
  {{ nav2(sec, "calls", "/calls", "Calls", ico.phone) }}
  {{ nav2(sec, "reports", "/reports", "Reports", ico.chart) }}
  <div class="nav-group">Control</div>
- {% if boss %}{{ nav2(sec, "policies", "/policies", "Policies", ico.shield) }}{% endif %}
+ {% if boss %}{{ nav2(sec, "policies", "/policies", "Policies", ico.shield) }}{{ nav2(sec, "callform", "/call-form", "Call form", ico.logs) }}{% endif %}
  {{ nav2(sec, "alerts", "/alerts", "Alerts", ico.alert) }}
  {% if boss %}{{ nav2(sec, "updates", "/updates", "Updates", ico.download) }}{% endif %}
  {% if r != "supervisor" %}{{ nav2(sec, "logs", "/logs", "PC logs", ico.logs) }}{% endif %}
