@@ -258,6 +258,8 @@ def _close_to(q: list[str], t: list[str]) -> bool:
     return False
 
 
+_BARE_VALUE = re.compile(r"\s*(about|around|approx\.?)?\s*[$€£]?\s*\d[\d,]*(\.\d+)?\s*(dollars?|usd|a month|per month|/\s*month|monthly)?[\s.]*", re.I)
+_MONEY = re.compile(r"(\$\s?\d[\d,]*(?:\.\d\d)?|\d[\d,]*\.\d\d\b|\d[\d,]*(?=\s*dollars?))", re.I)
 _ASKS_AMOUNT = re.compile(r"\b(amount|how much|pays?|paying|paid|price|cost|bill|charged?|fee|balance)\b|\$", re.I)
 _NOT_SAID = re.compile(r"^\s*(none|nothing|not mentioned|not said|not stated|no information|n/?a)\b", re.I)
 
@@ -300,14 +302,22 @@ def finish_whole(fields: list[dict], answer: dict, text: str) -> tuple[dict, dic
         elif kind(f) == "text" and isinstance(v, str) and found and not re.search(r"\d", v) and spoken_amount(q) \
                 and _ASKS_AMOUNT.search(str(f.get("label", "")) + " " + str(f.get("description", ""))):
             v = spoken_amount(q)  # "The customer reported paying for their TV service." with the amount in the quote
-        elif kind(f) == "text" and isinstance(v, str) and found and re.search(r"\d", v):
-            # The number must be in its own quote: the model read "two hundred and fourteen ... thirty seven" as
-            # 224.37, and gave "100.50" with a quote that had no amount at all.
+        elif kind(f) == "text" and isinstance(v, str) and found and _BARE_VALUE.fullmatch(v):
+            # A bare number must be in its own quote: the model read "two hundred and fourteen ... thirty seven" as
+            # 224.37, and gave "100.50" with a quote that had no amount at all. A sentence ("$140.92, due December
+            # 14"; "No: $105 a month, then $60 the first month") is kept as written: replacing it with the quote's
+            # amount turned an explanation into "100".
             amount = spoken_amount(q)
             if amount:
                 v = amount
             elif not set(re.findall(r"\d+", v.replace(",", ""))) <= _numbers_in(q):
                 v = None
+        elif kind(f) == "text" and isinstance(v, str) and found and len(_MONEY.findall(v)) == 1 and spoken_amount(q):
+            # One amount in a sentence must be the quote's: "149.92 due on December 14" for "one hundred and forty
+            # dollars and ninety two cents due on december fourteen".
+            said, wrote = spoken_amount(q), _MONEY.search(v)
+            if wrote[1].replace(",", "").replace("$", "").strip() != said:
+                v = v[:wrote.start(1)] + said + v[wrote.end(1):]
         if v not in (None, []) and not found and (kind(f) == "text" or (is_yes_no(f) and str(v).lower() == "yes")):
             v = None  # an answer the call does not show (an invented amount or code, a "yes" with nothing behind it)
         out[f["key"]] = v
@@ -539,6 +549,10 @@ def _rule_key(f: dict) -> str | None:
     if kind(f) in ("phone", "email", "zip", "state"):
         return kind(f)
     words = (str(f.get("key", "")).replace("_", " ") + " " + str(f.get("label", ""))).lower()
+    if kind(f) == "text" and re.search(r"\b(first|given) ?name\b", words):
+        return "first_name"
+    if kind(f) == "text" and re.search(r"\b(last ?name|surname|family name)\b", words):
+        return "last_name"
     if kind(f) == "text" and re.search(r"\b(caller|customer)\b", words) and "name" in words:
         return "name"  # the caller's name; never the account holder's or the agent's
     if kind(f) != "text" or "email" in words or "name" in words:
@@ -554,6 +568,10 @@ def apply_rules(fields: list[dict], answers: dict, rules: dict) -> dict:
     """The rules' values over the model's for the details they cover; a name answer that is really a place or an
     automated voice ("Winter Parks", "the company's ai assistant") is dropped."""
     out = dict(answers)
+    rules = dict(rules)
+    if rules.get("name"):  # "Maria Lopez" -> first "Maria", last "Lopez"
+        first, _, last = rules["name"].partition(" ")
+        rules["first_name"], rules["last_name"] = first, last or None
     place = set()
     for k in ("city", "street"):
         place.update(w for w in re.findall(r"[a-z]+", str(rules.get(k) or "").lower()) if len(w) > 2)

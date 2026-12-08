@@ -43,6 +43,7 @@ def test_the_organisation_form_reaches_the_pc_signed(setup):
     org = world["org_a"]
     page = owner.get("/call-form").text
     assert "Call form" in page and "Reason for the call" in page, "the built-in form is the starting point"
+    assert "Start from the CRM form" in page and "Sale disposition" in page, "the CRM preset is offered"
     r = owner.post("/call-form", data=_form(owner, mode="on"), follow_redirects=False)
     assert r.status_code == 303 and "Saved%202%20questions" in r.headers["location"]
     stored = level(org, "org", org)
@@ -297,6 +298,17 @@ def test_answers_must_be_backed_by_the_call():
     assert got["dob"] == "yes", "a reworded quote close to the call's words is proof"
     got, _ = formfill.finish_whole([dob], {"dob": {"quote": "the customer bought a new car yesterday morning"}}, text)
     assert got["dob"] == "no", "an unrelated quote is not"
+    why = {"key": "why", "label": "Was the pricing consistent? Explain", "type": "text"}
+    got, _ = formfill.finish_whole([why], {"why": {"quote": "pay like two hundred and fifteen dollars",
+                                                    "answer": "Yes: $105 a month, $60 the first month"}}, text)
+    assert got["why"] == "Yes: $105 a month, $60 the first month", "an explanation is not turned into one amount"
+    got, _ = formfill.finish_whole([bill], {"bill": {"quote": "pay like two hundred and fifteen dollars", "answer": "$215 a month"}}, text)
+    assert got["bill"] == "215"
+    bal = {"key": "bal", "label": "What was the balance and due date?", "type": "text"}
+    text2 = text + "\nCaller: your total balance is one hundred and forty dollars and ninety two cents due on december fourteen"
+    got, _ = formfill.finish_whole([bal], {"bal": {"quote": "one hundred and forty dollars and ninety two cents due on december fourteen",
+                                                    "answer": "149.92 due on December 14"}}, text2)
+    assert got["bal"] == "140.92 due on December 14", "the one amount in a sentence is the quote's"
 
 
 def test_a_name_spelled_out_beats_a_garbled_one():
@@ -309,3 +321,12 @@ def test_a_name_spelled_out_beats_a_garbled_one():
     assert rules["name"] == "Maria Lopez"
     out = formfill.apply_rules(pol.FORM_EXAMPLE, {"caller_name": "maria lopezvana", "account_holder_name": None}, rules)
     assert out["caller_name"] == "Maria Lopez" and out["account_holder_name"] is None
+
+
+def test_first_and_last_name_questions_get_the_spelled_name():
+    from licsrv.agent2 import formfill, policy
+    fields = policy.FORM_CRM
+    answers = {"first_name": "Mario", "last_name": "Lopezvana", "notes": "Asked about a new package."}
+    out = formfill.apply_rules(fields, answers, {"name": "Maria Lopez", "city": "Winter Park"})
+    assert (out["first_name"], out["last_name"]) == ("Maria", "Lopez")
+    assert out["notes"] == "Asked about a new package."

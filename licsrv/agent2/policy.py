@@ -132,6 +132,26 @@ FORM_EXAMPLE = [
     {"key": "issue_summary", "label": "Summary", "type": "text", "options": [],
      "description": "One sentence: what the customer wanted and what the agent did"},
 ]
+# A sales CRM's screen (customer, appointment, dispositions): "Start from the CRM form" on the Call form page.
+FORM_CRM = [
+    {"key": "first_name", "label": "First name", "type": "text", "options": [], "description": "Customer's first name"},
+    {"key": "last_name", "label": "Last name", "type": "text", "options": [], "description": "Customer's last name"},
+    {"key": "primary_phone", "label": "Primary phone", "type": "phone", "options": [], "description": "Customer's main contact phone number, digits only"},
+    {"key": "alternate_phone", "label": "Alternate phone", "type": "phone", "options": [], "description": "A second phone number the customer gave, if any"},
+    {"key": "address", "label": "Address", "type": "text", "options": [], "description": "Service address: house number, street and apartment (no city/state/zip)"},
+    {"key": "city", "label": "City", "type": "text", "options": [], "description": "City of the service address"},
+    {"key": "state", "label": "State", "type": "state", "options": [], "description": "US state of the service address, 2-letter code"},
+    {"key": "zip", "label": "ZIP", "type": "zip", "options": [], "description": "5-digit ZIP code of the service address"},
+    {"key": "email", "label": "Email", "type": "email", "options": [], "description": "Customer's email address"},
+    {"key": "installation", "label": "Installation date/time", "type": "text", "options": [], "description": "Date and time of the installation appointment agreed in the call, if any"},
+    {"key": "call_disposition", "label": "Call disposition", "type": "choice", "description": "How the call ended",
+     "options": ["sale", "no_sale", "callback", "not_interested", "existing_customer_support", "transferred", "other"]},
+    {"key": "sale_disposition", "label": "Sale disposition", "type": "choice", "description": "Whether a sale was made",
+     "options": ["sold", "not_sold", "pending", "not_applicable"]},
+    {"key": "package", "label": "Package", "type": "text", "options": [], "description": "The TV / internet package the customer chose or asked about"},
+    {"key": "account_number", "label": "Account number", "type": "text", "options": [], "description": "Customer's account number, if said"},
+    {"key": "notes", "label": "Notes", "type": "text", "options": [], "description": "Two or three sentences for the CRM: what the customer wanted, what was offered and agreed, next steps"},
+]
 
 
 def form_key(label: str, taken: set[str]) -> str:

@@ -69,7 +69,7 @@
   <input name="options" value="" aria-label="Answers to pick from" placeholder="Only for the list types">
   <input name="description" value="" maxlength="300" aria-label="What to look for" placeholder="The number the customer wants a callback on">
   <button type="button" class="alt sm rm" title="Remove this question">Remove</button></div></template>
- <p style="margin:14px 0 0"><button type="button" class="alt" id="add">Add question</button> <span class="muted small">Up to {{ max }} questions. Phone, email, ZIP and US state are also found live during the call.</span></p>
+ <p style="margin:14px 0 0"><button type="button" class="alt" id="add">Add question</button> <button type="button" class="alt" id="crm" title="Replace the questions with a sales CRM's form; nothing is saved until you press Save form">Start from the CRM form</button> <span class="muted small">Up to {{ max }} questions. Phone, email, ZIP and US state are also found live during the call.</span></p>
 </div>
 <div class="savebar" role="region" aria-label="Save"><span class="grow"><b>Saving reaches {{ affected }} {{ "person" if affected == 1 else "people" }}</b> · PCs pick it up within about 15 seconds; calls already filled keep the questions they had</span>
  {% if own %}<button type="submit" class="alt" name="action" value="inherit" formnovalidate onclick="return confirm('{{ "Use the organisation form for this team?" if scope == "team" else "Go back to the built-in form?" }}')">{{ "Use the organisation's form" if scope == "team" else "Back to the built-in form" }}</button>{% endif %}
@@ -79,13 +79,21 @@
 </div>
 <script>
 (function(){
- var rows=document.getElementById("rows"),blank=document.getElementById("blank"),max={{ max }};
+ var rows=document.getElementById("rows"),blank=document.getElementById("blank"),max={{ max }},CRM={{ crm | tojson }};
  function number(){var n=0;[].forEach.call(rows.querySelectorAll(".qrow"),function(r){if(r.style.display!=="none"){n++;r.querySelector(".qnum").textContent=n}})}
  function lists(r){var t=r.querySelector("select[name=type]").value,o=r.querySelector("input[name=options]");var on=t==="choice"||t==="multi";o.classList.toggle("opt-off",!on);o.required=on;o.placeholder=on?"billing, outage, new service":"Only for the list types"}
  rows.addEventListener("change",function(e){if(e.target.name==="type")lists(e.target.closest(".qrow"))});
  rows.addEventListener("click",function(e){if(!e.target.classList.contains("rm"))return;var r=e.target.closest(".qrow");r.querySelector("input[name=label]").value="";var o=r.querySelector("input[name=options]");o.required=false;r.style.display="none";number()});
  document.getElementById("add").addEventListener("click",function(){if(rows.querySelectorAll(".qrow:not([style*='none'])").length>=max){alert("At most "+max+" questions.");return}
   var r=blank.content.firstElementChild.cloneNode(true);rows.appendChild(r);lists(r);number();r.querySelector("input[name=label]").focus()});
+ document.getElementById("crm").addEventListener("click",function(){
+  if(!confirm("Replace these questions with the CRM form? Nothing is saved until you press Save form."))return;
+  [].forEach.call(rows.querySelectorAll(".qrow"),function(r){r.remove()});
+  CRM.forEach(function(f){var r=blank.content.firstElementChild.cloneNode(true);
+   r.querySelector("input[name=key]").value=f.key;r.querySelector("input[name=label]").value=f.label;
+   r.querySelector("select[name=type]").value=f.type;r.querySelector("input[name=options]").value=(f.options||[]).join(", ");
+   r.querySelector("input[name=description]").value=f.description||"";rows.appendChild(r);lists(r)});
+  number()});
  [].forEach.call(rows.querySelectorAll(".qrow"),lists);
 })();
 </script>

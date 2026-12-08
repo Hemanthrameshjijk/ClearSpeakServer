@@ -393,7 +393,7 @@ def register(app: FastAPI, h) -> None:
         mode = ((level.get("settings") or {}).get("call_form")) or "inherit"
         return h.page(request, "a2_call_form.html", {
             "_s": s, "scope": scope, "sid": sid, "teams": teams, "team_counts": team_counts, "people": people, "affected": affected,
-            "fields": shown, "own": own is not None, "org_has": org_form is not None, "types": pol.FORM_TYPES, "max": pol.FORM_MAX,
+            "fields": shown, "own": own is not None, "org_has": org_form is not None, "types": pol.FORM_TYPES, "max": pol.FORM_MAX, "crm": pol.FORM_CRM,
             "scope_name": "Whole organisation" if scope == "org" else next((t.name for t in teams if t.id == sid), ""),
             "mode": mode, "msg": msg, "error": error})
 
