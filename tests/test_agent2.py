@@ -221,6 +221,18 @@ def test_transcripts_are_masked_again_on_the_server(world, agent):
         assert "4111" not in t.text and "a@b.com" not in t.text and "[masked]" in t.text and "thank you" in t.text
 
 
+def test_transcript_lines_are_kept_in_the_order_they_were_said(world, agent):
+    set_policy(agent.dev, "org", {"settings": {"transcript_upload": True}})
+    # Each side's lines arrive as they are transcribed: the agent's line finished first but was said later.
+    segs = [{"speaker": "agent", "start_ms": 44000, "end_ms": 46000, "text": "let me check"},
+            {"speaker": "caller", "start_ms": 42000, "end_ms": 45000, "text": "is it down"},
+            {"speaker": "agent", "start_ms": 1000, "end_ms": 3000, "text": "hello"}]
+    assert agent.call("POST", "/v2/agent/transcripts", {"call_id": "c10", "segments": segs}).json() == {"stored": True}
+    with SessionLocal() as db:
+        t = db.query(Transcript).filter(Transcript.call_id == "c10").one()
+        assert [g["text"] for g in t.segments] == ["hello", "is it down", "let me check"]
+
+
 def test_live_listen_only_for_an_open_session_of_this_pc(world, agent):
     with SessionLocal() as db:
         dev = db.get(Device, agent.dev)

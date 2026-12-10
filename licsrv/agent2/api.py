@@ -615,6 +615,8 @@ def register(app: FastAPI, issue) -> None:
                              "conf": float(s.get("conf", 0) or 0)})
             except (TypeError, ValueError):
                 continue
+        # The PC sends each side's lines as they are transcribed, not as they were said: keep them in call order.
+        segs.sort(key=lambda g: (g["start_ms"], g["end_ms"]))
         row = db.scalar(select(Transcript).where(Transcript.device_id == dev.id, Transcript.call_id == cid))
         if row is None:
             row = Transcript(org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, call_id=cid)

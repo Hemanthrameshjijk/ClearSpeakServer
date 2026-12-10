@@ -160,7 +160,7 @@ def snippet(t: Transcript | None, needle: str) -> dict | None:
     if t is None or not needle:
         return None
     n = needle.lower()
-    for g in t.segments or []:
+    for g in sorted(t.segments or [], key=lambda g: _int(g.get("start_ms"))):
         text = str(g.get("text") or "")
         i = text.lower().find(n)
         if i >= 0:
@@ -358,6 +358,7 @@ def register(app, h) -> None:
             askmodel.warm(key, list(c["t"].segments))  # a head start for "Ask about this call"
         segs = [{"at": _int(g.get("start_ms")) // 1000, "ms": _int(g.get("start_ms")), "speaker": "caller" if g.get("speaker") == "caller" else "agent",
                  "parts": str(g.get("text") or "").split("[masked]")} for g in (c["t"].segments if c["t"] else [])]
+        segs.sort(key=lambda g: g["ms"])  # transcripts stored before the server sorted them
         return h.page(request, "ui2_call.html", {
             "_s": s, "c": c, "person": nm.get(c["user_id"], "?"), "pinit": initials(nm.get(c["user_id"], "?")),
             "team": teams.get(tmap.get(c["user_id"], ""), ""), "segs": segs, "bars": wave(c["t"], c["secs"]), "q": q.strip(),
