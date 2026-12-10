@@ -88,6 +88,39 @@ def test_downloads_makes_a_token_that_enrols(setup):
     assert Agent(world["app"]).enrol(token, windows_user="ACME\\x").status_code == 400
 
 
+def test_live_system_health_says_why_a_pc_struggles(setup):
+    world, agent, owner = setup
+    agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "app_version": "1.4.0"})
+    assert "Needs ClearSpeak 0.3.9" in owner.get("/live").text, "an older app sends no health"
+    why = ("the PC is struggling: ClearSpeak is saving CPU (step 1 for 4 min) because the accent near its CPU limit for 5 s; "
+           "paused: Studio; Transcript catches up later; the accent stays on. PC: CPU 97% (chrome.exe 52%, ClearSpeak 14%); "
+           "memory 88% used (960 MB free of 8000 MB), most by chrome.exe 2300 MB")
+    agent.call("POST", "/v2/agent/heartbeat", {
+        "state": "attention", "problem": why, "app_version": "1.4.0", "features": {"accent": True},
+        "health": {"cpu": 97.0, "clearspeak_cpu": 14.0, "ram": 88, "ram_total_mb": 8000, "ram_free_mb": 960,
+                   "top_cpu": [["chrome.exe", 52.0], ["ms-teams.exe", 9.5]], "top_ram": [["chrome.exe", 2300]],
+                   "power": "on battery 40%", "cores": 4},
+        "saving": {"step": 1, "secs": 240, "why": "the accent near its CPU limit for 5 s"}})
+    page = owner.get("/live").text
+    assert "Overloaded" in page and "chrome.exe 52%" in page and "only 4 CPU cores" in page and "on battery 40%" in page
+    assert "most by chrome.exe 2300 MB" in page, "the whole reason, not cut at 200 characters"
+    assert "The accent stays on" in page and "Saving CPU, step 1" in page
+    with SessionLocal() as db:
+        uid = db.get(Device, agent.dev).user_id
+    now = owner.get(f"/reports/person/{uid}?part=now").text
+    assert "PC is struggling" in now and "chrome.exe" in now and "Close or limit those programs" in now
+
+
+def test_health_now_reads_only_what_it_knows():
+    from licsrv.agent2 import problems
+    assert problems.health_now({}) is None
+    calm = problems.health_now({"health": {"cpu": 20, "clearspeak_cpu": 9, "ram": 50, "cores": 8, "power": "plugged in"}})
+    assert calm["level"] == "ok" and calm["verdict"] == "Running normally" and calm["saving"] is None
+    blip = problems.health_now({"health": {"cpu": 30, "ram": 40, "top_cpu": "junk"}, "saving": {"step": 1, "secs": 50}})
+    assert blip["top_cpu"] == [] and "briefly busy" in blip["verdict"]
+    assert problems.health_now({"health": {"cpu": "x", "ram": 500}})["ram"] == 100
+
+
 def test_live_page_commands_and_listen(setup):
     world, agent, owner = setup
     agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "in_call": True, "call_app": "Teams", "features": {"nc": True}, "app_version": "1.4.0"})

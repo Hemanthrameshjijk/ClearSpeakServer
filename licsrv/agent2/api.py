@@ -221,7 +221,7 @@ def problem_of(state: dict | None) -> tuple[str, str] | None:
     st = state if isinstance(state, dict) else {}
     if st.get("state") not in ("error", "attention"):
         return None
-    return str(st["state"]), str(st.get("problem") or "")[:200]
+    return str(st["state"]), str(st.get("problem") or "")[:600]
 
 
 def _same_problem(a: tuple[str, str], b: tuple[str, str]) -> bool:

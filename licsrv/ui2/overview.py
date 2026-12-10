@@ -163,7 +163,7 @@ def build(db, admin, now: datetime | None = None) -> dict:
             if k == "call":
                 per_team[team]["call"] += 1
         if k in ("error", "check"):
-            why = problems.status(str(st.get("problem") or "")[:200], "error" if k == "error" else "attention")
+            why = problems.status(str(st.get("problem") or "")[:600], "error" if k == "error" else "attention")
             attention.append({"kind": k, "who": names.get(d.user_id, "?"), "text": f"{why['title']}: {why['why']}", "fix": why["fix"],
                               "pc": d.id, "uid": d.user_id,
                               "action": "Live" if k == "error" else "Message"})

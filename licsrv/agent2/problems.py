@@ -41,7 +41,10 @@ PROBLEMS: list[tuple[str, str, str]] = [
     ("microphone sends no sound", "Microphone sends no sound",
      "Check the headset is plugged in, not muted in Windows, and that Windows privacy settings allow microphone access."),
     ("pre-shift", "Pre-shift check not done", "Ask the agent to run the pre-shift check in ClearSpeak before the first call."),
-    ("saving cpu", "PC is struggling", "The PC is slow: close other programs, or switch on Low CPU mode in ClearSpeak > Advanced."),
+    ("saving cpu", "PC is struggling",
+     "The reason is after \"PC:\" (the programs using the CPU and memory). Close or limit those programs (many browser tabs, a "
+     "second call app, Windows updates), keep the laptop plugged in, and out of battery saver. The accent stays on; Studio and "
+     "live Transcript pause until the PC keeps up. If it stays, this PC needs more CPU cores or memory."),
 ]
 
 
@@ -101,7 +104,7 @@ def history(rows, live_now: set[str] | frozenset = frozenset()) -> list[dict]:
             if prev is not None:
                 prev["until"] = ts
             if typ == "status.problem":
-                w = status(str(b.get("problem") or "")[:200], str(b.get("state") or ""))
+                w = status(str(b.get("problem") or "")[:600], str(b.get("state") or ""))
                 row = {**w, "kind": "status", "ts": ts, "until": None, "now": False, "lasting": True, "device_id": dev, "uid": uid}
                 out.append(row)
                 open_[dev] = row
@@ -138,3 +141,56 @@ def speaker_now(state: dict | None) -> dict | None:
     feats = [(label, bool(sp.get(k))) for k, _, label in SPEAKER_FEATURES if k]
     return {"on": bool(sp.get("on")), "source": str(sp.get("source") or "")[:80], "model": str(sp.get("bvc_model") or "")[:40],
             "features": feats, "on_labels": [label for label, on in feats if on]}
+
+
+def _num(v, lo: float = 0.0, hi: float = 1e9) -> float:
+    try:
+        return max(lo, min(hi, float(v)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _apps(v, kind: type) -> list[tuple[str, float]]:
+    out = []
+    for item in v if isinstance(v, list) else []:
+        if isinstance(item, list) and len(item) == 2 and isinstance(item[0], str):
+            out.append((item[0][:60], kind(_num(item[1]))))
+    return out[:5]
+
+
+def health_now(state: dict | None) -> dict | None:
+    """The PC's live system health from a heartbeat (ClearSpeak 0.3.9 and later), or None from an older app.
+
+    {"cpu", "cs_cpu", "ram", "ram_total_mb", "ram_free_mb", "top_cpu": [(name, pct)], "top_ram": [(name, mb)], "power",
+    "cores", "level" (ok / warn / bad), "verdict" (one line: why the PC is slow, or "Running normally"),
+    "saving": {"step", "min", "why", "pauses"} or None}. The accent is never paused by CPU saving."""
+    hl = (state or {}).get("health")
+    if not isinstance(hl, dict):
+        return None
+    cpu, cs, ram = _num(hl.get("cpu"), 0, 100), _num(hl.get("clearspeak_cpu"), 0, 100), int(_num(hl.get("ram"), 0, 100))
+    top_cpu, top_ram = _apps(hl.get("top_cpu"), float), _apps(hl.get("top_ram"), int)
+    power, cores = str(hl.get("power") or "")[:60], int(_num(hl.get("cores"), 0, 1024))
+    sv = (state or {}).get("saving") if isinstance((state or {}).get("saving"), dict) else {}
+    step = int(_num(sv.get("step"), 0, 9))
+    saving = None
+    if step:
+        pauses = {1: "Studio voice and live Transcript (Transcript catches up later)",
+                  2: "Studio voice, live Transcript and caller background-voice removal",
+                  3: "Studio voice, live Transcript, caller background-voice removal; the agent's voice uses light noise removal"}
+        saving = {"step": step, "min": int(_num(sv.get("secs")) // 60), "why": str(sv.get("why") or "")[:120], "pauses": pauses.get(step, pauses[3])}
+    reasons = []
+    others = [f"{n} {p:.0f}%" for n, p in top_cpu if p >= 5]
+    if cpu >= 75:
+        reasons.append(f"CPU {cpu:.0f}% busy" + (f": {', '.join(others)}" if others else "") + f", ClearSpeak {cs:.0f}%")
+    if ram >= 85:
+        reasons.append(f"memory {ram}% used" + (f", most by {top_ram[0][0]} ({top_ram[0][1]} MB)" if top_ram else ""))
+    if power.startswith("on battery") or "saver" in power:
+        reasons.append(power)
+    if 0 < cores <= 4 and (cpu >= 75 or step):
+        reasons.append(f"only {cores} CPU cores")
+    if saving and not reasons:
+        reasons.append("the PC was briefly busy; it looks fine now" if cpu < 60 else f"CPU {cpu:.0f}%")
+    level = "bad" if cpu >= 90 or ram >= 92 else "warn" if reasons else "ok"
+    return {"cpu": cpu, "cs_cpu": cs, "ram": ram, "ram_total_mb": int(_num(hl.get("ram_total_mb"))), "ram_free_mb": int(_num(hl.get("ram_free_mb"))),
+            "top_cpu": top_cpu, "top_ram": top_ram, "power": power, "cores": cores, "level": level,
+            "verdict": "; ".join(reasons) if reasons else "Running normally", "saving": saving}

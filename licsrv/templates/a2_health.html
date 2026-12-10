@@ -1,0 +1,19 @@
+{#- A PC's live system health (`problems.health_now`), included with `hl` set. Refreshed with the page it is on. -#}
+<style>.hl{margin-top:6px}.hl .row{display:grid;grid-template-columns:110px 1fr 48px;gap:8px;align-items:center;margin:3px 0}
+.hl .bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden}.hl .bar i{display:block;height:100%;background:#3FA66B}
+.hl .bar i.warn{background:#D9A12B}.hl .bar i.bad{background:#D9534F}.hl .apps{margin:2px 0 0;padding:0;list-style:none}
+.hl .apps li{display:flex;justify-content:space-between;gap:8px}</style>
+{%- macro lvl(v, w, b) -%}{{ 'bad' if v >= b else 'warn' if v >= w else '' }}{%- endmacro -%}
+<div class="hl">
+ <div><span class="tag {{ 'ok' if hl.level == 'ok' else hl.level }}">{{ "Healthy" if hl.level == "ok" else "Busy" if hl.level == "warn" else "Overloaded" }}</span>
+  <span class="small">{{ hl.verdict }}</span></div>
+ <div class="row small"><span>Whole PC CPU</span><span class="bar"><i class="{{ lvl(hl.cpu, 75, 90) }}" style="width:{{ hl.cpu | round(0) }}%"></i></span><b>{{ hl.cpu | round(0) | int }}%</b></div>
+ <div class="row small"><span>ClearSpeak CPU</span><span class="bar"><i style="width:{{ hl.cs_cpu | round(0) }}%"></i></span><b>{{ hl.cs_cpu | round(0) | int }}%</b></div>
+ <div class="row small"><span>Memory</span><span class="bar"><i class="{{ lvl(hl.ram, 85, 92) }}" style="width:{{ hl.ram }}%"></i></span><b>{{ hl.ram }}%</b></div>
+ <div class="small muted">{{ hl.ram_free_mb }} MB free of {{ hl.ram_total_mb }} MB{% if hl.cores %} · {{ hl.cores }} CPU cores{% endif %}{% if hl.power %} · {{ hl.power }}{% endif %}</div>
+ {% if hl.top_cpu %}<div class="small" style="margin-top:4px"><b>Using the CPU</b><ul class="apps">{% for n, p in hl.top_cpu %}<li><span>{{ n }}</span><span>{{ p | round(0) | int }}%</span></li>{% endfor %}</ul></div>{% endif %}
+ {% if hl.top_ram %}<div class="small" style="margin-top:4px"><b>Using the memory</b><ul class="apps">{% for n, mb in hl.top_ram %}<li><span>{{ n }}</span><span>{{ mb }} MB</span></li>{% endfor %}</ul></div>{% endif %}
+ {% if hl.saving %}<div class="small" style="margin-top:4px"><b>Saving CPU, step {{ hl.saving.step }}</b>{% if hl.saving.min %} for {{ hl.saving.min }} min{% endif %}{% if hl.saving.why %}, because {{ hl.saving.why }}{% endif %}.
+  Paused: {{ hl.saving.pauses }}. <b>The accent stays on.</b></div>{% endif %}
+ <div class="small muted" style="margin-top:4px">Last minute, measured on the PC. Program names only.</div>
+</div>

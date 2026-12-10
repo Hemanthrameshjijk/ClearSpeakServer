@@ -550,8 +550,8 @@ def register(app: FastAPI, h) -> None:
                         "team": tn.get(member.get(d.user_id, ""), ""), "colour": colour, "label": label, "state": state,
                         "online": online, "in_call": bool(st.get("in_call")) and online, "call_app": st.get("call_app", ""), "features": feats,
                         "feat_map": fmap, "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version,
-                        "speaker": problems.speaker_now(st),
-                        "problem": str(st.get("problem") or "")[:200] if colour in ("red", "amber") else "", "code": d.device_code[:9],
+                        "speaker": problems.speaker_now(st), "health": problems.health_now(st) if online else None,
+                        "problem": str(st.get("problem") or "")[:600] if colour in ("red", "amber") else "", "code": d.device_code[:9],
                         "last": last, "ago": int((now - last).total_seconds()) if last else None, "ip": lv.ip if lv else d.last_ip})
         order = {"red": 0, "amber": 1, "green": 2, "blue": 3, "grey": 4}
         return sorted(out, key=lambda x: (order[x["colour"]], x["person"]))
@@ -875,9 +875,9 @@ def register(app: FastAPI, h) -> None:
             now_pcs.append({"code": d.device_code[:9], "online": online, "in_call": bool(st.get("in_call")) and online,
                             "nc": bool(feats.get("nc")), "bvc": bool(feats.get("bvc")), "accent": bool(feats.get("accent")),
                             "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version, "call_app": st.get("call_app", ""),
-                            "state": st.get("state", ""), "problem": str(st.get("problem") or "")[:200],
-                            "why": problems.status(str(st.get("problem") or "")[:200], str(st.get("state") or "")),
-                            "speaker": problems.speaker_now(st),
+                            "state": st.get("state", ""), "problem": str(st.get("problem") or "")[:600],
+                            "why": problems.status(str(st.get("problem") or "")[:600], str(st.get("state") or "")),
+                            "speaker": problems.speaker_now(st), "health": problems.health_now(st) if online else None,
                             "last": _aware(lv.last_at) if lv else _aware(d.last_seen_at)})
         if part == "now":
             return h.page(request, "a2_report_person_now.html", {"_s": s, "pcs": now_pcs})

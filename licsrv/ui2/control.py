@@ -93,7 +93,7 @@ def collect(db, admin, app) -> dict:
         if api.is_online(lv):
             if st.get("state") in ("error", "attention"):
                 live_now.add(d.id)
-                w = problems.status(str(st.get("problem") or "")[:200], st["state"])
+                w = problems.status(str(st.get("problem") or "")[:600], st["state"])
                 add("pc" if st["state"] == "error" else "attention", w["level"], who, w["title"], w["why"], label, href, last, d.user_id, w["fix"])
             try:
                 waiting = int(st.get("outbox") or 0)
