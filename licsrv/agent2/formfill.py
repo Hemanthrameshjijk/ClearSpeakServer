@@ -415,7 +415,7 @@ def _detail_said(f: dict, v: str, text: str) -> bool:
 
 
 _ACRONYM = re.compile(r"^[A-Z]{2,4}s?$")
-_PLAIN = {"agent", "customer", "caller", "internet", "wifi", "the", "they", "she", "he", "his", "her", "their", "and", "but",
+_PLAIN = {"agent", "customer", "caller", "internet", "wifi", "wi-fi", "the", "they", "she", "he", "his", "her", "their", "and", "but",
           "then", "after", "before", "when", "while", "also", "both"}
 
 
@@ -437,6 +437,9 @@ def _facts_said(v: str, text: str) -> bool:
         for w in re.findall(r"[A-Za-z][\w'-]*", sentence)[1:]:
             w = re.sub(r"'s$", "", w)
             if not w[:1].isupper() or _ACRONYM.match(w) or w.lower() in _PLAIN:
+                continue
+            joined = re.sub(r"[^a-z]", "", w.lower())  # "Wi-Fi" is said as "wifi", "e-mail" as "email"
+            if "-" in w and len(joined) >= 2 and _word_said(joined, words, flat):
                 continue
             if not all(_word_said(x, words, flat) for x in re.findall(r"[a-z]+", w.lower()) if len(x) >= 2):
                 return False

@@ -17,7 +17,7 @@ KINDS = {
     "rules": ("Rules and settings", ("policy_", "org_", "command_")),
     "pcs": ("PCs and licences", ("license", "device_", "activation_code", "enroll_token", "agent_", "release_", "update_")),
     "server": ("Server and plan", ("server_", "deployment_", "payment_")),
-    "calls": ("Calls", ("calls_", "server_fill_", "command_fill_")),
+    "calls": ("Calls", ("calls_", "server_fill_", "server_transcribe_", "command_fill_")),
 }
 
 # action -> (verb, category for the icon). The target's name follows the verb.
@@ -47,6 +47,7 @@ VERBS = {
     "server_checkin": ("checked in with ClearSpeak Cloud", "server"), "server_offline_request": ("downloaded a renewal request", "server"),
     "server_offline_import": ("imported a renewal answer", "server"), "audit_export": ("exported the audit log", "download"),
     "server_fill_form": ("filled the call form on this server for a call of", "calls"),
+    "server_transcribe_call": ("transcribed on this server a call of", "calls"),
     "command_fill_form": ("asked the PC to fill the call form for a call of", "calls"),
     "calls_export": ("exported the call list", "download"),
     "command_message": ("sent a message to", "pcs"), "command_collect_logs": ("asked for the PC logs of", "pcs"),

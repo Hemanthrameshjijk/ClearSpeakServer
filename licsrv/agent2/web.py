@@ -785,18 +785,20 @@ def register(app: FastAPI, h) -> None:
                 all_events = db.scalars(q.order_by(AgentEvent.ts.desc()).execution_options(yield_per=1000))
 
                 def lines():
-                    buf = io.StringIO()
-                    w = csv.writer(buf)
-                    w.writerow([f"time ({zone})", "person", "type", "what", "seq", "details"])
-                    for i, e in enumerate(all_events):
-                        w.writerow([common.local_ms(e.ts).strftime("%Y-%m-%d %H:%M:%S"), nm.get(e.user_id, "?"), e.type, event_title(e),
-                                    e.seq, json.dumps(e.body, ensure_ascii=False)])
-                        if i % 500 == 0:
-                            yield buf.getvalue()
-                            buf.seek(0)
-                            buf.truncate()
-                    yield buf.getvalue()
-                    db.close()
+                    try:
+                        buf = io.StringIO()
+                        w = csv.writer(buf)
+                        w.writerow([f"time ({zone})", "person", "type", "what", "seq", "details"])
+                        for i, e in enumerate(all_events):
+                            w.writerow([common.local_ms(e.ts).strftime("%Y-%m-%d %H:%M:%S"), nm.get(e.user_id, "?"), e.type, event_title(e),
+                                        e.seq, json.dumps(e.body, ensure_ascii=False)])
+                            if i % 500 == 0:
+                                yield buf.getvalue()
+                                buf.seek(0)
+                                buf.truncate()
+                        yield buf.getvalue()
+                    finally:  # also when the download is cancelled
+                        db.close()
 
                 return StreamingResponse(lines(), media_type="text/csv",
                                          headers={"Content-Disposition": 'attachment; filename="clearspeak-events.csv"'})

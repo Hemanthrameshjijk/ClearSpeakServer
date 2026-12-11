@@ -14,6 +14,7 @@ stayed up, so nothing restarted it):
   below starts it again."""
 
 import logging
+import os
 import logging.handlers
 import socket
 import subprocess
@@ -44,7 +45,7 @@ def watch(proc: subprocess.Popen, port: int, log: logging.Logger) -> None:
         if fails >= FAILS_BEFORE_RESTART:
             log.info(f"{time.strftime('%Y-%m-%d %H:%M:%S')} watchdog: port {port} has not answered for "
                      f"{fails * CHECK_EVERY_S} s although the server runs; restarting it")
-            proc.kill()
+            kill_tree(proc)
             return
         time.sleep(CHECK_EVERY_S)
 

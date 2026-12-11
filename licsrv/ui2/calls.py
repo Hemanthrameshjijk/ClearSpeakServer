@@ -65,6 +65,15 @@ def _new_call(device_id: str, call_id: str, user_id: str) -> dict:
             "summary_ts": 0, "rec": None, "more_recs": [], "t": None}
 
 
+def play_window(rec, recs: list) -> tuple[int, int]:
+    """(where the playing file starts on the call's time line, its length), both in ms."""
+    if rec is None:
+        return 0, 0
+    starts = [r.start_ms for r in recs if r is not None and r.start_ms]
+    off = rec.start_ms - min(starts) if rec.start_ms and starts else 0
+    return max(0, off), (rec.duration_s or 0) * 1000 + 2000 if rec.duration_s else 10**12
+
+
 def main_recording(recs: list) -> tuple:
     """A call with several recording files (ClearSpeak 0.3.7 starts a new one after a pause): the longest complete one
     plays in the player, the others are listed under it in the order they were recorded."""
@@ -430,6 +439,12 @@ def register(app, h) -> None:
         segs = [{"at": _int(g.get("start_ms")) // 1000, "ms": _int(g.get("start_ms")), "speaker": "caller" if g.get("speaker") == "caller" else "agent",
                  "parts": str(g.get("text") or "").split("[masked]")} for g in (c["t"].segments if c["t"] else [])]
         segs.sort(key=lambda g: g["ms"])  # transcripts stored before the server sorted them
+        # Lines are on the whole call's time line; the player plays one file of it. A line jumps to its place in that
+        # file, and lines of the call's other files are not links.
+        off, dur = play_window(c["rec"], recs_all)
+        for g in segs:
+            p = g["ms"] - off
+            g["play"] = round(p / 1000, 2) if c["rec"] and -1000 <= p <= dur else None
         return h.page(request, "ui2_call.html", {
             "_s": s, "c": c, "person": nm.get(c["user_id"], "?"), "pinit": initials(nm.get(c["user_id"], "?")),
             "team": teams.get(tmap.get(c["user_id"], ""), ""), "segs": segs, "bars": audio_wave(c["rec"]) or wave(c["t"], c["secs"]), "q": q.strip(),

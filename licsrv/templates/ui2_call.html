@@ -112,7 +112,7 @@
   <span class="muted">{% if asr.server %}This transcript was made on this server from the recording.{% elif asr.needed and segs %}The PC's transcript covers only about {{ asr.cover }}% of the recording.{% if asr.ready %} This server transcribes calls like this by itself within a few minutes, or click the button.{% endif %}{% elif asr.needed %}{% if asr.ready %}This server transcribes calls with no transcript by itself within a few minutes, or click the button.{% endif %}{% endif %}{% if not asr.ready and (asr.needed or not segs) %} This server could transcribe the recording, but {{ asr.why }}.{% endif %}</span>
   {% if asr.error %}<span class="small" style="color:var(--bad)">Last try failed: {{ asr.error }}</span>{% endif %}
  </div>{% endif %}
- {% if segs %}<ol class="trx" id="trx">{% for g in segs %}<li data-t="{{ g.ms / 1000 }}"><span class="at">{{ g.at | mmss }}</span><span class="tag who-tag {{ 'call' if g.speaker == 'agent' else 'caller' }}">{{ "Agent" if g.speaker == "agent" else "Caller" }}</span>
+ {% if segs %}<ol class="trx" id="trx">{% for g in segs %}<li{% if g.play is not none %} data-t="{{ g.play }}"{% else %} class="other-part" style="opacity:.65;cursor:default" title="From another recording file of this call"{% endif %}><span class="at">{{ g.at | mmss }}</span><span class="tag who-tag {{ 'call' if g.speaker == 'agent' else 'caller' }}">{{ "Agent" if g.speaker == "agent" else "Caller" }}</span>
   <span class="tx">{% for p in g.parts %}{{ p }}{% if not loop.last %}<span class="mk">masked</span>{% endif %}{% endfor %}</span></li>{% endfor %}</ol>
   <p class="muted small" id="nofind" hidden style="padding:8px 12px">No line has those words.</p>
   <p class="muted small" style="margin:12px 12px 0">Card numbers, phone numbers and similar are masked on this server before the transcript is stored.</p>
@@ -184,13 +184,13 @@
     var t = au.currentTime, n = Math.round(bars.length * t / (total() || 1));
     cur.textContent = mmss(t);
     bars.forEach(function (b, i) { b.classList.toggle('done', i < n); });
-    var on = null; lines.forEach(function (li) { if (parseFloat(li.dataset.t) <= t) on = li; });
+    var on = null; lines.forEach(function (li) { if (li.dataset.t !== undefined && parseFloat(li.dataset.t) <= t) on = li; });
     lines.forEach(function (li) { li.classList.toggle('now', li === on && !au.paused); });
   });
   wv.addEventListener('click', function (e) {
     var r = wv.getBoundingClientRect(); au.currentTime = Math.max(0, (e.clientX - r.left) / r.width) * total(); if (au.paused) au.play();
   });
-  lines.forEach(function (li) { li.addEventListener('click', function () { au.currentTime = parseFloat(li.dataset.t); au.play(); }); });
+  lines.forEach(function (li) { if (li.dataset.t !== undefined) li.addEventListener('click', function () { au.currentTime = parseFloat(li.dataset.t); au.play(); }); });
   document.querySelectorAll('#sp button').forEach(function (b) {
     b.onclick = function () { au.playbackRate = parseFloat(b.dataset.v); document.querySelectorAll('#sp button').forEach(function (x) { x.classList.toggle('on', x === b); }); };
   });

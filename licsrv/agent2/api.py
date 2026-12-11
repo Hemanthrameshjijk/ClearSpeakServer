@@ -733,8 +733,9 @@ def register(app: FastAPI, issue) -> None:
         if row.complete:
             db.commit()
             return {"received": list(range(row.parts_total)), "complete": True}
-        if row.sha256 != sha256 or row.parts_total != parts:  # the PC started over with a different file
+        if row.sha256 != sha256 or row.parts_total != parts:  # the PC started over, or sends another file of the call
             row.sha256, row.parts_total, row.parts = sha256, parts, []
+            row.fmt, row.start_ms, row.duration_s = fmt, start, max(0, duration_s)
         tmp = data_dir() / "parts" / row.id
         tmp.mkdir(parents=True, exist_ok=True)
         (tmp / f"{part:05d}").write_bytes(raw)

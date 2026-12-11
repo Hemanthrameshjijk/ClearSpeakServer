@@ -39,6 +39,8 @@ RETRY_AFTER_S = 24 * 3600
 COVER_MIN = 0.5  # a transcript ending before half the recording counts as partial
 
 _lock = threading.Lock()  # one model, one call at a time
+_start_lock = threading.Lock()
+_checked: dict[str, tuple] = {}  # call key -> the complete recordings it had when the sweep found it needs nothing
 _model: dict = {}
 JOBS: dict[str, dict] = {}  # call key -> {"started": unix s}; removed when done
 LAST: dict[str, str] = {}  # call key -> error of the last attempt (shown on the call page)
@@ -151,7 +153,7 @@ def transcribe_call(recs: list, model=None) -> list[dict]:
         for g in lines:
             g["start_ms"] += off
             g["end_ms"] += off
-            g["part"], g["src"] = k, "server"
+            g["part"], g["src"], g["rid"] = k, "server", r.id
         out += lines
         end = max(end, off + (r.duration_s or 0) * 1000, max((g["end_ms"] for g in lines), default=0) + 1000)
     out.sort(key=lambda g: (g["start_ms"], g["end_ms"]))
@@ -172,23 +174,38 @@ def coverage(segments: list | None, recs: list) -> float:
 
 
 def needs_it(segments: list | None, recs: list) -> bool:
-    if not any(r.complete and r.fmt == "wav" for r in recs):
+    done = [r for r in recs if r.complete and r.fmt == "wav"]
+    if not done:
         return False
-    if any(isinstance(g, dict) and g.get("src") == "server" for g in (segments or [])):
-        return False  # already done here
-    return coverage(segments, recs) < COVER_MIN
+    segs = [g for g in (segments or []) if isinstance(g, dict)]
+    if any(g.get("src") == "server" for g in segs):  # made here: again only when a file arrived after it
+        covered = {g.get("rid") for g in segs}
+        return any(r.id not in covered for r in done)
+    return coverage(segs, recs) < COVER_MIN
 
 
 # ---- jobs --------------------------------------------------------------------------------------------------------------
-def _store(db, dev_org: str, dev_id: str, user_id: str, call_id: str, segs: list[dict]) -> None:
+def _store(db, dev_org: str, dev_id: str, user_id: str, call_id: str, segs: list[dict], recs: list) -> bool:
+    """Stores the server's transcript, unless the PC's own arrived while this one was made and now covers the call.
+    False when it kept the PC's."""
+    from sqlalchemy.exc import IntegrityError
+
     from .models import Transcript
 
-    row = db.scalar(select(Transcript).where(Transcript.device_id == dev_id, Transcript.call_id == call_id))
-    if row is None:
-        row = Transcript(org_id=dev_org, device_id=dev_id, user_id=user_id, call_id=call_id)
-        db.add(row)
-    row.segments, row.text, row.lang = segs, " ".join(g["text"] for g in segs), "en"
-    db.commit()
+    for _ in range(2):
+        row = db.scalar(select(Transcript).where(Transcript.device_id == dev_id, Transcript.call_id == call_id))
+        if row is not None and not needs_it(row.segments, recs):
+            return False
+        if row is None:
+            row = Transcript(org_id=dev_org, device_id=dev_id, user_id=user_id, call_id=call_id)
+            db.add(row)
+        row.segments, row.text, row.lang = segs, " ".join(g["text"] for g in segs), "en"
+        try:
+            db.commit()
+            return True
+        except IntegrityError:  # the PC's transcript made the row meanwhile: look again
+            db.rollback()
+    return False
 
 
 def _cache_file() -> Path:
@@ -224,7 +241,7 @@ def run_job(key: str, org_id: str, dev_id: str, user_id: str, call_id: str, sess
                 db.expunge_all()
             segs = transcribe_call(recs)
             with session_factory() as db:
-                _store(db, org_id, dev_id, user_id, call_id, segs)
+                _store(db, org_id, dev_id, user_id, call_id, segs, recs)
         LAST.pop(key, None)
     except Exception as e:  # noqa: BLE001 - a bad file or a broken model must not stop the server
         LAST[key] = f"{type(e).__name__}: {e}"[:300]
@@ -236,9 +253,10 @@ def run_job(key: str, org_id: str, dev_id: str, user_id: str, call_id: str, sess
 
 def start_job(key: str, org_id: str, dev_id: str, user_id: str, call_id: str, session_factory) -> bool:
     """False when this call is already being transcribed."""
-    if key in JOBS:
-        return False
-    JOBS[key] = {"started": time.time()}
+    with _start_lock:
+        if key in JOBS:
+            return False
+        JOBS[key] = {"started": time.time()}
     if SYNC:
         run_job(key, org_id, dev_id, user_id, call_id, session_factory)
     else:
@@ -256,16 +274,19 @@ def due(db, now: datetime | None = None) -> list[tuple]:
     now = now or datetime.now(timezone.utc)
     tried = _tried()
     rows = db.scalars(select(AgentFile).where(AgentFile.kind == "recording", AgentFile.complete.is_(True),
-                                              AgentFile.call_id != "", AgentFile.created_at >= now - timedelta(days=SWEEP_DAYS),
-                                              AgentFile.created_at <= now - timedelta(seconds=MIN_AGE_S))
+                                              AgentFile.call_id != "", AgentFile.created_at >= now - timedelta(days=SWEEP_DAYS))
                       .order_by(AgentFile.created_at)).all()
     calls: dict[tuple, list] = {}
     for r in rows:
         calls.setdefault((r.org_id, r.device_id, r.user_id, r.call_id), []).append(r)
+    young = time.time() - MIN_AGE_S
     out, policies = [], {}
     for (org_id, dev_id, user_id, cid), recs in calls.items():
         key = f"c.{dev_id}.{cid}"
-        if key in JOBS or tried.get(key, 0) > time.time() - RETRY_AFTER_S:
+        files = tuple(sorted(r.id for r in recs))
+        if key in JOBS or tried.get(key, 0) > time.time() - RETRY_AFTER_S or _checked.get(key) == files:
+            continue
+        if any(_finished_at(r) > young for r in recs):  # the upload finished just now: the PC's transcript follows
             continue
         if (org_id, user_id) not in policies:
             org = db.get(Org, org_id)
@@ -275,7 +296,19 @@ def due(db, now: datetime | None = None) -> list[tuple]:
         t = db.scalar(select(Transcript).where(Transcript.device_id == dev_id, Transcript.call_id == cid))
         if needs_it(t.segments if t else None, recs):
             out.append((key, org_id, dev_id, user_id, cid))
+        else:
+            _checked[key] = files  # looked at again only when another file of the call arrives
+    if len(_checked) > 50_000:
+        _checked.clear()
     return out
+
+
+def _finished_at(r) -> float:
+    """When a recording's upload finished: its file's time (the row's created_at is when its first part came)."""
+    try:
+        return Path(r.path).stat().st_mtime
+    except (OSError, TypeError):
+        return 0.0
 
 
 def sweep_once(session_factory) -> int:

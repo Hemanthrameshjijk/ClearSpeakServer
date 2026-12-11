@@ -68,19 +68,20 @@ def test_other_sample_rates_are_resampled(tmp_path):
 
 def test_a_call_in_two_files_is_laid_out_by_their_starts(tmp_path):
     a, b = stereo(tmp_path / "1.wav", 3, {0}, set()), stereo(tmp_path / "2.wav", 3, set(), {1})
-    r1 = SimpleNamespace(complete=True, path=str(a), fmt="wav", start_ms=1_000_000, duration_s=3, created_at=None)
-    r2 = SimpleNamespace(complete=True, path=str(b), fmt="wav", start_ms=1_010_000, duration_s=3, created_at=None)
+    r1 = SimpleNamespace(id="a", complete=True, path=str(a), fmt="wav", start_ms=1_000_000, duration_s=3, created_at=None)
+    r2 = SimpleNamespace(id="b", complete=True, path=str(b), fmt="wav", start_ms=1_010_000, duration_s=3, created_at=None)
     lines = asr.transcribe_call([r2, r1], FakeModel())
     assert [(g["speaker"], g["start_ms"], g["part"], g["src"]) for g in lines] == [("agent", 0, 0, "server"), ("caller", 11000, 1, "server")]
+    assert [g["rid"] for g in lines] == ["a", "b"]
 
 
 def test_what_counts_as_missing_or_partial():
-    rec = SimpleNamespace(complete=True, fmt="wav", duration_s=100)
+    rec = SimpleNamespace(id="r", complete=True, fmt="wav", duration_s=100)
     assert asr.needs_it(None, [rec]) and asr.needs_it([], [rec])
     assert asr.needs_it([{"start_ms": 0, "end_ms": 30_000, "text": "x"}], [rec])
     assert not asr.needs_it([{"start_ms": 0, "end_ms": 90_000, "text": "x"}], [rec])
-    assert not asr.needs_it([{"start_ms": 0, "end_ms": 1000, "text": "x", "src": "server"}], [rec])
-    assert not asr.needs_it(None, [SimpleNamespace(complete=False, fmt="wav", duration_s=100)])
+    assert not asr.needs_it([{"start_ms": 0, "end_ms": 1000, "text": "x", "src": "server", "rid": "r"}], [rec])
+    assert not asr.needs_it(None, [SimpleNamespace(id="r", complete=False, fmt="wav", duration_s=100)])
 
 
 @pytest.fixture()
@@ -183,3 +184,66 @@ def test_a_late_pc_transcript_does_not_repeat_the_server_s_lines(srv, tmp_path, 
     with SessionLocal() as db:
         assert [g["text"] for g in db.query(Transcript).filter(Transcript.call_id == "c9").one().segments] == ["made here"]
     assert monkey_dir
+
+
+def test_a_file_that_arrives_after_the_server_transcribed_the_call_is_transcribed_too():
+    one = SimpleNamespace(id="r1", complete=True, fmt="wav", duration_s=60)
+    two = SimpleNamespace(id="r2", complete=True, fmt="wav", duration_s=60)
+    made = [{"speaker": "agent", "start_ms": 0, "end_ms": 1000, "text": "x", "src": "server", "rid": "r1"}]
+    assert not asr.needs_it(made, [one])
+    assert asr.needs_it(made, [one, two])
+
+
+def test_the_pc_transcript_that_arrived_meanwhile_is_kept(srv, tmp_path, ready):  # noqa: F811
+    p = seed(srv, tmp_path)
+    rec = SimpleNamespace(id="r1", complete=True, fmt="wav", duration_s=10)
+    with SessionLocal() as db:  # call-1 has the PC's transcript reaching 76 s: it covers a 10 s file
+        kept = asr._store(db, srv["org_a"], p["priya"]["dev"], p["priya"]["uid"], "call-1", [{"text": "server"}], [rec])
+        assert kept is False
+        t = db.query(Transcript).filter(Transcript.call_id == "call-1").one()
+        assert "duplicate charge" in t.text
+
+
+def test_the_sweep_waits_until_an_upload_has_just_finished(srv, tmp_path, ready, monkeypatch):  # noqa: F811
+    p = seed(srv, tmp_path)
+    _real_audio(p, tmp_path)
+    monkeypatch.setattr(asr, "MIN_AGE_S", 3600)
+    with SessionLocal() as db:
+        pol.save(db, srv["org_a"], "org", srv["org_a"], {"settings": {"recording": "always", "transcript_upload": True}}, None)
+        db.commit()
+        assert asr.due(db) == []  # the file was written just now
+
+
+def test_a_call_already_complete_is_not_loaded_again_by_every_sweep(srv, tmp_path, ready, monkeypatch):  # noqa: F811
+    p = seed(srv, tmp_path)
+    with SessionLocal() as db:
+        pol.save(db, srv["org_a"], "org", srv["org_a"], {"settings": {"recording": "always", "transcript_upload": True}}, None)
+        f = db.get(AgentFile, p["rec"])
+        f.duration_s = 60  # the PC's transcript reaches 76 s: complete
+        db.commit()
+        asr._checked.clear()
+        assert asr.due(db) == []
+        assert key(p["priya"], "call-1") in asr._checked
+        calls = []
+        monkeypatch.setattr(asr, "needs_it", lambda *a: calls.append(a) or False)
+        asr.due(db)
+        assert calls == []
+
+
+def test_two_starts_for_one_call_make_one_job(monkeypatch):
+    monkeypatch.setattr(asr, "SYNC", False)
+    monkeypatch.setattr(asr, "run_job", lambda *a: None)
+    asr.JOBS.clear()
+    assert asr.start_job("c.x.y", "o", "d", "u", "y", None) is True
+    assert asr.start_job("c.x.y", "o", "d", "u", "y", None) is False
+    asr.JOBS.clear()
+
+
+def test_lines_jump_to_their_place_in_the_file_that_plays():
+    from licsrv.ui2 import calls
+
+    one = SimpleNamespace(start_ms=1_000_000, duration_s=60)
+    two = SimpleNamespace(start_ms=1_100_000, duration_s=300)
+    assert calls.play_window(two, [one, two]) == (100_000, 302_000)
+    assert calls.play_window(one, [one, two]) == (0, 62_000)
+    assert calls.play_window(None, []) == (0, 0)
