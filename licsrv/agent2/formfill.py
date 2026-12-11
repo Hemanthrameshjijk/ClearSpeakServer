@@ -27,6 +27,9 @@ PART_OVERLAP = 2000
 OPENING_S = 75
 QUOTE_MIN_RUN = 3
 _QUOTE = {"type": ["string", "null"], "maxLength": 200}  # about 25 words: a longer one ran past max_tokens
+# A summary with no cap used up max_tokens and cut the JSON off, which lost every other answer of the request.
+SUMMARY_MAX = 600
+DETAIL_MAX = 200
 
 
 def kind(f: dict) -> str:
@@ -186,7 +189,7 @@ def whole_body(fields: list[dict], text: str, summary: str | None = None) -> dic
     props = {}
     for f in fields:
         if is_summary(f) or is_detail(f):
-            props[f["key"]] = {"type": ["string", "null"]}
+            props[f["key"]] = {"type": ["string", "null"], "maxLength": SUMMARY_MAX if is_summary(f) else DETAIL_MAX}
         elif is_yes_no(f):  # only the proof: the answer is "yes" when the quote is found (see finish_whole)
             props[f["key"]] = {"type": "object", "properties": {"quote": _QUOTE},
                                "required": ["quote"], "additionalProperties": False}
@@ -281,14 +284,24 @@ def _clean_value(f: dict, v):
     return v
 
 
-def finish_whole(fields: list[dict], answer: dict, text: str) -> tuple[dict, dict]:
+def finish_whole(fields: list[dict], answer: dict | None, text: str) -> tuple[dict, dict]:
     """(answers, quotes). A text answer with no quote found in the call is dropped; a list answer keeps its value (a
-    reason is a judgement, its quote is only shown)."""
+    reason is a judgement, its quote is only shown). No reply (`None`: cut off or malformed) answers nothing, and a
+    yes/no question the reply left out is not sure (None), never "no": a broken reply is not proof that it did not
+    happen."""
     out, quotes = {}, {}
+    if not isinstance(answer, dict):
+        return {f["key"]: ([] if kind(f) == "multi" else None) for f in fields}, {}
     for f in fields:
+        if is_yes_no(f) and f["key"] not in answer:
+            out[f["key"]] = None
+            continue
         raw = answer.get(f["key"])
         if is_summary(f) or is_detail(f):
-            out[f["key"]] = _clean_value(f, raw if not isinstance(raw, dict) else raw.get("answer"))
+            v = _clean_value(f, raw if not isinstance(raw, dict) else raw.get("answer"))
+            if isinstance(v, str) and not (_facts_said(v, text) if is_summary(f) else _detail_said(f, v, text)):
+                v = None  # a name, number, email or place the call never says ("john.doe@gmail.com" in a call with no email)
+            out[f["key"]] = v
             continue
         raw = raw if isinstance(raw, dict) else {"quote": None, "answer": raw}
         v, q = _clean_value(f, raw.get("answer")), raw.get("quote")
@@ -318,12 +331,116 @@ def finish_whole(fields: list[dict], answer: dict, text: str) -> tuple[dict, dic
             said, wrote = spoken_amount(q), _MONEY.search(v)
             if wrote[1].replace(",", "").replace("$", "").strip() != said:
                 v = v[:wrote.start(1)] + said + v[wrote.end(1):]
+        elif kind(f) == "text" and isinstance(v, str) and found and (re.search(r"\d", v) or _AMOUNT.search(v.lower())) \
+                and not _has_number(q):
+            v = None  # "Customer paid $100.50 by card" with the quote "the customer paid by card today": the amount is made up
         if v not in (None, []) and not found and (kind(f) == "text" or (is_yes_no(f) and str(v).lower() == "yes")):
             v = None  # an answer the call does not show (an invented amount or code, a "yes" with nothing behind it)
         out[f["key"]] = v
         if v not in (None, []) and found:
             quotes[f["key"]] = " ".join(str(q).split())[:200]
     return out, quotes
+
+
+_ORDINAL = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9,
+            "tenth": 10, "eleventh": 11, "twelfth": 12}
+_STREET_WORDS = {"street", "st", "road", "rd", "drive", "dr", "avenue", "ave", "lane", "ln", "circle", "cir", "court", "ct",
+                 "boulevard", "blvd", "way", "place", "pl", "terrace", "trail", "parkway", "pkwy", "highway", "hwy", "apt",
+                 "apartment", "unit", "suite", "ste", "number", "no", "mr", "mrs", "ms", "miss", "and", "the", "of"}
+
+
+def _word_value(w: str) -> int | None:
+    """A single number word or ordinal as a number ("fourteen", "fourteenth", "twentieth", "third")."""
+    if w in _ORDINAL:
+        return _ORDINAL[w]
+    base = w[:-4] + "y" if w.endswith("ieth") else (w[:-2] if w.endswith("th") else w)
+    for table in (ONES, TEENS, TENS):
+        if base in table:
+            return table[base]
+    return None
+
+
+def _has_number(q: str | None) -> bool:
+    """Does the quote say any number at all (digits, a number word or an ordinal)?"""
+    low = (q or "").lower()
+    return bool(re.search(r"\d", low)) or any(_word_value(w) is not None or w in ("hundred", "thousand")
+                                               for w in re.findall(r"[a-z]+", low) if w != "oh")
+
+
+def _numbers_said(text: str) -> tuple[set[str], str]:
+    """(every number the call says, as digit strings; the call's digits with the gaps inside numbers taken out)."""
+    low = (text or "").lower()
+    norm = spoken_digits(low)
+    nums = set(re.findall(r"\d+", norm.replace(",", "")))
+    for w in re.findall(r"[a-z]+", low):
+        if _word_value(w) is not None:
+            nums.add(str(_word_value(w)))
+    for m in re.finditer(rf"\b(?:(?:{_NUMWORD}|thousand)\b(?:\s+and)?\s*)+", re.sub(r"\ba hundred\b", "one hundred", low)):
+        n = _number(m[0])
+        if n is not None:
+            nums.add(str(n))
+    for m in _AMOUNT.finditer(re.sub(r"\ba hundred\b", "one hundred", low) + " "):
+        a = _amount_of(m)
+        if a:
+            nums.update(a.split("."))
+    return nums, re.sub(r"(?<=\d)[\s.,()-]+(?=\d)", "", norm)
+
+
+def _word_said(w: str, words: set[str], flat: str) -> bool:
+    """One word of an answer is in the call: said as a word, said garbled with more after it ("lopez" in "lopezvana"),
+    or spelled out letter by letter ("m m lopez" holds "mmlopez")."""
+    return w in words or (len(w) >= 3 and any(x.startswith(w) for x in words)) or (len(w) >= 4 and w in flat)
+
+
+def _detail_said(f: dict, v: str, text: str) -> bool:
+    """Is this detail answer (a name, phone, email, ZIP, state, address) in the call? Each of its numbers and words
+    must be said there; a state may be said by name ("florida" for "FL")."""
+    low = (text or "").lower()
+    words = set(re.findall(r"[a-z]+", low))
+    flat = re.sub(r"[^a-z0-9]", "", spoken_digits(low))
+    vlow = v.lower().strip()
+    if kind(f) == "state" or (vlow.upper() in STATES.values() and len(vlow) == 2):
+        name = next((n for n, c in STATES.items() if c == vlow.upper()), vlow)
+        return bool(re.search(rf"\b{re.escape(name)}\b", low)) or vlow in words
+    _, digits = _numbers_said(text)
+    for d in re.findall(r"\d+", re.sub(r"(?<=\d)[\s.()-]+(?=\d)", "", vlow)):
+        if d not in digits:
+            return False
+    for w in re.findall(r"[a-z]+", vlow):
+        if w in _STREET_WORDS or len(w) < 2:
+            continue
+        if not _word_said(w, words, flat):
+            return False
+    return True
+
+
+_ACRONYM = re.compile(r"^[A-Z]{2,4}s?$")
+_PLAIN = {"agent", "customer", "caller", "internet", "wifi", "the", "they", "she", "he", "his", "her", "their", "and", "but",
+          "then", "after", "before", "when", "while", "also", "both"}
+
+
+def _facts_said(v: str, text: str) -> bool:
+    """Are the facts of a summary in the call? Every number and amount it gives must be said, and every name it gives
+    (a capitalised word inside a sentence, an email) must be found in the call. A summary is the model's own words,
+    so only these are checked."""
+    nums, digits = _numbers_said(text)
+    for n in re.findall(r"\d+", re.sub(r"(?<=\d),(?=\d{3})", "", v)):
+        if n not in nums and not (len(n) >= 3 and n in digits) and n.lstrip("0") not in nums:
+            return False
+    low = (text or "").lower()
+    words = set(re.findall(r"[a-z]+", low))
+    flat = re.sub(r"[^a-z0-9]", "", spoken_digits(low))
+    for e in re.findall(r"[\w.+-]+@[\w.-]+", v):
+        if not _detail_said({"type": "email"}, e, text):
+            return False
+    for sentence in re.split(r"(?<=[.!?:;])\s+", v):
+        for w in re.findall(r"[A-Za-z][\w'-]*", sentence)[1:]:
+            w = re.sub(r"'s$", "", w)
+            if not w[:1].isupper() or _ACRONYM.match(w) or w.lower() in _PLAIN:
+                continue
+            if not all(_word_said(x, words, flat) for x in re.findall(r"[a-z]+", w.lower()) if len(x) >= 2):
+                return False
+    return True
 
 
 def is_yes_no(f: dict) -> bool:
@@ -457,8 +574,10 @@ def spoken_amount(text: str | None) -> str | None:
     """The first money amount in the text, as digits: "two hundred and fourteen dollars and thirty seven cents" ->
     "214.37", "$105" -> "105"."""
     m = _AMOUNT.search(re.sub(r"\ba hundred\b", "one hundred", (text or "").lower()) + " ")
-    if not m:
-        return None
+    return _amount_of(m) if m else None
+
+
+def _amount_of(m) -> str | None:
     if m[1] or m[2]:
         return (m[1] or m[2]).replace(",", "")
     dollars, cents = _number(m[3]), _number(m[4] or "")
@@ -499,14 +618,18 @@ def detail_rules(lines: list[tuple[int, str, str]]) -> dict:
         out["state"] = (m.start(), STATES[m[1]])
     if zips:
         out["zip"] = max(zips)[1]
-    if "state" not in out:
-        found = [(m.start(), STATES[m[1]]) for m in re.finditer(rf"\b({_STATE_RE})\b", norm)]
+    if "state" in out:
+        out["_clear"] = {"state"}  # said with its ZIP
+    else:  # a state word alone only near an address ("georgia" is also a name)
+        found = [(m.start(), STATES[m[1]]) for m in re.finditer(rf"\b({_STATE_RE})\b", norm) if _near_address(norm, m)]
         if found:
             out["state"] = found[-1]
     for k in ("city", "state"):
         if k in out:
             out[k] = out[k][1]
     for m in re.finditer(rf"(?<!\d)(\d{{1,6}})\s+((?:[a-z]+\s+){{0,3}}?)({_STREET_END})\b", norm):
+        if m[3] not in _STRONG_STREET and not _near_address(norm, m):
+            continue  # "23 times on the way" is not an address
         street = f"{m[1]} {m[2]}{m[3]}".title()
         unit = re.match(r"\W*(?:apartment|apt|unit|suite|number|#)\s*(\d+[a-z]?)\b", norm[m.end(): m.end() + 60])
         out["street"] = street + (f" Apt {unit[1].upper()}" if unit else "")
@@ -516,17 +639,34 @@ def detail_rules(lines: list[tuple[int, str, str]]) -> dict:
     return out
 
 
+_ADDRESS_NEAR = re.compile(r"\b(address|street|live|living|located|apartment|apt|unit|zip|city|state|moving|move|reside|"
+                           r"county|service location)\b|(?<!\d)\d{5}(?!\d)")
+_STRONG_STREET = {"street", "road", "drive", "avenue", "ave", "lane", "boulevard", "blvd"}
+
+
+def _near_address(norm: str, m) -> bool:
+    """Are address words (or a ZIP) said around this match, on its line or the lines next to it (not counting the
+    match itself)?"""
+    return bool(_ADDRESS_NEAR.search(norm[max(0, m.start() - 100): m.start()]) or _ADDRESS_NEAR.search(norm[m.end(): m.end() + 100]))
+
+
+_ABOUT_EMAIL = re.compile(r"e-?mail|gmail|yahoo|hotmail|outlook|\bdot com\b|@")
+
+
 def spelled_name(lines: list[tuple[int, str, str]]) -> str | None:
     """The customer's name as spelled out letter by letter ("m a r i a ... last name l o p e z" -> "Maria Lopez"),
-    the last time it is spelled near the word "name". Speech recognition garbles names ("maria lopezvana") but
+    the last time the caller spells it near the word "name" (not an email). Speech recognition garbles names ("maria lopezvana") but
     spelled letters come through; a stray letter after the name ("m a r i a x u s") is trimmed to a word said in
     the call ("maria")."""
     texts = [clean(t).lower() for _, _, t in lines]
     vocab = {w for t in texts for w in re.findall(r"[a-z]{3,}", t)}
     found = None
     for i, t in enumerate(texts):
-        if not re.search(r"\b(name|spell)", t + " " + (texts[i - 1] if i else "")):
-            continue
+        if lines[i][1] != "Caller":
+            continue  # the agent spelling their own name ("my name is s n e g a") is not the customer's
+        around = t + " " + (texts[i - 1] if i else "")
+        if not re.search(r"\b(name|spell)", around) or _ABOUT_EMAIL.search(around):
+            continue  # an email spelled out is not a name
         toks = re.findall(r"[a-z']+", t)
         runs, cur = [], []
         for w in toks + [""]:
@@ -564,11 +704,22 @@ def _rule_key(f: dict) -> str | None:
     return None
 
 
-def apply_rules(fields: list[dict], answers: dict, rules: dict) -> dict:
+def _same_thing(k: str, mine: str, rule: str) -> bool:
+    """Is the rule's value a correction of the model's (the same name or address, said better), not another one?"""
+    a, b = re.findall(r"[a-z0-9]+", mine.lower()), re.findall(r"[a-z0-9]+", rule.lower())
+    if k == "street":
+        return bool(a and b and a[0] == b[0])  # the same house number
+    return any(x[:3] == y[:3] for x in a for y in b if len(x) >= 3 and len(y) >= 3)
+
+
+def apply_rules(fields: list[dict], answers: dict, rules: dict, text: str | None = None) -> dict:
     """The rules' values over the model's for the details they cover; a name answer that is really a place or an
-    automated voice ("Winter Parks", "the company's ai assistant") is dropped."""
+    automated voice ("Winter Parks", "the company's ai assistant") is dropped. With the call's `text`, a name, state or
+    street the model gave that the call does say is kept over a rule that found a different one (another person, a
+    name that is also a state), unless the rule is a correction of it or (a state) was said with the ZIP."""
     out = dict(answers)
     rules = dict(rules)
+    clear = rules.pop("_clear", set())
     if rules.get("name"):  # "Maria Lopez" -> first "Maria", last "Lopez"
         first, _, last = rules["name"].partition(" ")
         rules["first_name"], rules["last_name"] = first, last or None
@@ -581,7 +732,13 @@ def apply_rules(fields: list[dict], answers: dict, rules: dict) -> dict:
         if k == "email" and rules.get(k) and mine.endswith(rules[k]) and mine != rules[k]:
             pass  # the model put spelled-out letters in front ("m m lopez at example" -> mmlopez@example.com); patterns can't
         elif k and rules.get(k):
-            out[f["key"]] = rules[k]
+            given = out.get(f["key"])
+            if text is not None and k in ("name", "first_name", "last_name", "state", "street") and k not in clear \
+                    and isinstance(given, str) and given.strip() and _detail_said(f, given, text) \
+                    and (k == "state" or not _same_thing(k, given, str(rules[k]))):
+                pass  # the model's answer is in the call and the rule found something else: the model's stays
+            else:
+                out[f["key"]] = rules[k]
         words = (str(f.get("key", "")) + " " + str(f.get("label", ""))).lower()
         v = out.get(f["key"])
         if kind(f) == "text" and isinstance(v, str) and re.search(r"name|holder", words):

@@ -174,9 +174,9 @@ def test_this_server_s_own_model_answers_from_the_stored_transcript(srv, tmp_pat
         return {"reason": "Billing", "ask_was_a_refund_raised": {"quote": proof},
                 "ask_why_did_they_call": {"quote": proof, "answer": "Charged twice in October"}, "summary": "null"}
 
-    def spy(fields, segments, ask):
+    def spy(fields, segments, ask, *rest):
         seen["fields"], seen["text"] = fields, askmodel.transcript_text(segments)
-        return real(fields, segments, fake_ask)
+        return real(fields, segments, fake_ask, *rest)
 
     monkeypatch.setattr(askmodel, "SYNC", True)
     monkeypatch.setattr(askmodel, "find_model", lambda: (tmp_path / "llama-server.exe", tmp_path / "Qwen3.5-2B-Q4_K_M.gguf"))
@@ -330,3 +330,199 @@ def test_first_and_last_name_questions_get_the_spelled_name():
     out = formfill.apply_rules(fields, answers, {"name": "Maria Lopez", "city": "Winter Park"})
     assert (out["first_name"], out["last_name"]) == ("Maria", "Lopez")
     assert out["notes"] == "Asked about a new package."
+
+
+def _server_fill(srv, tmp_path, monkeypatch, fake_ask, asked=None):
+    """Seeds the calls, fills call-1 on this server with `fake_ask` as the model (and the questions `asked`, each
+    (label, type, options)), and returns (owner, call key, the stored call.form bodies newest first)."""
+    from licsrv.agent2 import askmodel
+
+    p = seed(srv, tmp_path)
+    owner = web(srv, "a@example.com")
+    k = key(p["priya"], "call-1")
+    monkeypatch.setattr(askmodel, "SYNC", True)
+    monkeypatch.setattr(askmodel, "find_model", lambda: (tmp_path / "llama-server.exe", tmp_path / "Fake-Model.gguf"))
+    monkeypatch.setattr(askmodel, "ask", fake_ask)
+    fill = _filler(owner, k)
+    fill(asked)
+    return owner, k, fill
+
+
+def _filler(owner, k):
+    def fill(asked=None):
+        data = {"csrf": csrf(owner, f"/calls/{k}"), "key": k, "where": "server"}
+        if asked:
+            data.update(ask_label=[a[0] for a in asked], ask_type=[a[1] for a in asked], ask_options=[a[2] for a in asked],
+                        ask_description=["" for _ in asked])
+        owner.post("/calls-form/fill", data=data, follow_redirects=False)
+        with SessionLocal() as db:
+            evs = db.query(AgentEvent).filter(AgentEvent.type == "call.form").order_by(AgentEvent.ts.desc()).all()
+            return [e.body for e in evs]
+    return fill
+
+
+def test_a_broken_model_reply_is_not_sure_never_no(srv, tmp_path, monkeypatch):
+    from licsrv.agent2 import askmodel, formfill
+
+    otp = {"key": "otp", "label": "Was a one-time code read out?", "type": "choice", "options": ["yes", "no"]}
+    got, quotes = formfill.finish_whole([otp], None, "Agent: your code is one two three four")
+    assert got == {"otp": None} and quotes == {}, "no reply: not sure, not 'no'"
+    got, _ = formfill.finish_whole([otp], {"other": 1}, "Agent: your code is one two three four")
+    assert got["otp"] is None, "a yes/no the reply left out is not 'no'"
+    unsure = set()
+    got, _ = askmodel.answer_call([otp], [{"speaker": "agent", "start_ms": 0, "text": "your code is one two three four"}],
+                                  lambda body: None, unsure)
+    assert got == {"otp": None} and unsure == {"otp"}
+    assert formfill.whole_body([{"key": "issue_summary", "label": "Summary", "type": "text"}], "x")[
+        "response_format"]["json_schema"]["schema"]["properties"]["issue_summary"]["maxLength"] == formfill.SUMMARY_MAX
+
+    # Every reply broken: the job failed, nothing is saved as answered.
+    refund = ("Was a refund raised?", "choice", "yes, no")
+    owner, k, fill = _server_fill(srv, tmp_path, monkeypatch, lambda body: None, [refund])
+    bodies = fill()
+    assert bodies[0]["status"] == "failed" and bodies[0]["fields"] == {}
+
+    # Only the yes/no request broken: the rest is kept, the yes/no is left empty and the form needs checking.
+    def half(body):
+        props = body["response_format"]["json_schema"]["schema"]["properties"]
+        if "ask_was_a_refund_raised" in props:
+            return None
+        return {"ask_reason": {"quote": "charged twice on my october bill", "answer": "billing"}}
+
+    monkeypatch.setattr(askmodel, "ask", half)
+    bodies = fill([refund, ("Reason", "choice", "billing, other")])
+    b = bodies[0]
+    assert b["status"] == "review" and b["fields"]["ask_was_a_refund_raised"] is None and b["fields"]["ask_reason"] == "billing"
+    assert b["unsure"] == ["ask_was_a_refund_raised"] and "Was a refund raised?" in b["error"]
+    page = owner.get(f"/calls/{k}").text
+    assert "Needs checking" in page
+
+
+def test_details_and_summary_must_be_said_in_the_call():
+    from licsrv.agent2 import formfill, policy as pol
+
+    text = ("Agent: thank you for calling may i have your name\n"
+            "Caller: it's maria lopezvana m a r i a\n"
+            "Caller: the phone number is five five five zero one nine two three four seven\n"
+            "Caller: i live in winter park florida three two seven eight nine\n"
+            "Caller: i pay two hundred and fourteen dollars a month for tv")
+    form = {f["key"]: f for f in pol.FORM_EXAMPLE}
+    fields = [form[k] for k in ("caller_name", "phone_number", "email", "city", "state", "zip_code", "issue_summary")]
+    got, _ = formfill.finish_whole(fields, {
+        "caller_name": "Maria Lopez", "phone_number": "555-019-2347", "email": "john.doe@gmail.com", "city": "Winter Park",
+        "state": "FL", "zip_code": "32789",
+        "issue_summary": "Maria asked why she pays $214 a month for TV."}, text)
+    assert got["email"] is None, "the call never gives an email: a made-up one is dropped"
+    assert got["caller_name"] == "Maria Lopez" and got["phone_number"] == "555-019-2347" and got["city"] == "Winter Park"
+    assert got["state"] == "FL" and got["zip_code"] == "32789"
+    assert got["issue_summary"] == "Maria asked why she pays $214 a month for TV."
+    got, _ = formfill.finish_whole(fields, {
+        "caller_name": "John Smith", "phone_number": "5551234567", "email": None, "city": "Orlando", "state": "TX",
+        "zip_code": "32801", "issue_summary": "Maria asked why she pays $250 a month for TV."}, text)
+    assert all(v is None for v in got.values()), got
+    got, _ = formfill.finish_whole([form["issue_summary"]], {"issue_summary": "Maria spoke to Kevin about her TV bill."}, text)
+    assert got["issue_summary"] is None, "a name the call never says"
+
+
+def test_a_made_up_amount_in_a_sentence_is_dropped():
+    from licsrv.agent2 import formfill
+
+    text = "Caller: the customer paid by card today\nAgent: your installation is on december fourteenth at three"
+    paid = {"key": "paid", "label": "How did the customer pay?", "type": "text"}
+    got, _ = formfill.finish_whole([paid], {"paid": {"quote": "the customer paid by card today",
+                                                     "answer": "Customer paid $100.50 by card"}}, text)
+    assert got["paid"] is None, "the quote has no amount: the $100.50 is made up"
+    got, _ = formfill.finish_whole([paid], {"paid": {"quote": "the customer paid by card today", "answer": "By card, today"}}, text)
+    assert got["paid"] == "By card, today"
+    when = {"key": "when", "label": "Installation date", "type": "text"}
+    got, _ = formfill.finish_whole([when], {"when": {"quote": "installation is on december fourteenth at three",
+                                                     "answer": "December 14 at 3"}}, text)
+    assert got["when"] == "December 14 at 3", "numbers said as words count"
+
+
+def test_pattern_rules_only_win_on_clear_evidence():
+    from licsrv.agent2 import formfill, policy as pol
+
+    # The agent spells their own name, the customer spells an email: neither is the customer's name.
+    lines = _lines(("Agent", "hi my name is snega s n e g a how can i help"),
+                   ("Caller", "my name is maria"),
+                   ("Agent", "can you spell your email for me"),
+                   ("Caller", "sure it is j d o e at example dot com"))
+    rules = formfill.detail_rules(lines)
+    assert "name" not in rules
+    # A customer called Georgia is not in Georgia; "23 times on the way" is not a street.
+    lines = _lines(("Caller", "hi this is georgia calling about my bill"),
+                   ("Caller", "i tried it like 23 times on the way home"))
+    rules = formfill.detail_rules(lines)
+    assert "state" not in rules and "street" not in rules
+    lines = _lines(("Agent", "what is the service address"), ("Caller", "it is 12 oak way in georgia"))
+    rules = formfill.detail_rules(lines)
+    assert rules["state"] == "GA" and rules["street"] == "12 Oak Way", "near address words they still count"
+    # A model answer the call supports is not replaced by a rule that found someone or somewhere else ...
+    text = ("Caller: my name is maria lopez\nAgent: thank you maria\nCaller: i live at 4120 maple street in texas\n"
+            "Caller: my sister spelled it out to me last name k i m")
+    fields = [f for f in pol.FORM_EXAMPLE if f["key"] in ("caller_name", "street_address", "state")]
+    out = formfill.apply_rules(fields, {"caller_name": "Maria Lopez", "street_address": "4120 Maple Street", "state": "TX"},
+                               {"name": "Kim", "street": "77 Sunset Boulevard", "state": "FL"}, text)
+    assert out == {"caller_name": "Maria Lopez", "street_address": "4120 Maple Street", "state": "TX"}
+    # ... but a correction of it (the same name spelled, the same house with its apartment, a state said with the ZIP) wins.
+    out = formfill.apply_rules(fields, {"caller_name": "Maria Lopez", "street_address": "4120 Maple Street", "state": "TX"},
+                               {"name": "Maria Lopes", "street": "4120 Maple Street Apt 2", "state": "FL", "_clear": {"state"}}, text)
+    assert out == {"caller_name": "Maria Lopes", "street_address": "4120 Maple Street Apt 2", "state": "FL"}
+    # An answer the call does not say is replaced as before.
+    out = formfill.apply_rules(fields, {"caller_name": "John Smith"}, {"name": "Maria Lopez"}, text)
+    assert out["caller_name"] == "Maria Lopez"
+
+
+def test_a_failed_server_fill_keeps_the_good_form_and_a_checked_form_wins(srv, tmp_path, monkeypatch):
+    from licsrv.agent2 import askmodel
+    from licsrv.ui2 import calls as ui2_calls
+
+    proof = "charged twice on my october bill"
+    good = lambda body: {"ask_was_a_refund_raised": {"quote": proof},  # noqa: E731
+                         "ask_why_did_they_call": {"quote": proof, "answer": "Charged twice in October"}}
+    refund, why = ("Was a refund raised?", "choice", "yes, no"), ("Why did they call?", "text", "")
+    owner, k, fill = _server_fill(srv, tmp_path, monkeypatch, good, [refund])
+
+    def shown():
+        with SessionLocal() as db:
+            ev = db.query(AgentEvent).filter(AgentEvent.type == "call.form").first()
+            f = ui2_calls.call_form(db, srv["org_a"], ev.device_id, "call-1")
+            return f, {r["label"]: r["value"] for r in f["rows"]}
+
+    assert shown()[1] == {"Was a refund raised?": "yes"}
+    monkeypatch.setattr(askmodel, "ask", lambda body: None)
+    bodies = fill([why])
+    assert bodies[0]["status"] == "failed"
+    form, rows = shown()
+    assert rows == {"Was a refund raised?": "yes"} and form["status"] == "done", "a failed fill does not hide the good form"
+    assert "The last fill on this server failed" in form["note"]
+    assert "The last fill on this server failed" in owner.get(f"/calls/{k}").text
+    monkeypatch.setattr(askmodel, "ask", good)
+    bodies = fill([why])
+    assert bodies[0]["fields"] == {"ask_was_a_refund_raised": "yes", "ask_why_did_they_call": "Charged twice in October"}, \
+        "the next question builds on the good form, not the failed one"
+    # The agent checks the form; a newer model fill from the PC does not replace it ...
+    with SessionLocal() as db:
+        ev = db.query(AgentEvent).filter(AgentEvent.type == "call.form").first()
+        org, dev_id, uid = ev.org_id, ev.device_id, ev.user_id
+        form_q = bodies[0]["form"]
+        db.add(AgentEvent(id="chk", org_id=org, device_id=dev_id, user_id=uid, type="call.form", ts=4_000_000_000_000,
+                          body={"call_id": "call-1", "status": "done", "reviewed": True, "form": form_q,
+                                "fields": {"ask_was_a_refund_raised": "no", "ask_why_did_they_call": "Billing question"}}))
+        db.add(AgentEvent(id="pc2", org_id=org, device_id=dev_id, user_id=uid, type="call.form", ts=4_000_000_000_001,
+                          body={"call_id": "call-1", "status": "done", "reviewed": False, "form": form_q,
+                                "fields": {"ask_was_a_refund_raised": "yes", "ask_why_did_they_call": "Something else"}}))
+        db.commit()
+    form, rows = shown()
+    assert form["reviewed"] and rows["Was a refund raised?"] == "no" and rows["Why did they call?"] == "Billing question"
+    # ... and a question asked on this server keeps the checked answers, answering only what was asked.
+    with SessionLocal() as db:
+        for e in db.query(AgentEvent).filter(AgentEvent.id.in_(["chk", "pc2"])):
+            e.ts = 1  # back in time, so the server's fill below is the newest
+        db.commit()
+    bodies = fill([refund])
+    assert bodies[0]["checked_kept"] and bodies[0]["fields"]["ask_why_did_they_call"] == "Billing question"
+    assert bodies[0]["fields"]["ask_was_a_refund_raised"] == "yes", "the question asked now is answered again"
+    form, rows = shown()
+    assert rows == {"Why did they call?": "Billing question", "Was a refund raised?": "yes"}

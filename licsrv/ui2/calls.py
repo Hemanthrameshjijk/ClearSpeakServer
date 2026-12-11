@@ -262,10 +262,11 @@ def audio_wave(rec) -> list[dict] | None:
 
 
 def call_form(db, org_id: str, device_id: str, call_id: str) -> dict | None:
-    """The newest form the PC sent for this call (`call.form` events; a checked form replaces the model's), as rows of
-    (label, value) for the page, or None."""
+    """The newest form for this call (`call.form` events from the PC or this server; a failed fill does not hide the one
+    before it, and a checked form replaces the model's: askmodel.pick_form), as rows of (label, value) for the page,
+    or None."""
     q = select(AgentEvent).where(AgentEvent.org_id == org_id, AgentEvent.device_id == device_id, AgentEvent.type == "call.form")
-    ev = db.scalars(q.where(AgentEvent.body["call_id"].as_string() == call_id).order_by(AgentEvent.ts.desc()).limit(1)).first()
+    ev, note = askmodel.pick_form(db.scalars(q.where(AgentEvent.body["call_id"].as_string() == call_id).order_by(AgentEvent.ts.desc()).limit(20)).all())
     if not ev or not isinstance(ev.body, dict):
         return None
     b = ev.body
@@ -277,7 +278,7 @@ def call_form(db, org_id: str, device_id: str, call_id: str) -> dict | None:
         v = ", ".join(str(x) for x in v) if isinstance(v, list) else ("" if v is None else str(v))
         rows.append({"label": str(f.get("label") or f["key"])[:80], "value": v[:500]})
     return {"rows": rows, "reviewed": bool(b.get("reviewed")), "status": str(b.get("status") or ""), "model": str(b.get("model") or "")[:60],
-            "error": str(b.get("error") or "")[:200], "ts": ev.ts, "source": "server" if b.get("source") == "server" else "pc"}
+            "error": str(b.get("error") or "")[:200], "ts": ev.ts, "source": "server" if b.get("source") == "server" else "pc", "note": note}
 
 
 def form_for(db, org, user_id: str) -> list[dict]:
@@ -437,7 +438,7 @@ def register(app, h) -> None:
             "can_fill": bool(dev and dev.status == "active" and c.get("call_id")) and admin.role != "auditor", "types": pol.FORM_TYPES,
             "can_srv": bool(c.get("call_id") and c["t"] and c["t"].segments) and admin.role != "auditor",
             "asr": _asr_state(key, c, recs_all, bool(pset.get("transcript_upload", False)), admin),
-            "srv_model": askmodel.available(), "model_dir": str(askmodel.model_dir().resolve()), "running": ({"secs": int(time.time() - askmodel.JOBS[key]["started"])} if key in askmodel.JOBS else None), "msg": msg, "error": error})
+            "srv_model": askmodel.available(), "model_dir": str(askmodel.model_dir().resolve()), "running": ({"secs": int(time.time() - job["started"])} if (job := askmodel.JOBS.get(key)) else None), "msg": msg, "error": error})
 
     def _asr_state(key: str, c: dict, recs: list, pol_tr: bool, admin) -> dict:
         """What the call page shows about transcribing this call on the server."""
@@ -446,7 +447,7 @@ def register(app, h) -> None:
                 "ready": asr.available(), "why": asr.why_not(), "dir": str(asr.model_dir().resolve()),
                 "needed": asr.needs_it(segs, recs), "server": any(isinstance(g, dict) and g.get("src") == "server" for g in (segs or [])),
                 "cover": round(100 * asr.coverage(segs, recs)),
-                "running": ({"secs": int(time.time() - asr.JOBS[key]["started"])} if key in asr.JOBS else None),
+                "running": ({"secs": int(time.time() - j["started"])} if (j := asr.JOBS.get(key)) else None),
                 "error": asr.LAST.get(key, "")}
 
     @app.post("/calls-transcribe")
@@ -569,7 +570,7 @@ def register(app, h) -> None:
             return h.go(back, "This call is already being read. Refresh the page in a minute.")
         org = db.get(Org, admin.org_id)
         q = select(AgentEvent).where(AgentEvent.org_id == admin.org_id, AgentEvent.device_id == dev.id, AgentEvent.type == "call.form")
-        before = db.scalars(q.where(AgentEvent.body["call_id"].as_string() == cid).order_by(AgentEvent.ts.desc()).limit(1)).first()
+        before = askmodel.pick_form(db.scalars(q.where(AgentEvent.body["call_id"].as_string() == cid).order_by(AgentEvent.ts.desc()).limit(20)).all())[0]
         before = before.body if before and isinstance(before.body, dict) else None
         if asked:  # only the questions asked (quick); the form's answers it had are kept
             fields = asked

@@ -319,3 +319,27 @@ def test_list_reads_only_the_newest_calls_and_says_so(srv):
         calls, truncated = ui2_calls.gather(db, "org-cap", {"u-cap"}, base - 1, base + 3_600_000, cap=10)
         assert not truncated and len(calls) == 6
         assert ui2_calls.gather(db, "org-cap", {"someone-else"}, base - 1, base + 3_600_000)[0] == []
+
+
+def test_call_page_survives_a_form_job_ending_while_it_loads(srv, tmp_path, monkeypatch):
+    from licsrv.agent2 import askmodel
+
+    class Ending(dict):
+        """The job thread removes the key between `key in JOBS` and `JOBS[key]`."""
+        def __contains__(self, k):
+            return True
+
+        def __getitem__(self, k):
+            raise KeyError(k)
+
+        def get(self, k, default=None):
+            return default
+
+    p = seed(srv, tmp_path)
+    owner = web(srv, "a@example.com")
+    k = key(p["priya"], "call-1")
+    monkeypatch.setattr(askmodel, "JOBS", Ending())
+    r = owner.get(f"/calls/{k}")
+    assert r.status_code == 200 and "Reading on this server" not in r.text
+    monkeypatch.setattr(askmodel, "JOBS", {k: {"started": time.time() - 7, "asked": 0}})
+    assert "Reading on this server" in owner.get(f"/calls/{k}").text
