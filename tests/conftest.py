@@ -64,3 +64,15 @@ def _fresh_overview_cache():
 
     overview._CACHE.clear()
     yield
+
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+@pytest.fixture(autouse=True)
+def _site_time_zone(monkeypatch):
+    """Days and times on the pages are in the site's time zone; tests use India's, whatever the machine's is."""
+    from licsrv.ui2 import common
+
+    monkeypatch.setattr(common, "TZ", IST)
+    yield

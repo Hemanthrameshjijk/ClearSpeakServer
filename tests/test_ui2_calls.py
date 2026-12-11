@@ -275,7 +275,13 @@ def test_reports_page_kpis_chart_team_filter_and_csv(srv, tmp_path):
     page = owner.get("/reports").text
     assert "Calls per day" in page and "Per agent" in page and "Over 80% hearing dose" in page
     assert "Missed 1" in page and "86%" in page and "Tech support" in page and "Billing inbound" in page
-    assert "200%" in page, "3 calls against 1 the week before"
+    assert "200%" not in page and "too few calls in the 7 days before to compare" in page, "3 calls against 1: no % on so small a base"
+    with SessionLocal() as db:
+        for i in range(5):
+            db.add(AgentEvent(id=f"old{i}", org_id=srv["org_a"], device_id=r["dev"], user_id=r["uid"], type="call.summary",
+                              ts=now - 9 * 86_400_000, body={"duration_s": 60}))
+        db.commit()
+    assert "&#9660; 50%" in owner.get("/reports").text, "3 calls against 6 the week before: 50% fewer"
     team = owner.get(f"/reports?team={p['support']}").text
     assert "Ravi K" in team and "Priya S" not in team
     csvtext = owner.get(f"/reports?team={p['support']}&export=1").text

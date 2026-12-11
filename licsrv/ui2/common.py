@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta, timezone
+
 from fastapi import Request
 
 from ..agent2 import roles
@@ -27,3 +29,47 @@ def initials(name: str) -> str:
     if not parts:
         return "?"
     return (parts[0][:1] + (parts[-1][:1] if len(parts) > 1 else parts[0][1:2])).upper()
+
+
+# ---- days and times in the site's time zone -------------------------------------------------------------------------
+# Days (report rows, chart bars, History headings, From/To dates) are cut at midnight in this server's own time zone,
+# the site's (India: IST), as every time on the pages is shown in it. Tests set TZ to a fixed zone.
+TZ = None
+
+
+def local_dt(d: datetime) -> datetime:
+    """A stored or UTC time in the site's time zone."""
+    d = d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    return d.astimezone(TZ) if TZ is not None else d.astimezone()
+
+
+def local_ms(ms: int | float) -> datetime:
+    """A PC time stamp (ms since 1970) in the site's time zone."""
+    return local_dt(datetime.fromtimestamp((ms or 0) / 1000, timezone.utc))
+
+
+def local_now() -> datetime:
+    return local_dt(datetime.now(timezone.utc))
+
+
+def midnight(day: date) -> datetime:
+    """The start of `day` in the site's time zone (aware)."""
+    if TZ is not None:
+        return datetime(day.year, day.month, day.day, tzinfo=TZ)
+    return datetime(day.year, day.month, day.day).astimezone()
+
+
+def parse_day(text: str, default: datetime | None = None) -> datetime | None:
+    """A YYYY-MM-DD from a form: the start of that day in the site's time zone, else `default`."""
+    try:
+        return midnight(datetime.strptime(text, "%Y-%m-%d").date())
+    except ValueError:
+        return default
+
+
+def tz_label(when: datetime | None = None) -> str:
+    """'UTC+05:30': the site's offset, for CSV headers and page notes."""
+    off = (when or local_now()).utcoffset() or timedelta(0)
+    mins = int(off.total_seconds() // 60)
+    sign = "+" if mins >= 0 else "-"
+    return f"UTC{sign}{abs(mins) // 60:02d}:{abs(mins) % 60:02d}"

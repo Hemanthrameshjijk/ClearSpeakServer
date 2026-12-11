@@ -49,7 +49,8 @@ def test_reports_count_only_real_errors_and_the_person_report_lists_them(setup):
            ("error", {"kind": "crash", "message": "panicked at audio.rs"}),
            ("error", {"kind": "recording.caller_silent", "message": "no caller sound in this 4 min recording"}),
            ("call.summary", {"duration_s": 60}))
-    assert owner.get("/reports?export=1").text.splitlines()[1].split(",")[8] == "2", "start and stop are not errors"
+    row = owner.get("/reports?export=1").text.splitlines()[1].split(",")
+    assert row[8:10] == ["1", "1"], "start and stop are not errors; the crash is an error, the silent caller a warning"
     with SessionLocal() as db:
         uid = db.get(Device, agent.dev).user_id
     rep = owner.get("/reports").text

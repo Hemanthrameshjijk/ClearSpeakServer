@@ -160,7 +160,7 @@ def test_logs_reports_and_csv(setup):
     assert ">10<" in rep and "50%" in rep and "100%" in rep and "1/1" in rep
     assert "call.summary" in owner.get("/logs").text
     csvtext = owner.get("/logs?export=1").text
-    assert csvtext.startswith("time (UTC),person,type") and "preshift" in csvtext
+    assert csvtext.startswith("time (UTC+05:30),person,type,what") and "preshift" in csvtext
     assert owner.get("/reports?export=1").text.startswith("person,calls")
 
 
@@ -284,7 +284,7 @@ def test_person_report_shows_settings_talk_time_features_and_calls(setup):
     assert "100%" in page and "25%" in page and "50%" in page, "noise 100%, background voices 25%, accent 50% of talk time"
     assert "american_male_1" in page and "Jabra Evolve 20" in page and "eyeBeam.exe" in page and "0.2.0" in page
     csv = owner.get(f"/reports/person/{uid}?export=1").text
-    assert csv.splitlines()[0].startswith("start (UTC),minutes,call app") and len(csv.strip().splitlines()) == 3
+    assert csv.splitlines()[0].startswith("start (UTC+05:30),minutes,call app") and len(csv.strip().splitlines()) == 3
     assert owner.get("/reports/person/not-a-person").status_code in (403, 404)
 
 
@@ -309,9 +309,11 @@ def test_pc_problems_are_kept_with_when_they_were_fixed(setup):
     page = owner.get(f"/reports/person/{uid}").text
     assert "PC is struggling" in page and ">Fixed<" in page and "after 0 s" in page and "Still now" not in page
     assert "Fixed just" not in page
-    assert re.search(rf'/reports/person/{uid}\?days=7#errors"[^>]*>1<', owner.get("/reports").text), "counted on Reports"
+    rep = owner.get("/reports").text
+    assert re.search(rf'/reports/person/{uid}\?days=7#errors"[^>]*><span class="tag warn">1 warning<', rep), "counted on Reports, as a warning"
+    assert "1 error" not in rep, "a yellow problem is not an error"
     csv = owner.get(f"/reports/person/{uid}?export=3").text.splitlines()
-    assert csv[0].startswith("start (UTC),level,what") and "PC is struggling" in csv[1] and ",warning," in csv[1]
+    assert csv[0].startswith("start (UTC+05:30),level,what") and "PC is struggling" in csv[1] and ",warning," in csv[1]
     # A PC cannot send these event types itself.
     agent.call("POST", "/v2/agent/events", {"events": [{"id": "fake1", "seq": 1, "type": "status.problem", "ts": 1, "body": {}}]})
     with SessionLocal() as db:
@@ -382,7 +384,7 @@ def test_person_history_lists_everything_that_happened(setup):
     short = owner.get(f"/reports/person/{uid}?hn=1").text
     assert "Show more" not in short and "Hello Ravi" in short, "at least 50 are shown, and there are fewer here"
     csv = owner.get(f"/reports/person/{uid}?export=4").text.splitlines()
-    assert csv[0] == "time (UTC),kind,level,what,details" and any("Call, 4:32" in r for r in csv)
+    assert csv[0] == "time (UTC+05:30),kind,level,what,details" and any("Call, 4:32" in r for r in csv)
     sup = add_signin(world, "supervisor")
     with SessionLocal() as db:
         db.get(AdminScope, db.query(AdminUser).filter(AdminUser.email == "supervisor@example.com").one().id).team_ids = []
