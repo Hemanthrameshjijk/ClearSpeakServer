@@ -242,6 +242,15 @@ def valid_token(db: Session, request: Request, text: str, check_uses: bool = Fal
     return tok
 
 
+def _int(v, default: int) -> int:
+    """A whole number that fits the database's 64-bit column, else `default`."""
+    try:
+        n = int(v)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return n if -(2 ** 62) < n < 2 ** 62 else default
+
+
 def _log(db, request, org_id, action, target_id="", **detail):
     db.add(AuditLog(admin_id=None, org_id=org_id, action=action, target_type="device", target_id=target_id, detail=detail,
                     ip=security.client_ip(request)))
@@ -569,10 +578,9 @@ def register(app: FastAPI, issue) -> None:
             if not eid:
                 continue
             if eid not in have:
-                try:
-                    ts, seq = int(e.get("ts", 0)), int(e.get("seq", 0))
-                except (TypeError, ValueError):
-                    continue
+                # A bad time or number is kept with the server's time (and acked): skipped without an ack, the PC
+                # sent it again in every batch for ever, taking one of its 200 places.
+                ts, seq = _int(e.get("ts", 0), int(time.time() * 1000)), _int(e.get("seq", 0), 0)
                 body = e.get("body") if isinstance(e.get("body"), dict) else {}
                 db.add(AgentEvent(id=eid, org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, seq=seq,
                                   type=etype if etype in EVENT_TYPES else "other." + safe(etype, 30), ts=ts, body=body))

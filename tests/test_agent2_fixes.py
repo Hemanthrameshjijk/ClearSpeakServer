@@ -269,3 +269,16 @@ def test_commands_are_not_marked_delivered_while_access_is_off(world, agent):
     assert r["access"]["ok"] is False and r["commands"] == []
     with SessionLocal() as db:
         assert db.get(AgentCommand, cid).delivered_at is None
+
+
+def test_events_with_a_bad_time_are_kept_and_acked(world, agent):
+    from licsrv.agent2.models import AgentEvent
+
+    evs = [{"id": "b1", "seq": "x", "type": "perf", "ts": "yesterday", "body": {}},
+           {"id": "b2", "seq": 2, "type": "perf", "ts": 10 ** 30, "body": {}},
+           {"id": "g3", "seq": 3, "type": "perf", "ts": 1796000000000, "body": {}}]
+    assert agent.call("POST", "/v2/agent/events", {"events": evs}).json()["acked"] == ["b1", "b2", "g3"]
+    with SessionLocal() as db:
+        b1 = db.get(AgentEvent, "b1")
+        assert b1.seq == 0 and abs(b1.ts - api.time.time() * 1000) < 60_000, "stored with the server's time"
+        assert db.get(AgentEvent, "g3").ts == 1796000000000
