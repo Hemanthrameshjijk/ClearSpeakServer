@@ -3,6 +3,7 @@ legal hold, plus finished listening sessions, old commands and seen request stam
 
 from __future__ import annotations
 
+import shutil
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -14,6 +15,8 @@ from ..config import settings
 from . import wavmix
 from .api import data_dir
 from .models import AgentCommand, AgentEvent, AgentFile, AgentNonce, ListenSession, Transcript
+
+PARTS_DAYS = 3  # a part folder without its recording row is deleted after this long
 
 
 def sweep(db, now: datetime | None = None) -> dict:
@@ -30,9 +33,11 @@ def sweep(db, now: datetime | None = None) -> dict:
             if f.path:
                 Path(f.path).unlink(missing_ok=True)
                 wavmix.drop(f.path)
+            shutil.rmtree(data_dir() / "parts" / f.id, ignore_errors=True)  # an upload that never finished
             db.delete(f)
             files += 1
     out["files"] = files
+    out["parts"] = _orphan_parts(db, now)
     out["mixes"] = wavmix.sweep(data_dir() / "recordings", now.timestamp())
     held = select(AgentFile.call_id).where(AgentFile.legal_hold.is_(True))
     out["transcripts"] = db.execute(delete(Transcript).where(Transcript.created_at < now - timedelta(days=settings.keep_transcripts_days),
@@ -42,6 +47,27 @@ def sweep(db, now: datetime | None = None) -> dict:
     db.execute(delete(AgentNonce).where(AgentNonce.seen_at < now - timedelta(hours=1)))
     db.commit()
     return out
+
+
+def _orphan_parts(db, now: datetime) -> int:
+    """Part folders of recordings whose row is gone (the PC was reinstalled, the size cap or the rules dropped it), left
+    for PARTS_DAYS: deleted. Returns how many."""
+    root = data_dir() / "parts"
+    if not root.is_dir():
+        return 0
+    old = (now - timedelta(days=PARTS_DAYS)).timestamp()
+    dirs = {d.name: d for d in root.iterdir() if d.is_dir()}
+    known = set(db.scalars(select(AgentFile.id).where(AgentFile.id.in_(list(dirs))))) if dirs else set()
+    n = 0
+    for name, d in dirs.items():
+        try:
+            stale = d.stat().st_mtime < old
+        except OSError:
+            continue
+        if name not in known and stale:
+            shutil.rmtree(d, ignore_errors=True)
+            n += 1
+    return n
 
 
 def start(session_factory) -> threading.Thread:

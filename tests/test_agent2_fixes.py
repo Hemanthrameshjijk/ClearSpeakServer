@@ -187,3 +187,37 @@ def test_a_pc_on_a_slow_heartbeat_stays_online_between_beats(monkeypatch):
     assert api.online_seconds() == 360 and api.is_online(live)
     monkeypatch.delenv("LICSRV_HEARTBEAT_S")
     assert api.online_seconds() == api.ONLINE_SECONDS and not api.is_online(live)
+
+
+def test_clean_up_removes_part_files_of_unfinished_recordings(world, agent):
+    import os
+    from datetime import datetime, timedelta, timezone
+
+    from licsrv.agent2 import worker
+    from licsrv.agent2.models import AgentFile
+
+    parts = api.data_dir() / "parts"
+
+    def folder(name, days_old=0):
+        d = parts / name
+        d.mkdir(parents=True)
+        (d / "00000").write_bytes(b"part")
+        t = (datetime.now(timezone.utc) - timedelta(days=days_old)).timestamp()
+        os.utime(d, (t, t))
+        return d
+
+    with SessionLocal() as db:
+        dev = db.get(Device, agent.dev)
+        old = datetime.now(timezone.utc) - timedelta(days=400)
+        rows = [AgentFile(org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, kind="recording", call_id=c, parts=[0],
+                          parts_total=2, complete=False, created_at=when) for c, when in (("abandoned", old), ("uploading", datetime.now(timezone.utc)))]
+        db.add_all(rows)
+        db.flush()
+        expired, uploading = folder(rows[0].id), folder(rows[1].id, days_old=10)
+        db.commit()
+    orphan, fresh = folder("no-such-row", days_old=10), folder("just-made", days_old=0)
+    with SessionLocal() as db:
+        out = worker.sweep(db)
+    assert not expired.exists() and not orphan.exists(), "the row went, or there never was one"
+    assert uploading.exists() and fresh.exists(), "a recording still arriving keeps its parts"
+    assert out["parts"] == 1
