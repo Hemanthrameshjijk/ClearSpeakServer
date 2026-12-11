@@ -396,3 +396,79 @@ def test_a_broken_model_reply_is_not_sure_never_no(srv, tmp_path, monkeypatch):
     assert b["unsure"] == ["ask_was_a_refund_raised"] and "Was a refund raised?" in b["error"]
     page = owner.get(f"/calls/{k}").text
     assert "Needs checking" in page
+
+
+def test_details_and_summary_must_be_said_in_the_call():
+    from licsrv.agent2 import formfill, policy as pol
+
+    text = ("Agent: thank you for calling may i have your name\n"
+            "Caller: it's maria lopezvana m a r i a\n"
+            "Caller: the phone number is five five five zero one nine two three four seven\n"
+            "Caller: i live in winter park florida three two seven eight nine\n"
+            "Caller: i pay two hundred and fourteen dollars a month for tv")
+    form = {f["key"]: f for f in pol.FORM_EXAMPLE}
+    fields = [form[k] for k in ("caller_name", "phone_number", "email", "city", "state", "zip_code", "issue_summary")]
+    got, _ = formfill.finish_whole(fields, {
+        "caller_name": "Maria Lopez", "phone_number": "555-019-2347", "email": "john.doe@gmail.com", "city": "Winter Park",
+        "state": "FL", "zip_code": "32789",
+        "issue_summary": "Maria asked why she pays $214 a month for TV."}, text)
+    assert got["email"] is None, "the call never gives an email: a made-up one is dropped"
+    assert got["caller_name"] == "Maria Lopez" and got["phone_number"] == "555-019-2347" and got["city"] == "Winter Park"
+    assert got["state"] == "FL" and got["zip_code"] == "32789"
+    assert got["issue_summary"] == "Maria asked why she pays $214 a month for TV."
+    got, _ = formfill.finish_whole(fields, {
+        "caller_name": "John Smith", "phone_number": "5551234567", "email": None, "city": "Orlando", "state": "TX",
+        "zip_code": "32801", "issue_summary": "Maria asked why she pays $250 a month for TV."}, text)
+    assert all(v is None for v in got.values()), got
+    got, _ = formfill.finish_whole([form["issue_summary"]], {"issue_summary": "Maria spoke to Kevin about her TV bill."}, text)
+    assert got["issue_summary"] is None, "a name the call never says"
+
+
+def test_a_made_up_amount_in_a_sentence_is_dropped():
+    from licsrv.agent2 import formfill
+
+    text = "Caller: the customer paid by card today\nAgent: your installation is on december fourteenth at three"
+    paid = {"key": "paid", "label": "How did the customer pay?", "type": "text"}
+    got, _ = formfill.finish_whole([paid], {"paid": {"quote": "the customer paid by card today",
+                                                     "answer": "Customer paid $100.50 by card"}}, text)
+    assert got["paid"] is None, "the quote has no amount: the $100.50 is made up"
+    got, _ = formfill.finish_whole([paid], {"paid": {"quote": "the customer paid by card today", "answer": "By card, today"}}, text)
+    assert got["paid"] == "By card, today"
+    when = {"key": "when", "label": "Installation date", "type": "text"}
+    got, _ = formfill.finish_whole([when], {"when": {"quote": "installation is on december fourteenth at three",
+                                                     "answer": "December 14 at 3"}}, text)
+    assert got["when"] == "December 14 at 3", "numbers said as words count"
+
+
+def test_pattern_rules_only_win_on_clear_evidence():
+    from licsrv.agent2 import formfill, policy as pol
+
+    # The agent spells their own name, the customer spells an email: neither is the customer's name.
+    lines = _lines(("Agent", "hi my name is snega s n e g a how can i help"),
+                   ("Caller", "my name is maria"),
+                   ("Agent", "can you spell your email for me"),
+                   ("Caller", "sure it is j d o e at example dot com"))
+    rules = formfill.detail_rules(lines)
+    assert "name" not in rules
+    # A customer called Georgia is not in Georgia; "23 times on the way" is not a street.
+    lines = _lines(("Caller", "hi this is georgia calling about my bill"),
+                   ("Caller", "i tried it like 23 times on the way home"))
+    rules = formfill.detail_rules(lines)
+    assert "state" not in rules and "street" not in rules
+    lines = _lines(("Agent", "what is the service address"), ("Caller", "it is 12 oak way in georgia"))
+    rules = formfill.detail_rules(lines)
+    assert rules["state"] == "GA" and rules["street"] == "12 Oak Way", "near address words they still count"
+    # A model answer the call supports is not replaced by a rule that found someone or somewhere else ...
+    text = ("Caller: my name is maria lopez\nAgent: thank you maria\nCaller: i live at 4120 maple street in texas\n"
+            "Caller: my sister spelled it out to me last name k i m")
+    fields = [f for f in pol.FORM_EXAMPLE if f["key"] in ("caller_name", "street_address", "state")]
+    out = formfill.apply_rules(fields, {"caller_name": "Maria Lopez", "street_address": "4120 Maple Street", "state": "TX"},
+                               {"name": "Kim", "street": "77 Sunset Boulevard", "state": "FL"}, text)
+    assert out == {"caller_name": "Maria Lopez", "street_address": "4120 Maple Street", "state": "TX"}
+    # ... but a correction of it (the same name spelled, the same house with its apartment, a state said with the ZIP) wins.
+    out = formfill.apply_rules(fields, {"caller_name": "Maria Lopez", "street_address": "4120 Maple Street", "state": "TX"},
+                               {"name": "Maria Lopes", "street": "4120 Maple Street Apt 2", "state": "FL", "_clear": {"state"}}, text)
+    assert out == {"caller_name": "Maria Lopes", "street_address": "4120 Maple Street Apt 2", "state": "FL"}
+    # An answer the call does not say is replaced as before.
+    out = formfill.apply_rules(fields, {"caller_name": "John Smith"}, {"name": "Maria Lopez"}, text)
+    assert out["caller_name"] == "Maria Lopez"

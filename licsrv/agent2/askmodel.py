@@ -87,7 +87,7 @@ def answer_call(fields: list[dict], segments: list, ask, unsure: set | None = No
         a, q = run(later, [(formfill.pieces_body(later, p, summary), p) for p in pieces])
         answers.update(a)
         quotes.update(q)
-    answers = formfill.apply_rules(fields, answers, formfill.detail_rules(lines))
+    answers = formfill.apply_rules(fields, answers, formfill.detail_rules(lines), text)
     for f in fields:
         k = f["key"]
         if k not in broken:
