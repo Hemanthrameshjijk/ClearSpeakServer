@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from .. import agent_api, security, tokens
 from ..config import settings
 from ..db import get_db
+from ..onprem.link import NotActivated
 from ..models import AdminUser, AuditLog, Device, License, Org, User
 from . import policy as pol
 from . import problems
@@ -555,8 +556,15 @@ def register(app: FastAPI, issue) -> None:
         ring = data["settings"].get("update_ring", "everyone")
         best = release_for(db, dev, ring, str(state.get("app_version", "")))
         if best:
-            out["update"] = {"version": best.version, "sha256": best.sha256, "size": best.size, "notes": best.notes,
-                             "kind": release_kind(best), "manifest": sign_release(signer(), dev, best)}
+            try:
+                manifest = sign_release(signer(), dev, best)
+            except NotActivated:
+                # An Admin Server whose certificate ended: no update now, but the heartbeat (commands, access, live
+                # state) must still go through, or every PC with an update waiting looks offline and gets no sign-out.
+                manifest = ""
+            if manifest:
+                out["update"] = {"version": best.version, "sha256": best.sha256, "size": best.size, "notes": best.notes,
+                                 "kind": release_kind(best), "manifest": manifest}
         db.commit()
         return out
 
