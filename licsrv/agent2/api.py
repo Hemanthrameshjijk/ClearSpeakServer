@@ -51,6 +51,12 @@ def heartbeat_seconds() -> int:
     return max(5, min(300, n))
 
 
+def online_seconds() -> int:
+    """How long after its last heartbeat a PC still counts as online: ONLINE_SECONDS, or three heartbeats when the
+    heartbeat is set slower (LICSRV_HEARTBEAT_S=120 showed every PC offline for 30 s of each cycle)."""
+    return max(ONLINE_SECONDS, 3 * heartbeat_seconds())
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(f"clearspeak-enroll-v1|{token.strip()}".encode()).hexdigest()
 
@@ -307,12 +313,60 @@ def record_problem_change(db: Session, dev: Device, was: tuple[str, str] | None,
     """Keep a history of what a PC reported in its heartbeat: "status.problem" when a problem starts (or changes) and
     "status.cleared" when it goes away, so a person's report shows past problems with when they started and were fixed.
     Made here (server clock); a PC cannot send these types itself (see EVENT_TYPES)."""
-    if was == now_p or (was and now_p and _same_problem(was, now_p)):
+    if _alike(was, now_p):
         return
     if was is not None:
         server_event(db, dev, "status.cleared", now, {"state": was[0], "problem": was[1]})
     if now_p is not None:
         server_event(db, dev, "status.problem", now, {"state": now_p[0], "problem": now_p[1]}, 1 if was is not None else 0)
+    _RECORDED[dev.id] = now_p
+
+
+# A change in what the heartbeat reports is written to the history only once it has lasted this long (and is dated
+# from when it was first seen): a PC flips between "ok" and "attention" for a beat or two during calls, which wrote
+# hundreds of 10-second "problems" a day.
+PROBLEM_SETTLE_S = 30
+_RECORDED: dict[str, tuple[str, str] | None] = {}  # device -> the problem open in its history (None = fine)
+_PENDING: dict[str, tuple[tuple[str, str] | None, datetime]] = {}  # device -> (a different state, when first seen)
+
+
+def _alike(a: tuple[str, str] | None, b: tuple[str, str] | None) -> bool:
+    return a == b or bool(a and b and _same_problem(a, b))
+
+
+def recorded_problem(db: Session, dev_id: str) -> tuple[str, str] | None:
+    """The problem open in this PC's history (its last status.problem not yet cleared), or None."""
+    if dev_id not in _RECORDED:
+        last = db.execute(select(AgentEvent.type, AgentEvent.body).where(
+            AgentEvent.device_id == dev_id, AgentEvent.type.in_(("status.problem", "status.cleared")))
+            .order_by(AgentEvent.ts.desc()).limit(1)).first()
+        b = last.body if last and isinstance(last.body, dict) else {}
+        _RECORDED[dev_id] = (str(b.get("state") or ""), str(b.get("problem") or "")) if last and last.type == "status.problem" else None
+    return _RECORDED[dev_id]
+
+
+def close_problem(db: Session, dev: Device, when: datetime) -> None:
+    """The PC will not report again (revoked, enrolled again, or it went quiet): its open problem ends at `when`."""
+    was = recorded_problem(db, dev.id)
+    _PENDING.pop(dev.id, None)
+    if was is not None:
+        record_problem_change(db, dev, was, None, when)
+
+
+def track_problem(db: Session, dev: Device, now_p: tuple[str, str] | None, now: datetime, last_beat: datetime | None) -> None:
+    """Called with each heartbeat: writes a change to the history once it has lasted PROBLEM_SETTLE_S."""
+    if last_beat is not None and now - last_beat > timedelta(seconds=online_seconds()):
+        close_problem(db, dev, last_beat)  # it was offline: what it reported before ended when it went quiet
+    was = recorded_problem(db, dev.id)
+    if _alike(was, now_p):
+        _PENDING.pop(dev.id, None)
+        return
+    pend = _PENDING.get(dev.id)
+    if pend is None or not _alike(pend[0], now_p):
+        pend = _PENDING[dev.id] = (now_p, now)
+    if now - pend[1] >= timedelta(seconds=PROBLEM_SETTLE_S):
+        _PENDING.pop(dev.id, None)
+        record_problem_change(db, dev, was, now_p, pend[1])
 
 
 def release_kind(r: Release) -> str:
@@ -468,6 +522,7 @@ def register(app: FastAPI, issue) -> None:
             old.status, old.revoked_reason = "revoked", REENROL_REASON
         for d in db.scalars(select(Device).where(Device.user_id == user.id, Device.device_code == grouped, Device.status == "active")):
             d.status = "revoked"
+            close_problem(db, d, now)  # the old device id never sends another heartbeat
         db.flush()
         lic = issue(db, request, admin, user, body.device_code, tok.features, tok.days)
         org = db.get(Org, lic.org_id)
@@ -559,7 +614,7 @@ def register(app: FastAPI, issue) -> None:
         if live is None:
             live = AgentLive(device_id=dev.id, org_id=dev.org_id, user_id=dev.user_id)
             db.add(live)
-        was = problem_of(live.state)
+        last_beat = _aware(live.last_at)
         was_upd = (live.state or {}).get("update") if isinstance((live.state or {}).get("update"), dict) else {}
         live.last_at, live.ip, live.user_id = now, security.client_ip(request), dev.user_id
         live.state = {k: v for k, v in list(state.items())[:30] if isinstance(v, (str, int, float, bool, dict, list, type(None)))}
@@ -571,7 +626,7 @@ def register(app: FastAPI, issue) -> None:
         upd = state.get("update") if isinstance(state.get("update"), dict) else {}
         if upd.get("state") == "failed" and (was_upd.get("state") != "failed" or was_upd.get("version") != upd.get("version")):
             server_event(db, dev, "update.failed", now, {"version": str(upd.get("version") or "")[:40], "error": str(upd.get("error") or "")[:200]})
-        record_problem_change(db, dev, was, problem_of(live.state), now)
+        track_problem(db, dev, problem_of(live.state), now, last_beat)
         user, org = device_user_org(db, dev)
         data, ver = pol.effective(db, org, user.id)
         cmds = []

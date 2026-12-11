@@ -138,6 +138,9 @@ def create_code(db: Session, admin: AdminUser, user: User, features: list[str], 
 def revoke_device(db: Session, dev: Device, reason: str) -> None:
     """The PC stops at its next check-in (or when its short token runs out): device and its license are both revoked."""
     dev.status = "revoked"
+    from .agent2.api import close_problem  # here: agent2.api imports this module
+
+    close_problem(db, dev, datetime.now(timezone.utc))  # it never sends another heartbeat to clear it
     lic = db.get(License, dev.license_id)
     if lic and lic.status == "active":
         lic.status, lic.revoked_reason = "revoked", reason or "device revoked"

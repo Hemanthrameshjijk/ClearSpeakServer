@@ -99,3 +99,79 @@ def test_a_listening_session_nobody_watches_stops_the_pc(world, agent, monkeypat
     assert api.LISTEN.after(sid, 0) == (0, b""), "the sound kept so far is gone"
     assert send(4) == {"continue": False}
     api.LISTEN.drop(sid)
+
+
+def _status_events(dev_id):
+    from licsrv.agent2.models import AgentEvent
+
+    with SessionLocal() as db:
+        return [(e.type, e.ts) for e in db.query(AgentEvent).filter(AgentEvent.device_id == dev_id, AgentEvent.type.like("status.%"))
+                .order_by(AgentEvent.ts)]
+
+
+def test_a_problem_is_recorded_only_once_it_lasts(world, agent, monkeypatch):
+    """A PC flipping to "attention" for a beat during a call wrote a problem and a cleared pair each time."""
+    monkeypatch.setattr(api, "PROBLEM_SETTLE_S", 30)
+    clock = [api.time.time()]
+    monkeypatch.setattr(api.time, "time", lambda: clock[0])
+
+    def beat(after_s, **st):
+        clock[0] += after_s
+        assert agent.call("POST", "/v2/agent/heartbeat", {"app_version": "0.3.7", **st}).status_code == 200
+
+    real_now = api.datetime
+
+    class Clock(real_now):
+        @classmethod
+        def now(cls, tz=None):
+            return real_now.fromtimestamp(clock[0], tz)
+
+    monkeypatch.setattr(api, "datetime", Clock)
+    beat(0, state="ok")
+    for _ in range(5):  # a blip of one beat, again and again
+        beat(10, state="attention", problem="running, saving CPU (step 1)")
+        beat(10, state="ok")
+    assert _status_events(agent.dev) == []
+    start = clock[0] + 10
+    for _ in range(4):  # it stays: recorded, dated from its first beat
+        beat(10, state="attention", problem="running, saving CPU (step 1)")
+    assert _status_events(agent.dev) == [("status.problem", int(start * 1000))]
+    beat(10, state="ok")
+    beat(10, state="attention", problem="running, saving CPU (step 2)")  # one clean beat: not fixed yet
+    beat(10, state="ok")
+    for _ in range(3):
+        beat(10, state="ok")
+    assert [t for t, _ in _status_events(agent.dev)] == ["status.problem", "status.cleared"]
+
+
+def test_a_problem_ends_when_the_pc_went_quiet_or_was_replaced(world, agent, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from licsrv.agent2.models import AgentEvent, AgentLive
+
+    agent.call("POST", "/v2/agent/heartbeat", {"app_version": "0.3.7", "state": "attention", "problem": "running, saving CPU (step 1)"})
+    shut = datetime.now(timezone.utc) - timedelta(hours=14)  # switched off at the end of the shift, still struggling
+    with SessionLocal() as db:
+        db.get(AgentLive, agent.dev).last_at = shut
+        for e in db.query(AgentEvent).filter(AgentEvent.device_id == agent.dev, AgentEvent.type == "status.problem"):
+            e.ts = int((shut - timedelta(hours=2)).timestamp() * 1000)
+        db.commit()
+    agent.call("POST", "/v2/agent/heartbeat", {"app_version": "0.3.7", "state": "ok"})
+    ev = _status_events(agent.dev)
+    assert [t for t, _ in ev] == ["status.problem", "status.cleared"]
+    assert abs(ev[1][1] - shut.timestamp() * 1000) < 1000, "ended when it went quiet, not the next morning"
+    # Enrolled again on the same PC: the old device id never sends another heartbeat, so its problem is closed now.
+    agent.call("POST", "/v2/agent/heartbeat", {"app_version": "0.3.7", "state": "error", "problem": "microphone sends no sound"})
+    from test_agent2 import Agent, make_token
+
+    again = Agent(world["app"])
+    assert again.enrol(make_token(world)).status_code == 200
+    assert [t for t, _ in _status_events(agent.dev)][-1] == "status.cleared"
+    # Revoked by the admin: closed at once too.
+    again.call("POST", "/v2/agent/heartbeat", {"app_version": "0.3.7", "state": "error", "problem": "microphone sends no sound"})
+    from licsrv import agent_api
+
+    with SessionLocal() as db:
+        agent_api.revoke_device(db, db.get(Device, again.dev), "left the company")
+        db.commit()
+    assert [t for t, _ in _status_events(again.dev)] == ["status.problem", "status.cleared"]

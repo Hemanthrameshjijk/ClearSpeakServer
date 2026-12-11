@@ -64,3 +64,14 @@ def _fresh_overview_cache():
 
     overview._CACHE.clear()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _problems_recorded_at_once(monkeypatch):
+    """A PC's reported problem goes into its history once it has lasted 30 s; tests that beat a few times in a row
+    want it at once (the wait itself is tested in test_agent2_fixes.py)."""
+    from licsrv.agent2 import api
+
+    monkeypatch.setattr(api, "PROBLEM_SETTLE_S", 0)
+    api._PENDING.clear()
+    api._RECORDED.clear()
