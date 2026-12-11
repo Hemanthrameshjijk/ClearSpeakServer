@@ -53,7 +53,7 @@ def register(app: FastAPI, h) -> None:
 
     @app.post("/setup", response_class=HTMLResponse)
     def setup_submit(request: Request, csrf: str = Form(""), code: str = Form(...), cloud_url: str = Form(""), name: str = Form(""),
-                     email: str = Form(""), password: str = Form(""), again: str = Form("")):
+                     email: str = Form(""), password: str = Form(""), again: str = Form(""), move: str = Form("")):
         with SessionLocal() as db:
             first = _no_admins(db)
         s = None
@@ -64,10 +64,11 @@ def register(app: FastAPI, h) -> None:
             h.owner_only(s)
         typed = {"cloud_url": cloud_url, "name": name, "email": email, "first": first}
 
-        def fail(text: str, status: int = 400):
+        def fail(text: str, status: int = 400, move_org: str = ""):
+            extra = {"move_org": move_org, "code": code if move_org else ""}
             if s:
-                return h.page(request, "setup.html", {"_s": s, **typed, "error": text, "msg": ""}, status)
-            return solo(request, {**typed, "error": text}, status)
+                return h.page(request, "setup.html", {"_s": s, **typed, **extra, "error": text, "msg": ""}, status)
+            return solo(request, {**typed, **extra, "error": text}, status)
 
         email = email.strip().lower()
         if first:
@@ -78,7 +79,14 @@ def register(app: FastAPI, h) -> None:
         db = SessionLocal()
         try:
             try:
-                ln = link.activate(db, signer, code, cloud_url or None)
+                if move and link.pending_move() and not first:
+                    ln = link.confirm_move(db, signer)  # the owner ticked "move this server" after a refused code
+                    h.audit(db, request, s[1], "server_move_org", "deployment", ln.deployment_id, org=ln.org_id)
+                else:
+                    ln = link.activate(db, signer, code, cloud_url or None)
+            except link.OrgMismatch as e:
+                db.rollback()
+                return fail(str(e), 409, e.org_name)
             except link.LinkError as e:
                 db.rollback()
                 return fail(str(e), 502)
@@ -123,7 +131,7 @@ def register(app: FastAPI, h) -> None:
             paid_until = None
         now = datetime.now(timezone.utc)
         aware = lambda d: d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)  # noqa: E731 - SQLite drops the zone
-        return h.page(request, "plan.html", {"_s": s, "link": ln, "problem": signer.problem(), "seats_used": service.seats_used(db, ln.org_id) if ln.org_id else 0,
+        return h.page(request, "plan.html", {"_s": s, "link": ln, "problem": signer.problem() or signer.warning(), "seats_used": service.seats_used(db, ln.org_id) if ln.org_id else 0,
                                              "unlimited": service.unlimited_seats(), "paid_until": paid_until,
                                              "plan_left": (aware(paid_until) - now).days if paid_until else None,
                                              "cert_left": (aware(ln.cert_exp) - now).days if ln.cert_exp else None,

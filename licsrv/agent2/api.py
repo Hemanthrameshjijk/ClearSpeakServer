@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from .. import agent_api, security, tokens
 from ..config import settings
 from ..db import get_db
+from ..onprem.link import NotActivated
 from ..models import AdminUser, AuditLog, Device, License, Org, User
 from . import policy as pol
 from . import problems
@@ -50,6 +51,12 @@ def heartbeat_seconds() -> int:
     return max(5, min(300, n))
 
 
+def online_seconds() -> int:
+    """How long after its last heartbeat a PC still counts as online: ONLINE_SECONDS, or three heartbeats when the
+    heartbeat is set slower (LICSRV_HEARTBEAT_S=120 showed every PC offline for 30 s of each cycle)."""
+    return max(ONLINE_SECONDS, 3 * heartbeat_seconds())
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(f"clearspeak-enroll-v1|{token.strip()}".encode()).hexdigest()
 
@@ -73,14 +80,23 @@ def _aware(d: datetime | None) -> datetime | None:
 
 
 def version_tuple(v: str) -> tuple:
-    return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.\-+]", v or "0")[:4])
+    """A version for comparing: four numbers ("1.4.0" and the MSI's "1.4.0.0" are the same), then a pre-release below
+    its final release ("1.5.0-rc1" < "1.5.0"). Build data after "+" is ignored. Before, tuples of different length and
+    pre-releases compared as newer, and the PCs installed the same build over and over."""
+    text = (v or "").strip().lstrip("vV").split("+", 1)[0]
+    main, _, pre = text.partition("-")
+    nums = [int(x) if x.isdigit() else 0 for x in main.split(".")[:4]]
+    nums += [0] * (4 - len(nums))
+    return (*nums, 0 if pre else 1, pre)
 
 
 # ---- masking (the PC masks first; this is the second pass) --------------------------------------------------------
 _MASKS = [
     re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"),  # emails
     re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)"),  # card numbers, 12-digit ids, long numbers
-    re.compile(r"(?<!\d)\+?\d[\d -]{8,}\d(?!\d)"),  # phone numbers
+    # Phone numbers: 10 or more digits, at most two separators between groups (as the app counts them). Counting
+    # characters masked dates ("2026-12-15") and short lists of numbers.
+    re.compile(r"(?<!\d)\+?\(?\d(?:[ .()-]{0,2}\d){9,}(?!\d)"),
 ]
 
 
@@ -91,17 +107,40 @@ def mask(text: str) -> str:
 
 
 # ---- live listen buffers (memory only: nothing is written to disk) -------------------------------------------------
+# No browser has fetched a session's sound for this long: nobody is listening, the PC stops sending. The page asks
+# several times a second; the margin covers a browser that slows timers in a tab in the background (up to once a minute).
+LISTEN_IDLE_S = 90
+
+
 class ListenBuffers:
     def __init__(self):
         self._lock = threading.Lock()
         self._chunks: dict[str, deque] = {}
         self._touched: dict[str, float] = {}
         self._ended: dict[str, str] = {}  # why the PC stopped sending (from ClearSpeak 0.3.4)
+        self._fetched: dict[str, float] = {}  # when the listening page last asked for sound
 
     def push(self, session: str, seq: int, data: bytes) -> None:
         with self._lock:
+            now = time.time()
             q = self._chunks.setdefault(session, deque(maxlen=40))
             q.append((seq, data))
+            self._touched[session] = now
+            self._fetched.setdefault(session, now)  # the wait for a listener starts with the first sound
+            self._forget_old(now)
+
+    def abandoned(self, session: str, now: float | None = None) -> bool:
+        """The listening page stopped asking for sound (closed without pressing Stop)."""
+        with self._lock:
+            t = self._fetched.get(session)
+        return t is not None and (now or time.time()) - t > LISTEN_IDLE_S
+
+    def abandon(self, session: str, why: str) -> None:
+        """Nobody listens any more: the sound kept so far goes, the reason stays for a page that comes back."""
+        with self._lock:
+            self._chunks.pop(session, None)
+            self._fetched.pop(session, None)
+            self._ended[session] = why
             self._touched[session] = time.time()
 
     def end(self, session: str, why: str) -> None:
@@ -115,6 +154,7 @@ class ListenBuffers:
 
     def after(self, session: str, seq: int) -> tuple[int, bytes]:
         with self._lock:
+            self._fetched[session] = self._touched[session] = time.time()
             q = self._chunks.get(session) or ()
             got = [(s, d) for s, d in q if s > seq]
         if not got:
@@ -126,12 +166,17 @@ class ListenBuffers:
             self._chunks.pop(session, None)
             self._touched.pop(session, None)
             self._ended.pop(session, None)
-            # Sessions nobody stopped (the browser was closed): forgotten after an hour.
-            old = time.time() - 3600
-            for k in [k for k, t in self._touched.items() if t < old]:
-                self._chunks.pop(k, None)
-                self._touched.pop(k, None)
-                self._ended.pop(k, None)
+            self._fetched.pop(session, None)
+            self._forget_old(time.time())
+
+    def _forget_old(self, now: float) -> None:
+        """Sessions nobody stopped (the browser was closed): forgotten after an hour. Called with the lock held."""
+        old = now - 3600
+        for k in [k for k, t in self._touched.items() if t < old]:
+            self._chunks.pop(k, None)
+            self._touched.pop(k, None)
+            self._ended.pop(k, None)
+            self._fetched.pop(k, None)
 
 
 LISTEN = ListenBuffers()
@@ -195,6 +240,15 @@ def valid_token(db: Session, request: Request, text: str, check_uses: bool = Fal
     if check_uses and tok.max_uses and tok.uses >= tok.max_uses:
         raise HTTPException(409, USED_UP)
     return tok
+
+
+def _int(v, default: int) -> int:
+    """A whole number that fits the database's 64-bit column, else `default`."""
+    try:
+        n = int(v)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return n if -(2 ** 62) < n < 2 ** 62 else default
 
 
 def _log(db, request, org_id, action, target_id="", **detail):
@@ -270,12 +324,60 @@ def record_problem_change(db: Session, dev: Device, was: tuple[str, str] | None,
     """Keep a history of what a PC reported in its heartbeat: "status.problem" when a problem starts (or changes) and
     "status.cleared" when it goes away, so a person's report shows past problems with when they started and were fixed.
     Made here (server clock); a PC cannot send these types itself (see EVENT_TYPES)."""
-    if was == now_p or (was and now_p and _same_problem(was, now_p)):
+    if _alike(was, now_p):
         return
     if was is not None:
         server_event(db, dev, "status.cleared", now, {"state": was[0], "problem": was[1]})
     if now_p is not None:
         server_event(db, dev, "status.problem", now, {"state": now_p[0], "problem": now_p[1]}, 1 if was is not None else 0)
+    _RECORDED[dev.id] = now_p
+
+
+# A change in what the heartbeat reports is written to the history only once it has lasted this long (and is dated
+# from when it was first seen): a PC flips between "ok" and "attention" for a beat or two during calls, which wrote
+# hundreds of 10-second "problems" a day.
+PROBLEM_SETTLE_S = 30
+_RECORDED: dict[str, tuple[str, str] | None] = {}  # device -> the problem open in its history (None = fine)
+_PENDING: dict[str, tuple[tuple[str, str] | None, datetime]] = {}  # device -> (a different state, when first seen)
+
+
+def _alike(a: tuple[str, str] | None, b: tuple[str, str] | None) -> bool:
+    return a == b or bool(a and b and _same_problem(a, b))
+
+
+def recorded_problem(db: Session, dev_id: str) -> tuple[str, str] | None:
+    """The problem open in this PC's history (its last status.problem not yet cleared), or None."""
+    if dev_id not in _RECORDED:
+        last = db.execute(select(AgentEvent.type, AgentEvent.body).where(
+            AgentEvent.device_id == dev_id, AgentEvent.type.in_(("status.problem", "status.cleared")))
+            .order_by(AgentEvent.ts.desc()).limit(1)).first()
+        b = last.body if last and isinstance(last.body, dict) else {}
+        _RECORDED[dev_id] = (str(b.get("state") or ""), str(b.get("problem") or "")) if last and last.type == "status.problem" else None
+    return _RECORDED[dev_id]
+
+
+def close_problem(db: Session, dev: Device, when: datetime) -> None:
+    """The PC will not report again (revoked, enrolled again, or it went quiet): its open problem ends at `when`."""
+    was = recorded_problem(db, dev.id)
+    _PENDING.pop(dev.id, None)
+    if was is not None:
+        record_problem_change(db, dev, was, None, when)
+
+
+def track_problem(db: Session, dev: Device, now_p: tuple[str, str] | None, now: datetime, last_beat: datetime | None) -> None:
+    """Called with each heartbeat: writes a change to the history once it has lasted PROBLEM_SETTLE_S."""
+    if last_beat is not None and now - last_beat > timedelta(seconds=online_seconds()):
+        close_problem(db, dev, last_beat)  # it was offline: what it reported before ended when it went quiet
+    was = recorded_problem(db, dev.id)
+    if _alike(was, now_p):
+        _PENDING.pop(dev.id, None)
+        return
+    pend = _PENDING.get(dev.id)
+    if pend is None or not _alike(pend[0], now_p):
+        pend = _PENDING[dev.id] = (now_p, now)
+    if now - pend[1] >= timedelta(seconds=PROBLEM_SETTLE_S):
+        _PENDING.pop(dev.id, None)
+        record_problem_change(db, dev, was, now_p, pend[1])
 
 
 def release_kind(r: Release) -> str:
@@ -290,13 +392,19 @@ def release_for(db: Session, dev: Device, ring: str, current: str) -> Release | 
         return None
     if pin and pin.mode == "pin":
         r = db.scalar(select(Release).where(Release.org_id == dev.org_id, Release.version == pin.version))
-        return r if r and r.version != current else None
+        return r if r and version_tuple(r.version) != version_tuple(current) and release_file_ok(r) else None
     rings = {"pilot": ("pilot", "everyone"), "everyone": ("everyone",)}.get(ring, ())
     mine, best = version_tuple(current), None
     for r in db.scalars(select(Release).where(Release.org_id == dev.org_id, Release.ring.in_(rings))) if rings else ():
-        if version_tuple(r.version) > mine and (best is None or version_tuple(r.version) > version_tuple(best.version)):
+        if version_tuple(r.version) > mine and (best is None or version_tuple(r.version) > version_tuple(best.version)) and release_file_ok(r):
             best = r
     return best
+
+
+def release_file_ok(r: Release) -> bool:
+    """The release's file is still on disk. One deleted or moved was offered on every heartbeat, the download got 404,
+    and the PCs piled up update.failed events."""
+    return bool(r.path) and Path(r.path).is_file()
 
 
 def sign_release(signer, dev: Device, r: Release) -> str:
@@ -331,10 +439,22 @@ def admin_blocked(db: Session, user: User, device_code: str) -> bool:
     return bool(last and last.status == "revoked" and last.revoked_reason != REENROL_REASON)
 
 
+class ForAgents:
+    """A signer for what keeps agents running but is no licence (rules, update manifests): an Admin Server signs these
+    also in the grace days after its certificate ended (onprem.link.CERT_GRACE_DAYS); other signers as they are."""
+
+    def __init__(self, signer):
+        self._s = signer
+
+    def sign(self, data: bytes) -> bytes:
+        f = getattr(self._s, "sign_for_agents", None)
+        return f(data) if callable(f) else self._s.sign(data)
+
+
 def policy_for(db: Session, signer, dev: Device) -> tuple[str, int]:
     user, org = device_user_org(db, dev)
     data, ver = pol.effective(db, org, user.id)
-    return pol.sign(signer, org.id, user.id, dev.id, data, ver), ver
+    return pol.sign(ForAgents(signer), org.id, user.id, dev.id, data, ver), ver
 
 
 def find_or_make_user(db: Session, org_id: str, body: EnrolIn, team_id: str | None) -> User:
@@ -431,6 +551,7 @@ def register(app: FastAPI, issue) -> None:
             old.status, old.revoked_reason = "revoked", REENROL_REASON
         for d in db.scalars(select(Device).where(Device.user_id == user.id, Device.device_code == grouped, Device.status == "active")):
             d.status = "revoked"
+            close_problem(db, d, now)  # the old device id never sends another heartbeat
         db.flush()
         lic = issue(db, request, admin, user, body.device_code, tok.features, tok.days)
         org = db.get(Org, lic.org_id)
@@ -475,10 +596,9 @@ def register(app: FastAPI, issue) -> None:
             if not eid:
                 continue
             if eid not in have:
-                try:
-                    ts, seq = int(e.get("ts", 0)), int(e.get("seq", 0))
-                except (TypeError, ValueError):
-                    continue
+                # A bad time or number is kept with the server's time (and acked): skipped without an ack, the PC
+                # sent it again in every batch for ever, taking one of its 200 places.
+                ts, seq = _int(e.get("ts", 0), int(time.time() * 1000)), _int(e.get("seq", 0), 0)
                 body = e.get("body") if isinstance(e.get("body"), dict) else {}
                 db.add(AgentEvent(id=eid, org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, seq=seq,
                                   type=etype if etype in EVENT_TYPES else "other." + safe(etype, 30), ts=ts, body=body))
@@ -522,7 +642,7 @@ def register(app: FastAPI, issue) -> None:
         if live is None:
             live = AgentLive(device_id=dev.id, org_id=dev.org_id, user_id=dev.user_id)
             db.add(live)
-        was = problem_of(live.state)
+        last_beat = _aware(live.last_at)
         was_upd = (live.state or {}).get("update") if isinstance((live.state or {}).get("update"), dict) else {}
         live.last_at, live.ip, live.user_id = now, security.client_ip(request), dev.user_id
         live.state = {k: v for k, v in list(state.items())[:30] if isinstance(v, (str, int, float, bool, dict, list, type(None)))}
@@ -534,20 +654,22 @@ def register(app: FastAPI, issue) -> None:
         upd = state.get("update") if isinstance(state.get("update"), dict) else {}
         if upd.get("state") == "failed" and (was_upd.get("state") != "failed" or was_upd.get("version") != upd.get("version")):
             server_event(db, dev, "update.failed", now, {"version": str(upd.get("version") or "")[:40], "error": str(upd.get("error") or "")[:200]})
-        record_problem_change(db, dev, was, problem_of(live.state), now)
+        track_problem(db, dev, problem_of(live.state), now, last_beat)
         user, org = device_user_org(db, dev)
         data, ver = pol.effective(db, org, user.id)
+        off = access_off(db, dev, user, org)
         cmds = []
-        for c in db.scalars(select(AgentCommand).where(AgentCommand.device_id == dev.id, AgentCommand.done_at.is_(None))
-                            .order_by(AgentCommand.created_at)):
+        # No commands while access is off: they are not sent, so not marked as picked up either (the admin saw them
+        # as delivered when they never left the server).
+        for c in () if off else db.scalars(select(AgentCommand).where(AgentCommand.device_id == dev.id, AgentCommand.done_at.is_(None))
+                                           .order_by(AgentCommand.created_at)):
             if c.expires_at and _aware(c.expires_at) <= now:
                 continue
             if c.delivered_at and _aware(c.delivered_at) > now - timedelta(minutes=2):
                 continue  # sent a moment ago; give the PC time to answer
             c.delivered_at = now
             cmds.append({"id": c.id, "type": c.type, "args": c.args or {}})
-        off = access_off(db, dev, user, org)
-        out = {"server_time": int(now.timestamp()), "policy_ver": ver, "commands": [] if off else cmds, "update": None,
+        out = {"server_time": int(now.timestamp()), "policy_ver": ver, "commands": cmds, "update": None,
                "access": {"ok": not off, "reason": off}, "next_s": heartbeat_seconds()}
         if off:
             db.commit()
@@ -555,8 +677,15 @@ def register(app: FastAPI, issue) -> None:
         ring = data["settings"].get("update_ring", "everyone")
         best = release_for(db, dev, ring, str(state.get("app_version", "")))
         if best:
-            out["update"] = {"version": best.version, "sha256": best.sha256, "size": best.size, "notes": best.notes,
-                             "kind": release_kind(best), "manifest": sign_release(signer(), dev, best)}
+            try:
+                manifest = sign_release(ForAgents(signer()), dev, best)
+            except NotActivated:
+                # An Admin Server whose certificate ended: no update now, but the heartbeat (commands, access, live
+                # state) must still go through, or every PC with an update waiting looks offline and gets no sign-out.
+                manifest = ""
+            if manifest:
+                out["update"] = {"version": best.version, "sha256": best.sha256, "size": best.size, "notes": best.notes,
+                                 "kind": release_kind(best), "manifest": manifest}
         db.commit()
         return out
 
@@ -581,7 +710,9 @@ def register(app: FastAPI, issue) -> None:
         user, org = device_user_org(db, dev)
         data, _ = pol.effective(db, org, user.id)
         if data["settings"].get("recording", "never") == "never":
-            raise HTTPException(403, "Call recording is switched off for this person.")
+            # The rules say not to keep it: the PC may delete it ("complete"). A 403 here stopped the PC's whole upload
+            # queue for good (it reads any error as "offline"), also for transcripts that are still allowed.
+            return {"received": [], "complete": True, "dropped": True, "detail": "Call recording is switched off for this person."}
         if not (1 <= parts <= 10000 and 0 <= part < parts) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
             raise HTTPException(422, "Bad part numbers or checksum.")
         fmt = format if format in ("wav", "opus", "ogg", "webm") else "bin"
@@ -639,7 +770,8 @@ def register(app: FastAPI, issue) -> None:
         user, org = device_user_org(db, dev)
         data, _ = pol.effective(db, org, user.id)
         if not data["settings"].get("transcript_upload", False):
-            raise HTTPException(403, "Sending transcripts is switched off for this person.")
+            # Not kept, as the rules say; answered (not 403) so the PC drops it and its upload queue goes on.
+            return {"stored": False, "dropped": True, "detail": "Sending transcripts is switched off for this person."}
         try:
             d = json.loads(raw)
             cid = safe(str(d["call_id"]), 80)
@@ -678,12 +810,21 @@ def register(app: FastAPI, issue) -> None:
     async def listen_audio(session: str, request: Request, seq: int = 0, end: str = "", db: Session = Depends(get_db)):
         dev, raw = await verify(request, db, 256 * 1024)
         s = db.get(ListenSession, session)
-        db.commit()
         if not s or s.device_id != dev.id or s.ended_at is not None:
+            db.commit()
             return {"continue": False}
         if end:  # the PC stopped sending, and says why (the call ended, the server could not be reached...)
+            db.commit()
             LISTEN.end(session, end[:200])
             return {"continue": False}
+        if LISTEN.abandoned(session):
+            # The supervisor closed the page without pressing Stop: the agent must not keep seeing "Supervisor
+            # listening", and the sound must not pile up in memory.
+            s.ended_at = datetime.now(timezone.utc)
+            db.commit()
+            LISTEN.abandon(session, "nobody was listening any more (the listening page was closed)")
+            return {"continue": False}
+        db.commit()
         LISTEN.push(session, seq, raw)
         return {"continue": True}
 
@@ -719,4 +860,4 @@ def queue_command(db: Session, dev: Device, ctype: str, args: dict, admin: Admin
 
 
 def is_online(live: AgentLive | None) -> bool:
-    return bool(live and _aware(live.last_at) > datetime.now(timezone.utc) - timedelta(seconds=ONLINE_SECONDS))
+    return bool(live and _aware(live.last_at) > datetime.now(timezone.utc) - timedelta(seconds=online_seconds()))

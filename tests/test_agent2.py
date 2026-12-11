@@ -197,7 +197,10 @@ def test_recordings_arrive_in_parts_and_need_recording_on(world, agent):
     def url(n):
         return f"/v2/agent/recordings?call_id=c1&part={n}&parts=2&sha256={sha}&format=wav&start=1796000000000&duration_s=42"
 
-    assert agent.call("POST", url(0), blob[:half], content_type="application/octet-stream").status_code == 403, "off by default"
+    off = agent.call("POST", url(0), blob[:half], content_type="application/octet-stream").json()
+    assert off["dropped"] is True and off["complete"] is True, "off by default: the PC drops it, nothing is kept"
+    with SessionLocal() as db:
+        assert db.query(AgentFile).filter(AgentFile.kind == "recording").count() == 0
     set_policy(agent.dev, "org", {"settings": {"recording": "always"}})
     assert agent.call("POST", url(1), blob[half:], content_type="application/octet-stream").json() == {"received": [1], "complete": False}
     agent.call("POST", url(1), blob[half:], content_type="application/octet-stream")  # sent again: fine
@@ -262,7 +265,7 @@ def test_transcripts_are_masked_again_on_the_server(world, agent):
     segs = [{"speaker": "caller", "start_ms": 0, "end_ms": 900, "text": "my card is 4111 1111 1111 1111 and mail a@b.com"},
             {"speaker": "agent", "start_ms": 900, "end_ms": 1500, "text": "thank you"}]
     r = agent.call("POST", "/v2/agent/transcripts", {"call_id": "c9", "segments": segs})
-    assert r.status_code == 403 and "switched off" in r.json()["detail"], "refused while transcript_upload is off (the default)"
+    assert r.json()["dropped"] is True and "switched off" in r.json()["detail"], "not kept while transcript_upload is off (the default)"
     with SessionLocal() as db:
         assert db.query(Transcript).count() == 0
     set_policy(agent.dev, "org", {"settings": {"transcript_upload": True}})

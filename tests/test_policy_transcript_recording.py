@@ -198,11 +198,11 @@ def test_transcripts_refused_like_recordings_when_switched_off(setup):
     world, agent, owner = setup
     body = {"call_id": "c1", "segments": [{"speaker": "agent", "start_ms": 0, "end_ms": 10, "text": "hello"}]}
     r = agent.call("POST", "/v2/agent/transcripts", body)
-    assert r.status_code == 403 and r.json() == {"detail": "Sending transcripts is switched off for this person."}
+    assert r.status_code == 200 and r.json() == {"stored": False, "dropped": True, "detail": "Sending transcripts is switched off for this person."}
     set_policy(agent.dev, "org", {"settings": {"transcript_upload": True}})
     assert agent.call("POST", "/v2/agent/transcripts", body).json() == {"stored": True}
     set_policy(agent.dev, "user", {"settings": {"transcript_upload": False}})
-    assert agent.call("POST", "/v2/agent/transcripts", body).status_code == 403, "the person's own rule wins"
+    assert agent.call("POST", "/v2/agent/transcripts", body).json()["dropped"] is True, "the person's own rule wins"
     with SessionLocal() as db:
         assert db.query(Transcript).count() == 1
 

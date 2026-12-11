@@ -94,8 +94,15 @@ def short_token(lic: License, user: User, org: Org, signer, now: int | None = No
     now = int(time.time()) if now is None else now
     lend = int(_aware(lic.expires_at).timestamp())
     grace = max(1, org.grace_days or settings.agent_default_grace_days)
+    exp = now + grace * 86400
+    # An Admin Server whose certificate ends before this token would: it cannot hand out new tokens after that, so the
+    # last ones it makes run to the certificate's end plus its grace days (within the certificate's token days), and the
+    # agents do not stop 0-3 days after the certificate ends.
+    stop = signer.agents_stop_at() if callable(getattr(signer, "agents_stop_at", None)) else 0
+    if stop and getattr(signer, "cert_exp", 0) < exp:
+        exp = min(max(exp, stop), now + max(1, org.token_days or 1) * 86400)
     payload = tokens.Payload(lid=lic.id, org=lic.org_id, uid=lic.user_id, name=user.name, dev=list(lic.devices), feat=list(lic.features),
-                             iat=now, exp=min(lend, now + grace * 86400), email=user.email or "", orgname=org.name, lend=lend)
+                             iat=now, exp=min(lend, exp), email=user.email or "", orgname=org.name, lend=lend)
     return tokens.build_token(payload, signer.sign, keys.chain_of(signer))
 
 
@@ -138,6 +145,9 @@ def create_code(db: Session, admin: AdminUser, user: User, features: list[str], 
 def revoke_device(db: Session, dev: Device, reason: str) -> None:
     """The PC stops at its next check-in (or when its short token runs out): device and its license are both revoked."""
     dev.status = "revoked"
+    from .agent2.api import close_problem  # here: agent2.api imports this module
+
+    close_problem(db, dev, datetime.now(timezone.utc))  # it never sends another heartbeat to clear it
     lic = db.get(License, dev.license_id)
     if lic and lic.status == "active":
         lic.status, lic.revoked_reason = "revoked", reason or "device revoked"
