@@ -32,6 +32,9 @@
 <div class="card flush">
  <div class="list-head"><h3 class="sec-title">{% if f.q %}{{ total }} call{{ "s" if total != 1 }} mention &ldquo;{{ f.q }}&rdquo;{% else %}{{ total }} call{{ "s" if total != 1 }}{% endif %}</h3>
   <span class="small">{% if shorts %}{{ shorts }} call{{ "s" if shorts != 1 }} under {{ short_s }} s (misdials) hidden: <a href="/calls?{{ request.url.include_query_params(short=1).query }}">Show short calls</a> &middot; {% elif short %}<a href="/calls?{{ request.url.remove_query_params('short').query }}">Hide calls under {{ short_s }} s</a> &middot; {% endif %}Card numbers and phone numbers are masked in transcripts</span></div>
+ {% if tx_need %}<div style="padding:0 22px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><form method="post" action="/calls-transcribe" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">{% for k in tx_need %}<input type="hidden" name="key" value="{{ k }}">{% endfor %}<button class="sm">Transcribe {{ tx_need | length }} call{{ "s" if tx_need | length != 1 }} without a full transcript</button></form><span class="muted small">This server writes them from the recordings, one after another. Numbers are masked; nothing leaves the server.</span></div>
+ {% elif not tx_ok and tx_why and rows %}<p class="muted small" style="padding:0 22px 12px">This server could write missing transcripts from the recordings, but {{ tx_why }}.</p>{% endif %}
+ {% if tx_busy %}<script>setTimeout(function(){location.reload()},15000)</script>{% endif %}
  {% if rows %}<div class="tbl"><table class="calls-tbl stack" id="calls">
  <tr><th>When</th><th>Agent</th><th>Length</th><th>{{ "Where it was said" if f.q else "Call app and features" }}</th><th>Has</th><th></th></tr>
  {% for c in rows %}{% set href = "/calls/" ~ c.key ~ (("?q=" ~ (f.q | urlencode)) if f.q else "") %}
@@ -46,7 +49,10 @@
    {% if c.has_t %}<span class="chip feat">Transcript</span>{% endif %}
    {% if c.hold %}<span class="tag warn">Legal hold</span>{% endif %}
    {% if not c.audio and not c.uploading and not c.has_t %}<span class="none">Summary only</span>{% endif %}</div></td>
-  <td class="actions"><a class="btn alt sm" href="{{ href }}">Open</a></td>
+  <td class="actions">{% if c.tx == "running" %}<span class="tag" title="This server is writing the transcript from the recording">Transcribing&hellip;</span>
+   {% elif c.tx == "queued" %}<span class="tag">Waiting to transcribe</span>
+   {% elif c.tx %}<form method="post" action="/calls-transcribe" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ c.key }}"><input type="hidden" name="back" value="{{ back }}"><button class="{{ 'alt ' if c.tx == 'again' }}sm" title="{{ 'Write the transcript again from the recording, on this server' if c.tx == 'again' else 'No full transcript: write it from the recording, on this server' }}">{{ "Transcribe again" if c.tx == "again" else "Transcribe" }}</button></form>{% endif %}
+   <a class="btn alt sm" href="{{ href }}">Open</a></td>
  </tr>{% endfor %}</table></div>
  {% if more %}<p class="muted small" style="padding:12px 22px">{{ more }} more calls match. Narrow the filters, or export them all as CSV.</p>{% endif %}
  {% if truncated %}<p class="muted small" style="padding:0 22px 12px">Only the newest {{ "{:,}".format(scan_cap) }} calls in this period were read. Pick a shorter period, a team or an agent to see older ones.</p>{% endif %}

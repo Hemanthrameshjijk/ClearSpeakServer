@@ -231,7 +231,7 @@ def test_a_call_already_complete_is_not_loaded_again_by_every_sweep(srv, tmp_pat
 
 
 def test_two_starts_for_one_call_make_one_job(monkeypatch):
-    monkeypatch.setattr(asr, "SYNC", False)
+    monkeypatch.setattr(asr, "SYNC", True)  # the stub leaves the job "running"
     monkeypatch.setattr(asr, "run_job", lambda *a: None)
     asr.JOBS.clear()
     assert asr.start_job("c.x.y", "o", "d", "u", "y", None) is True
@@ -247,3 +247,39 @@ def test_lines_jump_to_their_place_in_the_file_that_plays():
     assert calls.play_window(two, [one, two]) == (100_000, 302_000)
     assert calls.play_window(one, [one, two]) == (0, 62_000)
     assert calls.play_window(None, []) == (0, 0)
+
+
+def test_the_calls_list_transcribes_one_call_or_all_without_a_full_transcript(srv, tmp_path, ready):  # noqa: F811
+    p = seed(srv, tmp_path)
+    _real_audio(p, tmp_path)
+    with SessionLocal() as db:
+        pol.save(db, srv["org_a"], "org", srv["org_a"], {"settings": {"recording": "always", "transcript_upload": True}}, None)
+        db.commit()
+    owner = web(srv, "a@example.com")
+    k = key(p["priya"], "call-1")
+    page = owner.get("/calls?days=7").text
+    assert "Transcribe 1 call without a full transcript" in page and f'name="key" value="{k}"' in page
+    r = owner.post("/calls-transcribe", data={"csrf": csrf(owner, "/calls"), "key": [k, "c.nope.x"], "back": "/calls?days=7"},
+                   follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/calls?days=7&msg=1%20call%20queued")
+    with SessionLocal() as db:
+        assert db.query(Transcript).filter(Transcript.call_id == "call-1").one().segments[0]["src"] == "server"
+    page = owner.get("/calls?days=7").text
+    assert "without a full transcript" not in page and "Transcribe again" in page
+    r = owner.post("/calls-transcribe", data={"csrf": csrf(owner, "/calls"), "key": k, "back": "https://elsewhere.example/"},
+                   follow_redirects=False)
+    assert r.headers["location"].startswith(f"/calls/{k}?msg=")  # never sent off the server
+
+
+def test_queued_calls_run_one_after_another(monkeypatch):
+    done = []
+    monkeypatch.setattr(asr, "SYNC", False)
+    monkeypatch.setattr(asr, "run_job", lambda key, *a: (done.append(key), asr.JOBS.pop(key, None)))
+    asr.JOBS.clear()
+    for n in range(3):
+        assert asr.start_job(f"c.d.{n}", "o", "d", "u", str(n), None)
+    for _ in range(100):
+        if len(done) == 3:
+            break
+        time.sleep(0.02)
+    assert done == ["c.d.0", "c.d.1", "c.d.2"] and not asr.JOBS

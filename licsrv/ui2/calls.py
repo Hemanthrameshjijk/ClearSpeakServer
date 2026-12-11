@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import io
 import time
+from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Request
@@ -369,7 +370,16 @@ def register(app, h) -> None:
                             headers={"Content-Disposition": f'attachment; filename="clearspeak-calls-{now.strftime("%Y%m%d")}.csv"'})
         people = sorted(((u, nm.get(u, "?")) for u in allowed if u in nm), key=lambda x: x[1].lower())
         lengths = LENGTHS if min_s in dict(LENGTHS) else LENGTHS + ((min_s, f"Over {min_s} s"),)
+        tx_ok = asr.available() and admin.role != "auditor"
+        for c in rows[:MAX_ROWS]:  # what the Transcribe button of each row shows
+            j = asr.JOBS.get(c["key"]) if c.get("call_id") else None
+            c["tx"] = ("running" if j and j["started"] else "queued" if j else
+                       "" if not (tx_ok and c["audio"] and c.get("call_id")) else
+                       "need" if asr.needs_it(c["t"].segments if c["t"] else None, [c["rec"]]) else "again")
+        tx_need = [c["key"] for c in rows[:MAX_ROWS] if c.get("tx") == "need"]
         return h.page(request, "ui2_calls.html", {
+            "tx_ok": tx_ok, "tx_need": tx_need, "tx_busy": any(c.get("tx") in ("running", "queued") for c in rows[:MAX_ROWS]),
+            "tx_why": "" if tx_ok else asr.why_not(), "back": str(request.url.path) + (f"?{request.url.query}" if request.url.query else ""),
             "_s": s, "rows": rows[:MAX_ROWS], "more": max(0, len(rows) - MAX_ROWS), "total": len(rows), "people": people,
             "teams": team_choices, "f": {"user": user, "team": team, "days": days, "has": has, "min_s": min_s, "q": needle, "since": since,
                                          "until": until, "custom": custom, "start": start.strftime("%d %b %Y"),
@@ -464,45 +474,74 @@ def register(app, h) -> None:
                 "ready": asr.available(), "why": asr.why_not(), "dir": str(asr.model_dir().resolve()),
                 "needed": asr.needs_it(segs, recs), "server": any(isinstance(g, dict) and g.get("src") == "server" for g in (segs or [])),
                 "cover": round(100 * asr.coverage(segs, recs)),
-                "running": ({"secs": int(time.time() - j["started"])} if (j := asr.JOBS.get(key)) else None),
+                "running": ({"secs": int(time.time() - (j["started"] or j["queued"])), "ahead": asr.waiting_before(key),
+                            "queued": not j["started"]} if (j := asr.JOBS.get(key)) else None),
                 "error": asr.LAST.get(key, "")}
+
+    def _back(path: str, msg: str = "", error: str = ""):
+        """Back to the page the admin came from, its filters kept."""
+        q = "&".join(f"{k}={quote(v)}" for k, v in (("msg", msg), ("error", error)) if v)
+        return RedirectResponse(path + (("&" if "?" in path else "?") + q if q else ""), status_code=303)
 
     @app.post("/calls-transcribe")
     async def call_transcribe(request: Request):
-        """Transcribes the call's recording(s) with this server's own speech-to-text model, replacing a missing or partial
-        transcript. Runs in the background; the call page refreshes itself until it is done."""
+        """Transcribes calls' recordings with this server's own speech-to-text model, replacing a missing or partial
+        transcript: one call (its page) or several (the Calls list). They wait in one queue and run one after another
+        in the background; the pages show how far it got."""
         form = await request.form()
         s, r = org_session(h, request, str(form.get("csrf", "")))
         if r:
             return r
         db, admin, _ = s
         try:
-            key = str(form.get("key", ""))
-            back = f"/calls/{key}"
-            kind, _, rest = key.partition(".")
-            dev_id, _, cid = rest.partition(".")
-            allowed = scope(db, admin)[0]
-            dev = db.get(Device, dev_id) if kind == "c" and cid else None
-            if not dev or dev.org_id != admin.org_id or admin.role == "auditor":
+            keys = [str(k) for k in form.getlist("key")][:200]
+            back = str(form.get("back", ""))
+            if not (back.startswith("/calls") and "//" not in back and "\\" not in back):
+                back = f"/calls/{keys[0]}" if len(keys) == 1 else "/calls"
+            if admin.role == "auditor" or not keys:
                 h.deny(db, "No such call, or you cannot change it.")
-            recs = db.scalars(select(AgentFile).where(AgentFile.org_id == admin.org_id, AgentFile.device_id == dev.id,
-                                                      AgentFile.kind == "recording", AgentFile.call_id == cid)).all()
-            user_id = recs[0].user_id if recs else dev.user_id
-            if user_id not in allowed:
-                h.deny(db, "No such call, or it is not one of your teams' calls.")
-            if not any(x.complete and x.fmt == "wav" for x in recs):
-                return h.go(back, error="This call has no complete recording on this server to transcribe.")
-            org = db.get(Org, admin.org_id)
-            if not pol.effective(db, org, user_id)[0].get("settings", {}).get("transcript_upload", False):
-                return h.go(back, error="Transcripts are off in this person's policy (Policies > Recording), so this server does not make one.")
             if not asr.available():
-                return h.go(back, error=f"Speech-to-text is not ready on this server: {asr.why_not()}.")
+                return _back(back, error=f"Speech-to-text is not ready on this server: {asr.why_not()}.")
+            allowed = scope(db, admin)[0]
+            org = db.get(Org, admin.org_id)
             from ..db import SessionLocal
 
-            if not asr.start_job(key, admin.org_id, dev.id, user_id, cid, SessionLocal):
-                return h.go(back, "This call is already being transcribed. The page refreshes itself.")
-            h.audit(db, request, admin, "server_transcribe_call", "device", dev.id, call_id=cid)
-            return h.go(back, "This server is transcribing the call. A 10-minute call takes about 1 to 3 minutes; the page refreshes itself.")
+            started, skipped, why = 0, 0, ""
+            for key in keys:
+                kind, _, rest = key.partition(".")
+                dev_id, _, cid = rest.partition(".")
+                dev = db.get(Device, dev_id) if kind == "c" and cid else None
+                if not dev or dev.org_id != admin.org_id:
+                    if len(keys) == 1:
+                        h.deny(db, "No such call, or you cannot change it.")
+                    skipped += 1
+                    continue
+                recs = db.scalars(select(AgentFile).where(AgentFile.org_id == admin.org_id, AgentFile.device_id == dev.id,
+                                                          AgentFile.kind == "recording", AgentFile.call_id == cid)).all()
+                user_id = recs[0].user_id if recs else dev.user_id
+                if user_id not in allowed:
+                    if len(keys) == 1:
+                        h.deny(db, "No such call, or it is not one of your teams' calls.")
+                    skipped += 1
+                    continue
+                if not any(x.complete and x.fmt == "wav" for x in recs):
+                    skipped, why = skipped + 1, "no complete recording on this server"
+                    continue
+                if not pol.effective(db, org, user_id)[0].get("settings", {}).get("transcript_upload", False):
+                    skipped, why = skipped + 1, "transcripts are off in the person's policy (Policies > Recording)"
+                    continue
+                if asr.start_job(key, admin.org_id, dev.id, user_id, cid, SessionLocal):
+                    started += 1
+                    h.audit(db, request, admin, "server_transcribe_call", "device", dev.id, call_id=cid)
+            if len(keys) == 1:
+                if started:
+                    return _back(back, "This server is transcribing the call. A 10-minute call takes about 1 to 3 minutes; the page refreshes itself.")
+                if why:
+                    return _back(back, error=f"Not transcribed: {why}.")
+                return _back(back, "This call is already being transcribed. The page refreshes itself.")
+            more = f" {skipped} skipped ({why})." if skipped and why else (f" {skipped} skipped." if skipped else "")
+            return _back(back, f"{started} call{'s' if started != 1 else ''} queued for transcription on this server; they run one after "
+                              f"another (about 1 to 3 minutes per 10-minute call).{more}")
         finally:
             db.close()
 

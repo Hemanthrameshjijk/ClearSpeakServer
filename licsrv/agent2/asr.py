@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import queue
 import math
 import os
 import threading
@@ -42,7 +43,9 @@ _lock = threading.Lock()  # one model, one call at a time
 _start_lock = threading.Lock()
 _checked: dict[str, tuple] = {}  # call key -> the complete recordings it had when the sweep found it needs nothing
 _model: dict = {}
-JOBS: dict[str, dict] = {}  # call key -> {"started": unix s}; removed when done
+JOBS: dict[str, dict] = {}  # call key -> {"queued": unix s, "started": unix s or 0}; removed when done
+_queue: "queue.Queue[tuple]" = queue.Queue()  # calls waiting: one worker transcribes them one after another
+_worker: dict = {}
 LAST: dict[str, str] = {}  # call key -> error of the last attempt (shown on the call page)
 
 
@@ -252,17 +255,36 @@ def run_job(key: str, org_id: str, dev_id: str, user_id: str, call_id: str, sess
 
 
 def start_job(key: str, org_id: str, dev_id: str, user_id: str, call_id: str, session_factory) -> bool:
-    """False when this call is already being transcribed."""
+    """Puts the call in the queue; False when it is already waiting or being transcribed."""
     with _start_lock:
         if key in JOBS:
             return False
-        JOBS[key] = {"started": time.time()}
+        JOBS[key] = {"queued": time.time(), "started": 0}
+        if not SYNC and "t" not in _worker:
+            _worker["t"] = threading.Thread(target=_work, name="asr-worker", daemon=True)
+            _worker["t"].start()
     if SYNC:
+        JOBS[key]["started"] = time.time()
         run_job(key, org_id, dev_id, user_id, call_id, session_factory)
     else:
-        threading.Thread(target=run_job, args=(key, org_id, dev_id, user_id, call_id, session_factory),
-                         name="asr-job", daemon=True).start()
+        _queue.put((key, org_id, dev_id, user_id, call_id, session_factory))
     return True
+
+
+def _work() -> None:
+    while True:
+        job = _queue.get()
+        if job[0] in JOBS:
+            JOBS[job[0]]["started"] = time.time()
+        run_job(*job)
+
+
+def waiting_before(key: str) -> int:
+    """How many calls are ahead of this one in the queue (0 when it is being transcribed)."""
+    j = JOBS.get(key)
+    if not j or j.get("started"):
+        return 0
+    return sum(1 for o in list(JOBS.values()) if o.get("queued", 0) < j["queued"])
 
 
 def due(db, now: datetime | None = None) -> list[tuple]:
@@ -316,12 +338,8 @@ def sweep_once(session_factory) -> int:
         return 0
     with session_factory() as db:
         todo = due(db)
-    for job in todo:
-        if JOBS:  # an admin's job is running: wait for the next sweep
-            break
+    for job in todo[:50]:  # the queue takes them one after another; the next sweep adds more
         start_job(*job, session_factory)
-        while job[0] in JOBS and not SYNC:
-            time.sleep(2)
     return len(todo)
 
 
