@@ -74,7 +74,14 @@ def _aware(d: datetime | None) -> datetime | None:
 
 
 def version_tuple(v: str) -> tuple:
-    return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.\-+]", v or "0")[:4])
+    """A version for comparing: four numbers ("1.4.0" and the MSI's "1.4.0.0" are the same), then a pre-release below
+    its final release ("1.5.0-rc1" < "1.5.0"). Build data after "+" is ignored. Before, tuples of different length and
+    pre-releases compared as newer, and the PCs installed the same build over and over."""
+    text = (v or "").strip().lstrip("vV").split("+", 1)[0]
+    main, _, pre = text.partition("-")
+    nums = [int(x) if x.isdigit() else 0 for x in main.split(".")[:4]]
+    nums += [0] * (4 - len(nums))
+    return (*nums, 0 if pre else 1, pre)
 
 
 # ---- masking (the PC masks first; this is the second pass) --------------------------------------------------------
@@ -291,7 +298,7 @@ def release_for(db: Session, dev: Device, ring: str, current: str) -> Release | 
         return None
     if pin and pin.mode == "pin":
         r = db.scalar(select(Release).where(Release.org_id == dev.org_id, Release.version == pin.version))
-        return r if r and r.version != current else None
+        return r if r and version_tuple(r.version) != version_tuple(current) else None
     rings = {"pilot": ("pilot", "everyone"), "everyone": ("everyone",)}.get(ring, ())
     mine, best = version_tuple(current), None
     for r in db.scalars(select(Release).where(Release.org_id == dev.org_id, Release.ring.in_(rings))) if rings else ():

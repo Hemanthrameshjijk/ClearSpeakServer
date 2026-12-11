@@ -43,3 +43,20 @@ def test_heartbeat_works_when_the_certificate_has_ended(world, agent, tmp_path, 
     r = agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"})
     assert r.status_code == 200, r.text
     assert r.json()["update"] is None and r.json()["access"]["ok"] is True
+
+
+def test_versions_compare_as_the_same_build_and_pre_releases_come_first():
+    vt = api.version_tuple
+    assert vt("1.4.0") == vt("1.4.0.0") == vt("v1.4.0") == vt("1.4.0+build7")
+    assert vt("1.5.0-rc1") < vt("1.5.0") < vt("1.5.0.1")
+    assert vt("1.4.0") < vt("1.5.0-rc1")
+    assert vt("") < vt("0.0.1")
+
+
+def test_a_release_named_like_an_msi_is_not_offered_again(world, agent, tmp_path):
+    add_release(agent.dev, tmp_path, version="1.4.0.0")
+    add_release(agent.dev, tmp_path, version="1.4.1-rc1", ring="pilot", name="rc.exe")
+    assert agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"}).json()["update"] is None
+    set_policy(agent.dev, "org", {"settings": {"update_ring": "pilot"}})
+    assert agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"}).json()["update"]["version"] == "1.4.1-rc1"
+    assert agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.1"}).json()["update"] is None, "the final is newer"
