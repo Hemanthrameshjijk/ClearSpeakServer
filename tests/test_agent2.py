@@ -227,6 +227,37 @@ def test_every_recording_file_of_a_call_is_kept(world, agent):
         assert rows[0].path != rows[1].path and rows[1].name == "c7-2.wav"
 
 
+def test_a_call_transcribed_in_parts_keeps_every_part_in_call_order(world, agent):
+    """A call recorded in two files sends two transcripts (each timed from its own file) with the same call id: the
+    second used to replace the first."""
+    set_policy(agent.dev, "org", {"settings": {"transcript_upload": True}})
+    one = [{"speaker": "agent", "start_ms": 1000, "end_ms": 3000, "text": "hello thank you for calling"},
+           {"speaker": "caller", "start_ms": 600000, "end_ms": 602000, "text": "my bill is wrong"}]
+    two = [{"speaker": "agent", "start_ms": 2000, "end_ms": 4000, "text": "anything else today"}]
+    t0 = 1796000000000
+    send = lambda segs, start: agent.call("POST", "/v2/agent/transcripts", {"call_id": "c11", "start_ms": start, "segments": segs}).json()
+    assert send(one, t0) == {"stored": True}
+    assert send(two, t0 + 2_260_000) == {"stored": True}
+    assert send(two, t0 + 2_260_000) == {"stored": True}, "the same part again changes nothing"
+    with SessionLocal() as db:
+        t = db.query(Transcript).filter(Transcript.call_id == "c11").one()
+        got = [(g["start_ms"], g["text"]) for g in t.segments]
+    assert got == [(1000, "hello thank you for calling"), (600000, "my bill is wrong"), (2_262_000, "anything else today")]
+
+
+def test_parts_from_an_older_app_are_placed_by_the_call_recordings():
+    one = [{"speaker": "agent", "start_ms": 0, "end_ms": 5000, "text": "a"}]
+    two = [{"speaker": "agent", "start_ms": 1000, "end_ms": 2000, "text": "b"}]
+    # stored before this server kept parts: one plain transcript
+    old = [{**g} for g in one]
+    merged = api.merge_transcript(old, two, 0, [1796000000000, 1796000090000])
+    assert [(g["start_ms"], g["text"]) for g in merged] == [(0, "a"), (91000, "b")]
+    alone = api.merge_transcript([], two, 0, [])
+    assert [(g["start_ms"], g["text"]) for g in alone] == [(1000, "b")]
+    nostart = api.merge_transcript(api.merge_transcript([], one, 0, []), two, 0, [])
+    assert [g["start_ms"] for g in nostart] == [0, 7000], "unknown starts: one part after the other"
+
+
 def test_transcripts_are_masked_again_on_the_server(world, agent):
     segs = [{"speaker": "caller", "start_ms": 0, "end_ms": 900, "text": "my card is 4111 1111 1111 1111 and mail a@b.com"},
             {"speaker": "agent", "start_ms": 900, "end_ms": 1500, "text": "thank you"}]

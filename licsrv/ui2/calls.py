@@ -209,6 +209,58 @@ def wave(t: Transcript | None, secs: int) -> list[dict]:
     return out
 
 
+def audio_wave(rec) -> list[dict] | None:
+    """Bars for the player from the recording itself (agent left, caller right): how loud each slice is and which side
+    spoke louder. The transcript can miss parts of a call (a part not transcribed, or sent before the server kept every
+    part), and bars drawn from it then showed silence where the audio has speech. Worked out once per recording and
+    kept in data/cache/bars; None when the file cannot be read (then the transcript's bars are used)."""
+    import array
+    import json
+    import math
+    import wave as wavmod
+    from pathlib import Path
+    if rec is None or not rec.complete or not rec.path or rec.fmt != "wav":
+        return None
+    cache = api.data_dir() / "cache" / "bars" / f"{rec.id}.json"
+    try:
+        return json.loads(cache.read_text())
+    except (OSError, ValueError):
+        pass
+    try:
+        with wavmod.open(str(Path(rec.path)), "rb") as w:
+            ch, n, width = w.getnchannels(), w.getnframes(), w.getsampwidth()
+            if width != 2 or n == 0:
+                return None
+            per = max(1, n // BARS)
+            win = max(1, min(per, w.getframerate() // 10))  # 0.1 s slices: a few per bar, not the whole file
+            looks = max(1, min(24, per // win))
+            levels = []
+            for b in range(BARS):
+                side = [0.0, 0.0]
+                for k in range(looks):
+                    w.setpos(min(n - 1, b * per + k * (per // looks)))
+                    a = array.array("h", w.readframes(win))
+                    for c in range(min(ch, 2)):
+                        x = a[c::ch][::2]
+                        if x:  # the loudest slice: a bar with any speech in it shows it
+                            side[c] = max(side[c], math.sqrt(sum(v * v for v in x) / len(x)) / 32768)
+                levels.append((side[0], side[1]))
+    except Exception:  # a damaged file (the wave module even raises a bare RuntimeError) must not break the page
+        return None
+    out = []
+    for i, (ag, ca) in enumerate(levels):
+        loud = max(ag, ca)
+        db = 20 * math.log10(loud) if loud > 0 else -120.0
+        level = min(1.0, max(0.0, (db + 55) / 45))  # -55 dBFS (silence) .. -10 dBFS (loud speech)
+        out.append({"h": round(18 + 78 * level), "who": "" if level < 0.15 else ("caller" if ca > ag else "agent")})
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(out))
+    except OSError:
+        pass
+    return out
+
+
 def call_form(db, org_id: str, device_id: str, call_id: str) -> dict | None:
     """The newest form the PC sent for this call (`call.form` events; a checked form replaces the model's), as rows of
     (label, value) for the page, or None."""
@@ -376,7 +428,7 @@ def register(app, h) -> None:
         segs.sort(key=lambda g: g["ms"])  # transcripts stored before the server sorted them
         return h.page(request, "ui2_call.html", {
             "_s": s, "c": c, "person": nm.get(c["user_id"], "?"), "pinit": initials(nm.get(c["user_id"], "?")),
-            "team": teams.get(tmap.get(c["user_id"], ""), ""), "segs": segs, "bars": wave(c["t"], c["secs"]), "q": q.strip(),
+            "team": teams.get(tmap.get(c["user_id"], ""), ""), "segs": segs, "bars": audio_wave(c["rec"]) or wave(c["t"], c["secs"]), "q": q.strip(),
             "quality": c["quality"] or {}, "pc": (dev.device_code[:9] if dev else ""), "rights": rights, "can_manage": roles.can_manage(admin),
             "can_delete": "delete" in rights and admin.role != "auditor", "pol_rec": pset.get("recording", "never"),
             "pol_tr": bool(pset.get("transcript_upload", False)), "pol_form": bool(pset.get("form_upload", False)),

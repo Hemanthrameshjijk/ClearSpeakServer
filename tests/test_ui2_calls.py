@@ -168,6 +168,26 @@ def test_a_call_recorded_in_parts_plays_the_longest_and_lists_the_others(srv, tm
     assert listing.count(f"/calls/{key(priya, 'call-1')}") >= 1 and "call-1-2" not in listing, "still one call in the list"
 
 
+def test_player_bars_come_from_the_audio_when_there_is_one(srv, tmp_path):
+    import struct
+    import wave as wavmod
+    p = seed(srv, tmp_path)
+    path = tmp_path / "real.wav"
+    with wavmod.open(str(path), "wb") as w:  # 10 s: agent speaks in the first half, caller in the second
+        w.setnchannels(2), w.setsampwidth(2), w.setframerate(1600)
+        w.writeframes(b"".join(struct.pack("<hh", 9000 if i < 8000 and i % 2 else -9000 if i < 8000 else 0,
+                                           9000 if i >= 8000 and i % 2 else -9000 if i >= 8000 else 0) for i in range(16000)))
+    with SessionLocal() as db:
+        f = db.get(AgentFile, p["rec"])
+        f.path, f.size = str(path), path.stat().st_size
+        db.commit()
+        bars = ui2_calls.audio_wave(f)
+    assert len(bars) == ui2_calls.BARS
+    assert bars[10]["who"] == "agent" and bars[-10]["who"] == "caller" and bars[10]["h"] > 80
+    owner = web(srv, "a@example.com")
+    assert 'class="caller"' in owner.get(f"/calls/{key(p['priya'], 'call-1')}").text
+
+
 def test_missing_recording_and_transcript_are_explained(srv, tmp_path):
     p = seed(srv, tmp_path)
     owner = web(srv, "a@example.com")

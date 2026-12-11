@@ -216,6 +216,42 @@ def server_event(db: Session, dev: Device, etype: str, when: datetime, body: dic
                       ts=int(when.timestamp() * 1000) + after_ms, body=body))
 
 
+def merge_transcript(old: list, new: list, t0: int, rec_starts: list[int]) -> list:
+    """A call's transcript with one more part. ClearSpeak 0.3.7 can record a call in several files and sends one
+    transcript per file, each timed from the start of its own file, all with the call's id; the server kept only the
+    last one (11 Dec: a 37 min call showed the 2 min transcript of its second file). Each part keeps its own times
+    ("rs"/"re"), a fingerprint ("ph", so the same part sent again changes nothing) and its file's start ("t0": from
+    the PC, or else the n-th recording of the call); the parts are laid out on the call's time line by those starts
+    (one after the other when a start is unknown), and the lines sorted as they were said. Pure."""
+    ph = hashlib.sha256(json.dumps([[g["speaker"], g["start_ms"], g["text"]] for g in new]).encode()).hexdigest()[:16]
+    old = [g for g in old if isinstance(g, dict)]
+    if any(g.get("ph") == ph for g in old):
+        return old
+    if old and not any("ph" in g for g in old):  # stored before parts were kept: it is part 0 as it is
+        old = [{**g, "part": 0, "ph": "", "rs": g.get("start_ms", 0), "re": g.get("end_ms", 0), "t0": 0} for g in old]
+    k = 1 + max((g.get("part", 0) for g in old), default=-1)
+    if not t0 and k < len(rec_starts):
+        t0 = rec_starts[k]
+    segs = old + [{**g, "part": k, "ph": ph, "rs": g["start_ms"], "re": g["end_ms"], "t0": t0} for g in new]
+    parts: dict[int, list] = {}
+    for g in segs:
+        parts.setdefault(g.get("part", 0), []).append(g)
+    if 0 in parts and not parts[0][0].get("t0") and rec_starts:
+        for g in parts[0]:
+            g["t0"] = rec_starts[0]
+    starts = [p[0]["t0"] for p in parts.values() if p[0].get("t0")]
+    base = min(starts) if starts else 0
+    end = 0
+    for n in sorted(parts, key=lambda n: (parts[n][0].get("t0") or float("inf"), n)):
+        p = parts[n]
+        off = p[0]["t0"] - base if p[0].get("t0") and base else end
+        for g in p:
+            g["start_ms"], g["end_ms"] = g["rs"] + off, g["re"] + off
+        end = max(end, max(g["end_ms"] for g in p) + 1000)
+    segs.sort(key=lambda g: (g["start_ms"], g["end_ms"]))
+    return segs
+
+
 def problem_of(state: dict | None) -> tuple[str, str] | None:
     """The problem a heartbeat reports, as (state, text), or None while the PC is fine."""
     st = state if isinstance(state, dict) else {}
@@ -622,13 +658,17 @@ def register(app: FastAPI, issue) -> None:
                              "conf": float(s.get("conf", 0) or 0)})
             except (TypeError, ValueError):
                 continue
-        # The PC sends each side's lines as they are transcribed, not as they were said: keep them in call order.
-        segs.sort(key=lambda g: (g["start_ms"], g["end_ms"]))
         row = db.scalar(select(Transcript).where(Transcript.device_id == dev.id, Transcript.call_id == cid))
         if row is None:
             row = Transcript(org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, call_id=cid)
             db.add(row)
-        row.lang, row.segments = str(d.get("lang", "en"))[:10], segs
+        try:
+            t0 = max(0, int(d.get("start_ms") or 0))
+        except (TypeError, ValueError):
+            t0 = 0
+        rec_starts = [r.start_ms or 0 for r in db.scalars(select(AgentFile).where(
+            AgentFile.device_id == dev.id, AgentFile.kind == "recording", AgentFile.call_id == cid).order_by(AgentFile.created_at))]
+        row.lang, row.segments = str(d.get("lang", "en"))[:10], merge_transcript(row.segments or [], segs, t0, rec_starts)
         row.text = " ".join(s["text"] for s in segs)
         db.commit()
         return {"stored": True}
