@@ -436,7 +436,7 @@ def register(app, h) -> None:
             "pol_form_on": pset.get("call_form", "agent") != "off", "form": c.get("form"), "key": key,
             "can_fill": bool(dev and dev.status == "active" and c.get("call_id")) and admin.role != "auditor", "types": pol.FORM_TYPES,
             "can_srv": bool(c.get("call_id") and c["t"] and c["t"].segments) and admin.role != "auditor",
-            "srv_model": askmodel.available(), "model_dir": str(askmodel.model_dir().resolve()), "running": ({"secs": int(time.time() - askmodel.JOBS[key]["started"])} if key in askmodel.JOBS else None), "msg": msg, "error": error})
+            "srv_model": askmodel.available(), "model_dir": str(askmodel.model_dir().resolve()), "running": ({"secs": int(time.time() - job["started"])} if (job := askmodel.JOBS.get(key)) else None), "msg": msg, "error": error})
 
     @app.post("/calls-form/fill")
     async def call_form_fill(request: Request):
