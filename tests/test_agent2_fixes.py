@@ -74,3 +74,28 @@ def test_uploads_switched_off_mid_shift_are_dropped_not_refused(world, agent):
     assert r.status_code == 200 and r.json()["complete"] is True and r.json()["dropped"] is True
     t = agent.call("POST", "/v2/agent/transcripts", {"call_id": "c21", "segments": [{"speaker": "agent", "start_ms": 0, "end_ms": 9, "text": "hi"}]})
     assert t.json() == {"stored": True}, "transcripts still allowed are kept"
+
+
+def test_a_listening_session_nobody_watches_stops_the_pc(world, agent, monkeypatch):
+    from licsrv.agent2.models import ListenSession
+    from licsrv.models import AdminUser
+
+    with SessionLocal() as db:
+        s = ListenSession(org_id=world["org_a"], device_id=agent.dev, created_by=db.query(AdminUser).first().id)
+        db.add(s)
+        db.commit()
+        sid = s.id
+    send = lambda n: agent.call("POST", f"/v2/agent/listen/{sid}?seq={n}", b"\x01\x00" * 50, content_type="application/octet-stream").json()
+    assert send(1) == {"continue": True}
+    assert api.LISTEN.after(sid, 0)[0] == 1, "the page is listening"
+    assert send(2) == {"continue": True}
+    clock = api.time.time() + api.LISTEN_IDLE_S + 5  # the page was closed without Stop
+    monkeypatch.setattr(api.time, "time", lambda: clock)
+    assert send(3) == {"continue": False}
+    assert "nobody was listening" in api.LISTEN.ended(sid)
+    with SessionLocal() as db:
+        assert db.get(ListenSession, sid).ended_at is not None
+    monkeypatch.undo()
+    assert api.LISTEN.after(sid, 0) == (0, b""), "the sound kept so far is gone"
+    assert send(4) == {"continue": False}
+    api.LISTEN.drop(sid)

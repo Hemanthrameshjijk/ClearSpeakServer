@@ -99,17 +99,40 @@ def mask(text: str) -> str:
 
 
 # ---- live listen buffers (memory only: nothing is written to disk) -------------------------------------------------
+# No browser has fetched a session's sound for this long: nobody is listening, the PC stops sending. The page asks
+# several times a second; the margin covers a browser that slows timers in a tab in the background (up to once a minute).
+LISTEN_IDLE_S = 90
+
+
 class ListenBuffers:
     def __init__(self):
         self._lock = threading.Lock()
         self._chunks: dict[str, deque] = {}
         self._touched: dict[str, float] = {}
         self._ended: dict[str, str] = {}  # why the PC stopped sending (from ClearSpeak 0.3.4)
+        self._fetched: dict[str, float] = {}  # when the listening page last asked for sound
 
     def push(self, session: str, seq: int, data: bytes) -> None:
         with self._lock:
+            now = time.time()
             q = self._chunks.setdefault(session, deque(maxlen=40))
             q.append((seq, data))
+            self._touched[session] = now
+            self._fetched.setdefault(session, now)  # the wait for a listener starts with the first sound
+            self._forget_old(now)
+
+    def abandoned(self, session: str, now: float | None = None) -> bool:
+        """The listening page stopped asking for sound (closed without pressing Stop)."""
+        with self._lock:
+            t = self._fetched.get(session)
+        return t is not None and (now or time.time()) - t > LISTEN_IDLE_S
+
+    def abandon(self, session: str, why: str) -> None:
+        """Nobody listens any more: the sound kept so far goes, the reason stays for a page that comes back."""
+        with self._lock:
+            self._chunks.pop(session, None)
+            self._fetched.pop(session, None)
+            self._ended[session] = why
             self._touched[session] = time.time()
 
     def end(self, session: str, why: str) -> None:
@@ -123,6 +146,7 @@ class ListenBuffers:
 
     def after(self, session: str, seq: int) -> tuple[int, bytes]:
         with self._lock:
+            self._fetched[session] = self._touched[session] = time.time()
             q = self._chunks.get(session) or ()
             got = [(s, d) for s, d in q if s > seq]
         if not got:
@@ -134,12 +158,17 @@ class ListenBuffers:
             self._chunks.pop(session, None)
             self._touched.pop(session, None)
             self._ended.pop(session, None)
-            # Sessions nobody stopped (the browser was closed): forgotten after an hour.
-            old = time.time() - 3600
-            for k in [k for k, t in self._touched.items() if t < old]:
-                self._chunks.pop(k, None)
-                self._touched.pop(k, None)
-                self._ended.pop(k, None)
+            self._fetched.pop(session, None)
+            self._forget_old(time.time())
+
+    def _forget_old(self, now: float) -> None:
+        """Sessions nobody stopped (the browser was closed): forgotten after an hour. Called with the lock held."""
+        old = now - 3600
+        for k in [k for k, t in self._touched.items() if t < old]:
+            self._chunks.pop(k, None)
+            self._touched.pop(k, None)
+            self._ended.pop(k, None)
+            self._fetched.pop(k, None)
 
 
 LISTEN = ListenBuffers()
@@ -696,12 +725,21 @@ def register(app: FastAPI, issue) -> None:
     async def listen_audio(session: str, request: Request, seq: int = 0, end: str = "", db: Session = Depends(get_db)):
         dev, raw = await verify(request, db, 256 * 1024)
         s = db.get(ListenSession, session)
-        db.commit()
         if not s or s.device_id != dev.id or s.ended_at is not None:
+            db.commit()
             return {"continue": False}
         if end:  # the PC stopped sending, and says why (the call ended, the server could not be reached...)
+            db.commit()
             LISTEN.end(session, end[:200])
             return {"continue": False}
+        if LISTEN.abandoned(session):
+            # The supervisor closed the page without pressing Stop: the agent must not keep seeing "Supervisor
+            # listening", and the sound must not pile up in memory.
+            s.ended_at = datetime.now(timezone.utc)
+            db.commit()
+            LISTEN.abandon(session, "nobody was listening any more (the listening page was closed)")
+            return {"continue": False}
+        db.commit()
         LISTEN.push(session, seq, raw)
         return {"continue": True}
 
