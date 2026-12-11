@@ -631,17 +631,19 @@ def register(app: FastAPI, issue) -> None:
         track_problem(db, dev, problem_of(live.state), now, last_beat)
         user, org = device_user_org(db, dev)
         data, ver = pol.effective(db, org, user.id)
+        off = access_off(db, dev, user, org)
         cmds = []
-        for c in db.scalars(select(AgentCommand).where(AgentCommand.device_id == dev.id, AgentCommand.done_at.is_(None))
-                            .order_by(AgentCommand.created_at)):
+        # No commands while access is off: they are not sent, so not marked as picked up either (the admin saw them
+        # as delivered when they never left the server).
+        for c in () if off else db.scalars(select(AgentCommand).where(AgentCommand.device_id == dev.id, AgentCommand.done_at.is_(None))
+                                           .order_by(AgentCommand.created_at)):
             if c.expires_at and _aware(c.expires_at) <= now:
                 continue
             if c.delivered_at and _aware(c.delivered_at) > now - timedelta(minutes=2):
                 continue  # sent a moment ago; give the PC time to answer
             c.delivered_at = now
             cmds.append({"id": c.id, "type": c.type, "args": c.args or {}})
-        off = access_off(db, dev, user, org)
-        out = {"server_time": int(now.timestamp()), "policy_ver": ver, "commands": [] if off else cmds, "update": None,
+        out = {"server_time": int(now.timestamp()), "policy_ver": ver, "commands": cmds, "update": None,
                "access": {"ok": not off, "reason": off}, "next_s": heartbeat_seconds()}
         if off:
             db.commit()

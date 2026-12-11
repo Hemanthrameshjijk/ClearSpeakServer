@@ -254,3 +254,18 @@ def test_a_sign_out_waiting_for_a_pc_away_a_month_is_kept(world, agent):
         left = [c.id for c in db.query(AgentCommand).filter(AgentCommand.device_id == dev.id)]
     assert left == [out] and msg not in left
     assert [c["type"] for c in agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"}).json()["commands"]] == ["sign_out"]
+
+
+def test_commands_are_not_marked_delivered_while_access_is_off(world, agent):
+    from licsrv.agent2.models import AgentCommand
+    from licsrv.models import User
+
+    with SessionLocal() as db:
+        dev = db.get(Device, agent.dev)
+        cid = api.queue_command(db, dev, "message", {"text": "hello"}, None).id
+        db.get(User, dev.user_id).active = False
+        db.commit()
+    r = agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"}).json()
+    assert r["access"]["ok"] is False and r["commands"] == []
+    with SessionLocal() as db:
+        assert db.get(AgentCommand, cid).delivered_at is None
