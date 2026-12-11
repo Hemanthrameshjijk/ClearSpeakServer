@@ -16,7 +16,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import and_, or_, select
 
-from ..agent2 import api, askmodel, policy as pol, roles
+from ..agent2 import api, askmodel, asr, policy as pol, roles
 from ..agent2.models import AgentEvent, AgentFile, Team, Transcript, UserTeam
 from ..config import settings
 from ..models import Device, Org, User
@@ -416,6 +416,7 @@ def register(app, h) -> None:
                 c["rec"] = f
         if c is None or c["user_id"] not in allowed:
             h.deny(db, "No such call, or it is not one of your teams' calls.")
+        recs_all = [c["rec"], *c.get("more_recs", [])] if c.get("rec") else []
         c = _finish(c)
         org = db.get(Org, admin.org_id)
         pset = pol.effective(db, org, c["user_id"])[0].get("settings", {}) if org else {}
@@ -435,7 +436,57 @@ def register(app, h) -> None:
             "pol_form_on": pset.get("call_form", "agent") != "off", "form": c.get("form"), "key": key,
             "can_fill": bool(dev and dev.status == "active" and c.get("call_id")) and admin.role != "auditor", "types": pol.FORM_TYPES,
             "can_srv": bool(c.get("call_id") and c["t"] and c["t"].segments) and admin.role != "auditor",
+            "asr": _asr_state(key, c, recs_all, bool(pset.get("transcript_upload", False)), admin),
             "srv_model": askmodel.available(), "model_dir": str(askmodel.model_dir().resolve()), "running": ({"secs": int(time.time() - askmodel.JOBS[key]["started"])} if key in askmodel.JOBS else None), "msg": msg, "error": error})
+
+    def _asr_state(key: str, c: dict, recs: list, pol_tr: bool, admin) -> dict:
+        """What the call page shows about transcribing this call on the server."""
+        segs = c["t"].segments if c.get("t") else None
+        return {"can": bool(c.get("call_id") and recs and pol_tr) and admin.role != "auditor",
+                "ready": asr.available(), "why": asr.why_not(), "dir": str(asr.model_dir().resolve()),
+                "needed": asr.needs_it(segs, recs), "server": any(isinstance(g, dict) and g.get("src") == "server" for g in (segs or [])),
+                "cover": round(100 * asr.coverage(segs, recs)),
+                "running": ({"secs": int(time.time() - asr.JOBS[key]["started"])} if key in asr.JOBS else None),
+                "error": asr.LAST.get(key, "")}
+
+    @app.post("/calls-transcribe")
+    async def call_transcribe(request: Request):
+        """Transcribes the call's recording(s) with this server's own speech-to-text model, replacing a missing or partial
+        transcript. Runs in the background; the call page refreshes itself until it is done."""
+        form = await request.form()
+        s, r = org_session(h, request, str(form.get("csrf", "")))
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            key = str(form.get("key", ""))
+            back = f"/calls/{key}"
+            kind, _, rest = key.partition(".")
+            dev_id, _, cid = rest.partition(".")
+            allowed = scope(db, admin)[0]
+            dev = db.get(Device, dev_id) if kind == "c" and cid else None
+            if not dev or dev.org_id != admin.org_id or admin.role == "auditor":
+                h.deny(db, "No such call, or you cannot change it.")
+            recs = db.scalars(select(AgentFile).where(AgentFile.org_id == admin.org_id, AgentFile.device_id == dev.id,
+                                                      AgentFile.kind == "recording", AgentFile.call_id == cid)).all()
+            user_id = recs[0].user_id if recs else dev.user_id
+            if user_id not in allowed:
+                h.deny(db, "No such call, or it is not one of your teams' calls.")
+            if not any(x.complete and x.fmt == "wav" for x in recs):
+                return h.go(back, error="This call has no complete recording on this server to transcribe.")
+            org = db.get(Org, admin.org_id)
+            if not pol.effective(db, org, user_id)[0].get("settings", {}).get("transcript_upload", False):
+                return h.go(back, error="Transcripts are off in this person's policy (Policies > Recording), so this server does not make one.")
+            if not asr.available():
+                return h.go(back, error=f"Speech-to-text is not ready on this server: {asr.why_not()}.")
+            from ..db import SessionLocal
+
+            if not asr.start_job(key, admin.org_id, dev.id, user_id, cid, SessionLocal):
+                return h.go(back, "This call is already being transcribed. The page refreshes itself.")
+            h.audit(db, request, admin, "server_transcribe_call", "device", dev.id, call_id=cid)
+            return h.go(back, "This server is transcribing the call. A 10-minute call takes about 1 to 3 minutes; the page refreshes itself.")
+        finally:
+            db.close()
 
     @app.post("/calls-form/fill")
     async def call_form_fill(request: Request):

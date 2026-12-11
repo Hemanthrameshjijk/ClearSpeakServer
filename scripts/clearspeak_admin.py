@@ -6,6 +6,9 @@
     python scripts/clearspeak_admin.py support-bundle <file>  a zip for ClearSpeak support: versions, link state, counts and
                                                               the last 200 audit actions (no names, emails, tokens or keys)
     python scripts/clearspeak_admin.py cleanup                runs the retention clean-up now
+    python scripts/clearspeak_admin.py asr-model [name]       downloads the speech-to-text model (default small.en, about
+                                                              480 MB) so the server transcribes calls whose transcript is
+                                                              missing or partial; then nothing else is needed
 
 Run it in the server's folder with the same settings (.env) the service uses."""
 
@@ -98,6 +101,20 @@ def main() -> None:
 
         with SessionLocal() as db:
             print(json.dumps(worker.sweep(db), indent=2))
+    elif cmd == "asr-model" and len(args) <= 2:
+        from licsrv.agent2 import asr
+
+        name = args[1] if len(args) == 2 else "small.en"
+        try:
+            from huggingface_hub import snapshot_download
+        except ImportError:
+            print("The speech-to-text package is not installed: .venv\\Scripts\\python -m pip install -r requirements-asr.txt")
+            sys.exit(1)
+        dest = asr.model_dir()
+        dest.mkdir(parents=True, exist_ok=True)
+        print(f"Downloading Systran/faster-whisper-{name} to {dest} ...")
+        snapshot_download(f"Systran/faster-whisper-{name}", local_dir=str(dest))
+        print(f"Done. {asr.why_not() or 'This server now transcribes calls whose transcript is missing or partial.'}")
     else:
         print(__doc__)
         sys.exit(2)

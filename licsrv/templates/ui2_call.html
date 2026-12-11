@@ -105,6 +105,13 @@
 <div class="card">
  <div class="card-head"><h3 class="sec-title">Transcript</h3>
  {% if segs %}<label class="search" style="margin:0"><span class="sr">Find in this call</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="find" placeholder="Find in this call" value="{{ q }}" autocomplete="off"></label>{% endif %}</div>
+ {% if asr.can %}<div class="small" style="margin:0 12px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+  {% if asr.running %}<span class="tag">Transcribing on this server&hellip; {{ asr.running.secs }} s</span><script>setTimeout(function(){location.replace(location.pathname)},5000)</script>
+  {% elif asr.ready %}<form method="post" action="/calls-transcribe" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}"><button class="{{ 'alt ' if not asr.needed }}sm" title="This server's own speech-to-text model listens to the recording (agent and caller separately) and writes the transcript again for the whole call. Numbers are masked. Nothing leaves the server.">{{ "Transcribe again on this server" if asr.server else "Transcribe on this server" }}</button></form>
+  {% endif %}
+  <span class="muted">{% if asr.server %}This transcript was made on this server from the recording.{% elif asr.needed and segs %}The PC's transcript covers only about {{ asr.cover }}% of the recording.{% if asr.ready %} This server transcribes calls like this by itself within a few minutes, or click the button.{% endif %}{% elif asr.needed %}{% if asr.ready %}This server transcribes calls with no transcript by itself within a few minutes, or click the button.{% endif %}{% endif %}{% if not asr.ready and (asr.needed or not segs) %} This server could transcribe the recording, but {{ asr.why }}.{% endif %}</span>
+  {% if asr.error %}<span class="small" style="color:var(--bad)">Last try failed: {{ asr.error }}</span>{% endif %}
+ </div>{% endif %}
  {% if segs %}<ol class="trx" id="trx">{% for g in segs %}<li data-t="{{ g.ms / 1000 }}"><span class="at">{{ g.at | mmss }}</span><span class="tag who-tag {{ 'call' if g.speaker == 'agent' else 'caller' }}">{{ "Agent" if g.speaker == "agent" else "Caller" }}</span>
   <span class="tx">{% for p in g.parts %}{{ p }}{% if not loop.last %}<span class="mk">masked</span>{% endif %}{% endfor %}</span></li>{% endfor %}</ol>
   <p class="muted small" id="nofind" hidden style="padding:8px 12px">No line has those words.</p>

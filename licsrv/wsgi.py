@@ -59,3 +59,8 @@ from .agent2 import worker as _agent2_worker  # noqa: E402
 from .db import SessionLocal as _SessionLocal  # noqa: E402
 
 _agent2_worker.start(_SessionLocal)
+
+# Speech-to-text on this server for calls whose transcript is missing or partial (only when its model is installed).
+from .agent2 import asr as _asr  # noqa: E402
+
+_asr.start_sweeper(_SessionLocal)

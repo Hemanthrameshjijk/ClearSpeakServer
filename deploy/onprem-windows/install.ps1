@@ -13,6 +13,12 @@ and uploaded files. Then open https://<Hostname>/setup and enter the activation 
 The call form model (optional, about 1.5 GB): with -FormModel <folder> (llama-server.exe, its DLLs and one .gguf), or a
 form_model folder next to this script, it is copied to <DataDir>\files\form_model, and admins can fill call forms and ask
 about a call on the call page with this server's own model. Without it, only the agents' PCs fill forms.
+
+Speech-to-text on this server (optional): the faster-whisper package is installed when it can be (a failure only warns),
+and with -AsrModel <folder> (a CTranslate2 Whisper model: model.bin, config.json, tokenizer.json, vocabulary.*), or an
+asr_model folder next to this script, the model is copied to <DataDir>\files\asr_model. The server then transcribes
+calls whose transcript is missing or partial from their recordings. Or download one later on the server with
+    .venv\Scripts\python scripts\clearspeak_admin.py asr-model
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Hostname,
@@ -23,7 +29,8 @@ param(
     [string]$DatabaseUrl = "",
     [string]$CertFile = "",
     [string]$KeyFile = "",
-    [string]$FormModel = ""
+    [string]$FormModel = "",
+    [string]$AsrModel = ""
 )
 $ErrorActionPreference = "Stop"
 $Task = "ClearSpeak Admin Server"
@@ -74,7 +81,7 @@ Stop-Server
 
 Write-Host "3/8 Copying the server to $InstallDir"
 New-Item -ItemType Directory -Force $InstallDir, $DataDir, "$DataDir\files" | Out-Null
-foreach ($item in @("licsrv", "migrations", "alembic.ini", "requirements.txt", "scripts")) {
+foreach ($item in @("licsrv", "migrations", "alembic.ini", "requirements.txt", "requirements-asr.txt", "scripts")) {
     $dst = Join-Path $InstallDir $item
     if (Test-Path $dst) { Remove-Item -Recurse -Force $dst }
     Copy-Item -Recurse (Join-Path $Repo $item) $dst
@@ -94,6 +101,15 @@ if ($FormModel) {
     Copy-Item -Recurse $FormModel $fm
 }
 
+if (-not $AsrModel -and (Test-Path (Join-Path $PSScriptRoot "asr_model"))) { $AsrModel = Join-Path $PSScriptRoot "asr_model" }
+if ($AsrModel) {
+    if (-not (Test-Path (Join-Path $AsrModel "model.bin"))) { throw "-AsrModel $AsrModel needs model.bin (a CTranslate2 Whisper model folder)." }
+    $am = Join-Path $DataDir "files\asr_model"
+    Write-Host "    Copying the speech-to-text model to $am"
+    if (Test-Path $am) { Remove-Item -Recurse -Force $am }
+    Copy-Item -Recurse $AsrModel $am
+}
+
 Write-Host "4/8 Python packages"
 $venv = Join-Path $InstallDir ".venv"
 if (-not (Test-Path "$venv\Scripts\python.exe")) { & $python -m venv $venv }
@@ -104,6 +120,15 @@ if (Test-Path $wheels) {
     & "$venv\Scripts\python.exe" -m pip install --quiet --disable-pip-version-check -r (Join-Path $InstallDir "requirements.txt")
 }
 if ($LASTEXITCODE -ne 0) { throw "pip install failed." }
+$asrReq = Join-Path $InstallDir "requirements-asr.txt"
+if (Test-Path $asrReq) {  # speech-to-text on this server: optional, so a failure here only warns
+    if (Test-Path $wheels) {
+        & "$venv\Scripts\python.exe" -m pip install --quiet --disable-pip-version-check --no-index --find-links $wheels -r $asrReq
+    } else {
+        & "$venv\Scripts\python.exe" -m pip install --quiet --disable-pip-version-check -r $asrReq
+    }
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Speech-to-text (faster-whisper) could not be installed; the server runs without it." }
+}
 
 Write-Host "5/8 Settings (.env)"
 $envFile = Join-Path $InstallDir ".env"
