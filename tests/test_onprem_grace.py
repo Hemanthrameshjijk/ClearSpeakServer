@@ -105,3 +105,88 @@ def test_rules_and_heartbeat_work_after_the_certificate_ended(world, agent, tmp_
     hb = agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"})
     assert hb.status_code == 200 and hb.json()["update"] is None
     assert api.ForAgents(world["provider"]).sign(b"x"), "the Cloud's own key signs as before"
+
+
+def _cloud_post(world):
+    from urllib.parse import urlsplit
+
+    from fastapi.testclient import TestClient
+
+    cloud = TestClient(world["app"])
+
+    def post(url, body, headers=None):
+        r = cloud.post(urlsplit(url).path, content=body, headers={"Content-Type": "application/json", **(headers or {})})
+        if r.status_code != 200:
+            raise link.LinkError(r.json().get("detail", ""))
+        return r.json()
+
+    return post
+
+
+def test_a_code_for_another_organisation_is_refused_unless_the_owner_confirms(world, server, monkeypatch):  # noqa: F811
+    from licsrv.models import User
+
+    monkeypatch.setattr(settings, "expected_public_key", world["provider"].public_key().hex())
+    make_onprem(world, "org_a")
+    make_onprem(world, "org_b")
+    signer, post = link.ServerSigner(server, []), _cloud_post(world)
+    with SessionLocal() as db:
+        link.activate(db, signer, server_code(world, "org_a"), "http://127.0.0.1:9", post=post)
+        db.add(User(org_id=world["org_a"], name="Test Agent"))
+        db.commit()
+        # The server key was made again (server.key lost in a reinstall that kept the database), and the owner pastes
+        # another organisation's code.
+        from licsrv import keys
+
+        signer = link.ServerSigner(keys.generate_provider(), list(signer.chain), signer.cert_exp, signer.status)
+        chain = list(signer.chain)
+        try:
+            link.activate(db, signer, server_code(world, "org_b"), post=post)
+            raise AssertionError("a code for another organisation must be refused")
+        except link.OrgMismatch as e:
+            assert "Nothing was changed" in str(e) and "tick the box" in str(e)
+        db.rollback()
+        assert link.get_link(db).org_id == world["org_a"] and signer.chain == chain, "still the first organisation"
+        assert link.pending_move()
+    with SessionLocal() as db:  # the owner confirms the move
+        ln = link.confirm_move(db, signer)
+        assert ln.org_id == world["org_b"] and signer.chain != chain
+        assert db.query(User).filter(User.name == "Test Agent").one().org_id == world["org_b"], "its people moved with it"
+        assert not link.pending_move()
+        try:
+            link.confirm_move(db, signer)
+            raise AssertionError("confirmed once")
+        except link.LinkError:
+            pass
+
+
+def test_setup_page_asks_before_moving_the_server(world, server, monkeypatch):  # noqa: F811
+    import re
+
+    from conftest import login
+    from licsrv import keys, service
+    from licsrv.main import create_app
+
+    monkeypatch.setattr(settings, "expected_public_key", world["provider"].public_key().hex())
+    make_onprem(world, "org_a")
+    make_onprem(world, "org_b")
+    post = _cloud_post(world)
+    with SessionLocal() as db:
+        link.activate(db, link.ServerSigner(server, []), server_code(world, "org_a"), "http://127.0.0.1:9", post=post)
+    real = link.activate
+    monkeypatch.setattr(link, "activate", lambda db, s, code, url=None: real(db, s, code, url, post=post))
+    signer = link.ServerSigner(keys.generate_provider(), [])
+    onprem = create_app(signer, mode="onprem")
+    try:
+        c = login(dict(world, app=onprem), "a")
+        token = re.search(r'name="csrf" value="([^"]+)"', c.get("/setup").text).group(1)
+        r = c.post("/setup", data={"csrf": token, "code": server_code(world, "org_b")})
+        assert r.status_code == 409 and 'name="move"' in r.text and "Nothing was changed" in r.text
+        with SessionLocal() as db:
+            assert link.get_link(db).org_id == world["org_a"]
+        r = c.post("/setup", data={"csrf": token, "code": "ignored", "move": "1"}, follow_redirects=False)
+        assert r.status_code == 303, r.text
+        with SessionLocal() as db:
+            assert link.get_link(db).org_id == world["org_b"]
+    finally:
+        service.issue_guard = None
