@@ -86,6 +86,16 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
     def login_redirect():
         return RedirectResponse("/login", status_code=303)
 
+    def same_name(db, org_id: str, name: str, but: str | None = None) -> str:
+        """A warning when another person of the organisation already has this name (still allowed: two people can share
+        a name), else "". Lists and filters show names only, so the admin should tell them apart."""
+        n = db.scalar(select(func.count()).select_from(User).where(User.org_id == org_id, func.lower(User.name) == name.strip().lower(),
+                                                                   User.id != (but or ""))) or 0
+        if not n:
+            return ""
+        return (f"{'Another person is' if n == 1 else f'{n} other people are'} already called {name.strip()}. "
+                "Add an email or employee ID so you can tell them apart in lists.")
+
     def gate(s):
         """After sign-in: a person with a temporary password may only change it."""
         if s[1].must_change_password:
@@ -575,7 +585,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
 
     # ---- users --------------------------------------------------------------------------------------------
     @app.get("/users", response_class=HTMLResponse)
-    def users_page(request: Request, msg: str = "", error: str = "", add: str = "", name: str = "", email: str = "", employee_id: str = "", org_id: str = ""):
+    def users_page(request: Request, msg: str = "", error: str = "", warn: str = "", add: str = "", name: str = "", email: str = "", employee_id: str = "", org_id: str = ""):
         s = need(request)
         if not s:
             return login_redirect()
@@ -588,7 +598,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             return RedirectResponse("/agents" + ("?" + request.url.query if request.url.query else ""), status_code=303)
         rows = db.scalars(scoped(select(User), admin, User.org_id).order_by(User.name)).all()
         orgs = db.scalars(scoped(select(Org), admin, Org.id).order_by(Org.name)).all()
-        return page(request, "users.html", {"_s": s, "users": rows, "orgs": orgs, "org_names": {o.id: o.name for o in orgs}, "msg": msg, "error": error,
+        return page(request, "users.html", {"_s": s, "users": rows, "orgs": orgs, "org_names": {o.id: o.name for o in orgs}, "msg": msg, "error": error, "warn": warn,
                                             "add_open": add == "1", "fv": {"name": name, "email": email, "employee_id": employee_id, "org_id": org_id}})
 
     @app.post("/users")
@@ -605,11 +615,12 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             security.scope_org(admin, oid)
             if not name.strip():
                 return go("/users", error="Enter a name.", **back)
+            warn = same_name(db, oid, name)
             u = User(org_id=oid, name=name.strip(), email=email.strip().lower(), employee_id=employee_id.strip())
             db.add(u)
             db.commit()
             audit(db, request, admin, "user_create", "user", u.id)
-            return go("/users", f"{u.name} added. Next, issue them a license.")
+            return go("/users", f"{u.name} added. Next, issue them a license.", warn=warn)
         finally:
             db.close()
 
@@ -679,7 +690,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         if not s:
             return login_redirect()
         db, admin, _ = s
-        created = None
+        created, warn = None, ""
         try:
             if user_id:
                 user = db.get(User, user_id)
@@ -692,6 +703,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
                 if not new_name.strip():
                     raise HTTPException(422, "Choose a person, or enter the new person's name.")
                 security.scope_org(admin, oid)
+                warn = same_name(db, oid, new_name)
                 user = created = User(org_id=oid, name=new_name.strip(), email=new_email.strip().lower(), employee_id=new_employee_id.strip())
                 db.add(user)
                 db.flush()
@@ -704,7 +716,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             db.rollback()
             db.close()
             return go("/licenses/new", error=str(e.detail), user_id=user_id)
-        return page(request, "issued.html", {"_s": s, "lic": lic, "user": user, "requested_days": days})
+        return page(request, "issued.html", {"_s": s, "lic": lic, "user": user, "requested_days": days, "same_name": warn})
 
     @app.get("/licenses/{license_id}/file", response_class=PlainTextResponse)
     def license_file(license_id: str, request: Request):
@@ -823,7 +835,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             return login_redirect()
         db, admin, _ = s
         try:
-            created = False
+            created, warn = False, ""
             if user_id:
                 user = db.get(User, user_id)
                 if not user:
@@ -835,6 +847,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
                 if not new_name.strip():
                     raise HTTPException(422, "Choose a person, or enter the new person's name.")
                 security.scope_org(admin, oid)
+                warn = same_name(db, oid, new_name)
                 user = User(org_id=oid, name=new_name.strip(), email=new_email.strip().lower(), employee_id=new_employee_id.strip())
                 db.add(user)
                 db.flush()
@@ -850,7 +863,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             db.rollback()
             db.close()
             return go("/activate", error=str(e.detail), user_id=user_id)
-        return page(request, "activation_code.html", {"_s": s, "code": code, "row": row, "user": user})
+        return page(request, "activation_code.html", {"_s": s, "code": code, "row": row, "user": user, "same_name": warn})
 
     @app.get("/devices", response_class=HTMLResponse)
     def devices_page(request: Request, msg: str = "", error: str = "", show: str = ""):

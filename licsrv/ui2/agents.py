@@ -127,7 +127,7 @@ def register(app, h) -> None:
 
     @app.get("/agents", response_class=HTMLResponse)
     def agents_page(request: Request, q: str = "", team: str = "", status: str = "", page: int = 1, export: int = 0, msg: str = "", error: str = "",
-                    add: str = "", name: str = "", email: str = "", employee_id: str = ""):
+                    warn: str = "", add: str = "", name: str = "", email: str = "", employee_id: str = ""):
         s, r = org_session(h, request, manage=True)
         if r:
             return r
@@ -160,7 +160,7 @@ def register(app, h) -> None:
             "_s": s, "rows": shown, "total": total, "page": page, "pages": pages,
             "prev_url": link(page=page - 1) if page > 1 else "", "next_url": link(page=page + 1) if page < pages else "",
             "export_url": link(export=1), "q": q, "team": team, "status": status, "team_list": teams, "statuses": STATUSES,
-            "features": feats, "short": FEATURE_SHORT, "tab_counts": tab_counts(db, org.id), "msg": msg, "error": error, "filtered": bool(keep),
+            "features": feats, "short": FEATURE_SHORT, "tab_counts": tab_counts(db, org.id), "msg": msg, "error": error, "warn": warn, "filtered": bool(keep),
             "add_open": add == "1", "fv": {"name": name, "email": email, "employee_id": employee_id}})
 
     @app.get("/agents/add", response_class=HTMLResponse)

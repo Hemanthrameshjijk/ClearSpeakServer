@@ -2,7 +2,7 @@
 {% block head %}<div class="page-head"><div><h1>People</h1><p>Agents who use ClearSpeak on their PC. They don't sign in to this website.</p></div>
 <button type="button" data-open="#add-person"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add person</button></div>{% endblock %}
 {% block body %}
-{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if warn %}<div class="note warn" role="status"><span>{{ warn }}</span></div>{% endif %}
 <div class="card flush">
 {% if users %}
  <div class="toolbar">

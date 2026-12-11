@@ -2,6 +2,7 @@
 {% block body %}
 <div class="card" style="max-width:720px">
 <div class="note ok"><span><b>Activation code for {{ user.name }}</b>. It is shown only now: copy it before leaving this page.</span></div>
+{% if same_name %}<div class="note warn"><span>{{ same_name }}</span></div>{% endif %}
 <label for="code">Activation code</label>
 <input id="code" class="mono" readonly value="{{ code }}" onclick="this.select()" style="font-size:28px;letter-spacing:.12em;width:100%;text-align:center;padding:14px">
 <div class="row" style="margin-top:12px"><button type="button" data-copy="#code">Copy code</button><a class="btn alt" href="/activate">Make another</a><a class="btn alt" href="/devices">Devices</a></div>
