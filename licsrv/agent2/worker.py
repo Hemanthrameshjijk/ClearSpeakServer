@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 
 from ..config import settings
 from . import wavmix
@@ -43,7 +43,10 @@ def sweep(db, now: datetime | None = None) -> dict:
     out["transcripts"] = db.execute(delete(Transcript).where(Transcript.created_at < now - timedelta(days=settings.keep_transcripts_days),
                                                              Transcript.call_id.not_in(held))).rowcount
     out["listen"] = db.execute(delete(ListenSession).where(ListenSession.created_at < now - timedelta(days=1))).rowcount
-    out["commands"] = db.execute(delete(AgentCommand).where(AgentCommand.created_at < now - timedelta(days=30))).rowcount
+    # Only commands that are done or expired: a sign-out never expires and must still reach a PC away for longer.
+    out["commands"] = db.execute(delete(AgentCommand).where(
+        AgentCommand.created_at < now - timedelta(days=30),
+        or_(AgentCommand.done_at.is_not(None), AgentCommand.expires_at < now))).rowcount
     db.execute(delete(AgentNonce).where(AgentNonce.seen_at < now - timedelta(hours=1)))
     db.commit()
     return out

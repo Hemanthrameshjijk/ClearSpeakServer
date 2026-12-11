@@ -230,3 +230,27 @@ def test_masking_counts_digits_not_characters():
     assert api.mask("office (555) 010-0147") == "office [masked]"
     assert api.mask("card 4111 1111 1111 1111") == "card [masked]"
     assert api.mask("mail test.user@example.com") == "mail [masked]"
+
+
+def test_a_sign_out_waiting_for_a_pc_away_a_month_is_kept(world, agent):
+    from datetime import datetime, timedelta, timezone
+
+    from licsrv.agent2 import worker
+    from licsrv.agent2.models import AgentCommand
+
+    with SessionLocal() as db:
+        dev = db.get(Device, agent.dev)
+        out = api.queue_command(db, dev, "sign_out", {}, None).id
+        msg = api.queue_command(db, dev, "message", {"text": "hi"}, None).id
+        done = api.queue_command(db, dev, "collect_logs", {}, None)
+        done.done_at = datetime.now(timezone.utc)
+        old = datetime.now(timezone.utc) - timedelta(days=31)
+        for c in db.query(AgentCommand).filter(AgentCommand.device_id == dev.id):
+            c.created_at = old
+            if c.expires_at:
+                c.expires_at = old + timedelta(hours=24)
+        db.commit()
+        worker.sweep(db)
+        left = [c.id for c in db.query(AgentCommand).filter(AgentCommand.device_id == dev.id)]
+    assert left == [out] and msg not in left
+    assert [c["type"] for c in agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"}).json()["commands"]] == ["sign_out"]
