@@ -27,6 +27,9 @@ PART_OVERLAP = 2000
 OPENING_S = 75
 QUOTE_MIN_RUN = 3
 _QUOTE = {"type": ["string", "null"], "maxLength": 200}  # about 25 words: a longer one ran past max_tokens
+# A summary with no cap used up max_tokens and cut the JSON off, which lost every other answer of the request.
+SUMMARY_MAX = 600
+DETAIL_MAX = 200
 
 
 def kind(f: dict) -> str:
@@ -186,7 +189,7 @@ def whole_body(fields: list[dict], text: str, summary: str | None = None) -> dic
     props = {}
     for f in fields:
         if is_summary(f) or is_detail(f):
-            props[f["key"]] = {"type": ["string", "null"]}
+            props[f["key"]] = {"type": ["string", "null"], "maxLength": SUMMARY_MAX if is_summary(f) else DETAIL_MAX}
         elif is_yes_no(f):  # only the proof: the answer is "yes" when the quote is found (see finish_whole)
             props[f["key"]] = {"type": "object", "properties": {"quote": _QUOTE},
                                "required": ["quote"], "additionalProperties": False}
@@ -281,11 +284,18 @@ def _clean_value(f: dict, v):
     return v
 
 
-def finish_whole(fields: list[dict], answer: dict, text: str) -> tuple[dict, dict]:
+def finish_whole(fields: list[dict], answer: dict | None, text: str) -> tuple[dict, dict]:
     """(answers, quotes). A text answer with no quote found in the call is dropped; a list answer keeps its value (a
-    reason is a judgement, its quote is only shown)."""
+    reason is a judgement, its quote is only shown). No reply (`None`: cut off or malformed) answers nothing, and a
+    yes/no question the reply left out is not sure (None), never "no": a broken reply is not proof that it did not
+    happen."""
     out, quotes = {}, {}
+    if not isinstance(answer, dict):
+        return {f["key"]: ([] if kind(f) == "multi" else None) for f in fields}, {}
     for f in fields:
+        if is_yes_no(f) and f["key"] not in answer:
+            out[f["key"]] = None
+            continue
         raw = answer.get(f["key"])
         if is_summary(f) or is_detail(f):
             out[f["key"]] = _clean_value(f, raw if not isinstance(raw, dict) else raw.get("answer"))

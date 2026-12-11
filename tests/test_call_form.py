@@ -174,9 +174,9 @@ def test_this_server_s_own_model_answers_from_the_stored_transcript(srv, tmp_pat
         return {"reason": "Billing", "ask_was_a_refund_raised": {"quote": proof},
                 "ask_why_did_they_call": {"quote": proof, "answer": "Charged twice in October"}, "summary": "null"}
 
-    def spy(fields, segments, ask):
+    def spy(fields, segments, ask, *rest):
         seen["fields"], seen["text"] = fields, askmodel.transcript_text(segments)
-        return real(fields, segments, fake_ask)
+        return real(fields, segments, fake_ask, *rest)
 
     monkeypatch.setattr(askmodel, "SYNC", True)
     monkeypatch.setattr(askmodel, "find_model", lambda: (tmp_path / "llama-server.exe", tmp_path / "Qwen3.5-2B-Q4_K_M.gguf"))
@@ -330,3 +330,69 @@ def test_first_and_last_name_questions_get_the_spelled_name():
     out = formfill.apply_rules(fields, answers, {"name": "Maria Lopez", "city": "Winter Park"})
     assert (out["first_name"], out["last_name"]) == ("Maria", "Lopez")
     assert out["notes"] == "Asked about a new package."
+
+
+def _server_fill(srv, tmp_path, monkeypatch, fake_ask, asked=None):
+    """Seeds the calls, fills call-1 on this server with `fake_ask` as the model (and the questions `asked`, each
+    (label, type, options)), and returns (owner, call key, the stored call.form bodies newest first)."""
+    from licsrv.agent2 import askmodel
+
+    p = seed(srv, tmp_path)
+    owner = web(srv, "a@example.com")
+    k = key(p["priya"], "call-1")
+    monkeypatch.setattr(askmodel, "SYNC", True)
+    monkeypatch.setattr(askmodel, "find_model", lambda: (tmp_path / "llama-server.exe", tmp_path / "Fake-Model.gguf"))
+    monkeypatch.setattr(askmodel, "ask", fake_ask)
+    fill = _filler(owner, k)
+    fill(asked)
+    return owner, k, fill
+
+
+def _filler(owner, k):
+    def fill(asked=None):
+        data = {"csrf": csrf(owner, f"/calls/{k}"), "key": k, "where": "server"}
+        if asked:
+            data.update(ask_label=[a[0] for a in asked], ask_type=[a[1] for a in asked], ask_options=[a[2] for a in asked],
+                        ask_description=["" for _ in asked])
+        owner.post("/calls-form/fill", data=data, follow_redirects=False)
+        with SessionLocal() as db:
+            evs = db.query(AgentEvent).filter(AgentEvent.type == "call.form").order_by(AgentEvent.ts.desc()).all()
+            return [e.body for e in evs]
+    return fill
+
+
+def test_a_broken_model_reply_is_not_sure_never_no(srv, tmp_path, monkeypatch):
+    from licsrv.agent2 import askmodel, formfill
+
+    otp = {"key": "otp", "label": "Was a one-time code read out?", "type": "choice", "options": ["yes", "no"]}
+    got, quotes = formfill.finish_whole([otp], None, "Agent: your code is one two three four")
+    assert got == {"otp": None} and quotes == {}, "no reply: not sure, not 'no'"
+    got, _ = formfill.finish_whole([otp], {"other": 1}, "Agent: your code is one two three four")
+    assert got["otp"] is None, "a yes/no the reply left out is not 'no'"
+    unsure = set()
+    got, _ = askmodel.answer_call([otp], [{"speaker": "agent", "start_ms": 0, "text": "your code is one two three four"}],
+                                  lambda body: None, unsure)
+    assert got == {"otp": None} and unsure == {"otp"}
+    assert formfill.whole_body([{"key": "issue_summary", "label": "Summary", "type": "text"}], "x")[
+        "response_format"]["json_schema"]["schema"]["properties"]["issue_summary"]["maxLength"] == formfill.SUMMARY_MAX
+
+    # Every reply broken: the job failed, nothing is saved as answered.
+    refund = ("Was a refund raised?", "choice", "yes, no")
+    owner, k, fill = _server_fill(srv, tmp_path, monkeypatch, lambda body: None, [refund])
+    bodies = fill()
+    assert bodies[0]["status"] == "failed" and bodies[0]["fields"] == {}
+
+    # Only the yes/no request broken: the rest is kept, the yes/no is left empty and the form needs checking.
+    def half(body):
+        props = body["response_format"]["json_schema"]["schema"]["properties"]
+        if "ask_was_a_refund_raised" in props:
+            return None
+        return {"ask_reason": {"quote": "charged twice on my october bill", "answer": "billing"}}
+
+    monkeypatch.setattr(askmodel, "ask", half)
+    bodies = fill([refund, ("Reason", "choice", "billing, other")])
+    b = bodies[0]
+    assert b["status"] == "review" and b["fields"]["ask_was_a_refund_raised"] is None and b["fields"]["ask_reason"] == "billing"
+    assert b["unsure"] == ["ask_was_a_refund_raised"] and "Was a refund raised?" in b["error"]
+    page = owner.get(f"/calls/{k}").text
+    assert "Needs checking" in page
