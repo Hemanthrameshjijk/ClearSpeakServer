@@ -392,13 +392,19 @@ def release_for(db: Session, dev: Device, ring: str, current: str) -> Release | 
         return None
     if pin and pin.mode == "pin":
         r = db.scalar(select(Release).where(Release.org_id == dev.org_id, Release.version == pin.version))
-        return r if r and version_tuple(r.version) != version_tuple(current) else None
+        return r if r and version_tuple(r.version) != version_tuple(current) and release_file_ok(r) else None
     rings = {"pilot": ("pilot", "everyone"), "everyone": ("everyone",)}.get(ring, ())
     mine, best = version_tuple(current), None
     for r in db.scalars(select(Release).where(Release.org_id == dev.org_id, Release.ring.in_(rings))) if rings else ():
-        if version_tuple(r.version) > mine and (best is None or version_tuple(r.version) > version_tuple(best.version)):
+        if version_tuple(r.version) > mine and (best is None or version_tuple(r.version) > version_tuple(best.version)) and release_file_ok(r):
             best = r
     return best
+
+
+def release_file_ok(r: Release) -> bool:
+    """The release's file is still on disk. One deleted or moved was offered on every heartbeat, the download got 404,
+    and the PCs piled up update.failed events."""
+    return bool(r.path) and Path(r.path).is_file()
 
 
 def sign_release(signer, dev: Device, r: Release) -> str:

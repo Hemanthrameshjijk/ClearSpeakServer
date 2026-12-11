@@ -282,3 +282,10 @@ def test_events_with_a_bad_time_are_kept_and_acked(world, agent):
         b1 = db.get(AgentEvent, "b1")
         assert b1.seq == 0 and abs(b1.ts - api.time.time() * 1000) < 60_000, "stored with the server's time"
         assert db.get(AgentEvent, "g3").ts == 1796000000000
+
+
+def test_a_release_whose_file_is_gone_is_not_offered(world, agent, tmp_path):
+    add_release(agent.dev, tmp_path, version="1.5.0")
+    gone = add_release(agent.dev, tmp_path, version="1.6.0", name="newer.exe")
+    gone.unlink()
+    assert agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"}).json()["update"]["version"] == "1.5.0"
