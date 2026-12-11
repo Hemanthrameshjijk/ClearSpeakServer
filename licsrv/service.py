@@ -31,7 +31,14 @@ def new_temp_password() -> str:
 
 
 def seats_used(db: Session, org_id: str) -> int:
-    return db.scalar(select(func.count()).select_from(License).where(License.org_id == org_id, License.status == "active")) or 0
+    """Licences holding a seat now: active and not past their end date (an ended licence frees its seat)."""
+    return db.scalar(select(func.count()).select_from(License).where(License.org_id == org_id, License.status == "active",
+                                                                     License.expires_at > datetime.now(timezone.utc))) or 0
+
+
+def _renew_where() -> str:
+    """Where the owner renews or adds seats: an Admin Server has no Billing page (its plan comes from ClearSpeak Cloud)."""
+    return "the Plan and licence page" if mode == "onprem" else "the Billing page"
 
 
 def unlimited_seats() -> bool:
@@ -155,15 +162,16 @@ def check_can_issue(db: Session, org: Org, features: list[str], days: int, repla
     until = aware(org.paid_until)
     now = datetime.now(timezone.utc)
     if not until or until <= now:
-        raise HTTPException(402, "The subscription has ended. Renew it on the Billing page.")
+        raise HTTPException(402, f"The subscription has ended. Renew it on {_renew_where()}.")
     allowed = set(org.features or tokens.FEATURES)
     bad = sorted(set(features) - allowed)
     if bad:
         raise HTTPException(403, f"Your plan does not include: {', '.join(bad)}.")
-    used = seats_used(db, org.id) - (1 if replacing is not None and replacing.status == "active" else 0)
+    in_date = replacing is not None and replacing.status == "active" and aware(replacing.expires_at) > now
+    used = seats_used(db, org.id) - (1 if in_date else 0)
     seats = seats_now(org)
     if used >= seats and not unlimited_seats():
-        raise HTTPException(402, f"All {seats} seats are in use. Add seats on the Billing page or revoke a license.")
+        raise HTTPException(402, f"All {seats} seats are in use. Add seats on {_renew_where()} or revoke a license.")
     if issue_guard is not None:
         days = min(days, org.token_days or days)  # an Admin Server's certificate caps every license's length
     return max(1, min(days, int((until - now).total_seconds() // 86400)))

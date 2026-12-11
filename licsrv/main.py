@@ -168,11 +168,15 @@ def create_app(signer: KeyProvider, create_tables: bool = False, gateway=None, m
             raise HTTPException(422, f"features must be a non-empty subset of {list(tokens.FEATURES)}.")
         if not user.active:
             raise HTTPException(409, "That user is switched off.")
-        days = service.check_can_issue(db, db.get(Org, user.org_id), feats, days, replacing)
         try:
             devs = tokens.parse_device_code(device_code)
         except tokens.DeviceCodeError as e:
             raise HTTPException(422, str(e)) from None
+        # A new licence for a PC this person already holds one for replaces it (an activation code used again on the
+        # same PC, a second licence issued by hand): the old one stops holding a seat.
+        same = [] if replacing is not None else list(db.scalars(select(License).where(
+            License.user_id == user.id, License.status == "active", License.device_code == _group("".join(devs)))))
+        days = service.check_can_issue(db, db.get(Org, user.org_id), feats, days, replacing or (same[0] if same else None))
         now = int(time.time())
         lid = new_id()
         org = db.get(Org, user.org_id)
@@ -183,6 +187,8 @@ def create_app(signer: KeyProvider, create_tables: bool = False, gateway=None, m
                       devices=devs, features=feats, issued_at=datetime.fromtimestamp(now, timezone.utc),
                       expires_at=datetime.fromtimestamp(now + days * 86400, timezone.utc), issued_by=admin.id, token=token)
         db.add(lic)
+        for old in same:
+            old.status, old.replaced_by = "replaced", lid
         db.commit()
         return lic
 
