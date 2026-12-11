@@ -41,4 +41,4 @@ def test_an_admin_server_does_not_send_people_to_a_billing_page(world, monkeypat
         org.paid_until = datetime.now(timezone.utc) - timedelta(days=1)
         with pytest.raises(HTTPException) as e:
             service.check_can_issue(db, org, ["nc"], 30)
-    assert "Plan page" in e.value.detail and "Billing" not in e.value.detail
+    assert "Plan and licence page" in e.value.detail and "Billing" not in e.value.detail
