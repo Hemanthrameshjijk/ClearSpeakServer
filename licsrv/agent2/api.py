@@ -830,4 +830,4 @@ def queue_command(db: Session, dev: Device, ctype: str, args: dict, admin: Admin
 
 
 def is_online(live: AgentLive | None) -> bool:
-    return bool(live and _aware(live.last_at) > datetime.now(timezone.utc) - timedelta(seconds=ONLINE_SECONDS))
+    return bool(live and _aware(live.last_at) > datetime.now(timezone.utc) - timedelta(seconds=online_seconds()))

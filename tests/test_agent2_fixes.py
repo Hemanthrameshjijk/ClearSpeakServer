@@ -175,3 +175,15 @@ def test_a_problem_ends_when_the_pc_went_quiet_or_was_replaced(world, agent, mon
         agent_api.revoke_device(db, db.get(Device, again.dev), "left the company")
         db.commit()
     assert [t for t, _ in _status_events(again.dev)] == ["status.problem", "status.cleared"]
+
+
+def test_a_pc_on_a_slow_heartbeat_stays_online_between_beats(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from licsrv.agent2.models import AgentLive
+
+    monkeypatch.setenv("LICSRV_HEARTBEAT_S", "120")
+    live = AgentLive(device_id="d", org_id="o", user_id="u", last_at=datetime.now(timezone.utc) - timedelta(seconds=110))
+    assert api.online_seconds() == 360 and api.is_online(live)
+    monkeypatch.delenv("LICSRV_HEARTBEAT_S")
+    assert api.online_seconds() == api.ONLINE_SECONDS and not api.is_online(live)
