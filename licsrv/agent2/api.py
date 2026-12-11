@@ -94,7 +94,9 @@ def version_tuple(v: str) -> tuple:
 _MASKS = [
     re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"),  # emails
     re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)"),  # card numbers, 12-digit ids, long numbers
-    re.compile(r"(?<!\d)\+?\d[\d -]{8,}\d(?!\d)"),  # phone numbers
+    # Phone numbers: 10 or more digits, at most two separators between groups (as the app counts them). Counting
+    # characters masked dates ("2026-12-15") and short lists of numbers.
+    re.compile(r"(?<!\d)\+?\(?\d(?:[ .()-]{0,2}\d){9,}(?!\d)"),
 ]
 
 

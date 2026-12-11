@@ -221,3 +221,12 @@ def test_clean_up_removes_part_files_of_unfinished_recordings(world, agent):
     assert not expired.exists() and not orphan.exists(), "the row went, or there never was one"
     assert uploading.exists() and fresh.exists(), "a recording still arriving keeps its parts"
     assert out["parts"] == 1
+
+
+def test_masking_counts_digits_not_characters():
+    assert api.mask("install on 2026-12-15 please") == "install on 2026-12-15 please"
+    assert api.mask("ticket 12 34 56 78") == "ticket 12 34 56 78"
+    assert api.mask("call me on +91 98765 43210 today") == "call me on [masked] today"
+    assert api.mask("office (555) 010-0147") == "office [masked]"
+    assert api.mask("card 4111 1111 1111 1111") == "card [masked]"
+    assert api.mask("mail test.user@example.com") == "mail [masked]"
