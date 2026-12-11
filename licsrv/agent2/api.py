@@ -800,8 +800,11 @@ def register(app: FastAPI, issue) -> None:
             t0 = 0
         rec_starts = [r.start_ms or 0 for r in db.scalars(select(AgentFile).where(
             AgentFile.device_id == dev.id, AgentFile.kind == "recording", AgentFile.call_id == cid).order_by(AgentFile.created_at))]
+        if any(isinstance(g, dict) and g.get("src") == "server" for g in (row.segments or [])):
+            db.commit()  # this server already transcribed the whole call from its recordings (asr.py): a late part
+            return {"stored": True}  # from the PC would only repeat lines; the PC may delete its copy
         row.lang, row.segments = str(d.get("lang", "en"))[:10], merge_transcript(row.segments or [], segs, t0, rec_starts)
-        row.text = " ".join(s["text"] for s in segs)
+        row.text = " ".join(str(g.get("text", "")) for g in row.segments)  # every part, for search
         db.commit()
         return {"stored": True}
 

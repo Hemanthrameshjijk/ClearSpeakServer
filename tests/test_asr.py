@@ -159,3 +159,27 @@ def test_a_broken_file_is_reported_not_raised(srv, tmp_path, ready):  # noqa: F8
     asr.start_job(k, srv["org_a"], p["priya"]["dev"], p["priya"]["uid"], "call-1", SessionLocal)
     assert k not in asr.JOBS and asr.LAST[k]
     assert time.time() - asr._tried()[k] < 60
+
+
+def test_a_late_pc_transcript_does_not_repeat_the_server_s_lines(srv, tmp_path, ready):  # noqa: F811
+    from test_agent2 import Agent, make_token
+
+    with SessionLocal() as db:
+        pol.save(db, srv["org_a"], "org", srv["org_a"], {"settings": {"recording": "always", "transcript_upload": True}}, None)
+        db.commit()
+    monkey_dir = tmp_path
+    a = Agent(srv["app"])
+    assert a.enrol(make_token(srv)).status_code == 200
+    first = a.call("POST", "/v2/agent/transcripts", {"call_id": "c9", "segments": [{"speaker": "agent", "start_ms": 0, "end_ms": 900, "text": "part one"}]})
+    assert first.status_code == 200
+    second = a.call("POST", "/v2/agent/transcripts", {"call_id": "c9", "segments": [{"speaker": "caller", "start_ms": 0, "end_ms": 900, "text": "part two"}]})
+    assert second.json()["stored"] is True
+    with SessionLocal() as db:
+        t = db.query(Transcript).filter(Transcript.call_id == "c9").one()
+        assert "part one" in t.text and "part two" in t.text  # search finds every part
+        t.segments = [{"speaker": "agent", "start_ms": 0, "end_ms": 900, "text": "made here", "src": "server"}]
+        db.commit()
+    assert a.call("POST", "/v2/agent/transcripts", {"call_id": "c9", "segments": [{"speaker": "agent", "start_ms": 0, "end_ms": 900, "text": "late"}]}).json()["stored"]
+    with SessionLocal() as db:
+        assert [g["text"] for g in db.query(Transcript).filter(Transcript.call_id == "c9").one().segments] == ["made here"]
+    assert monkey_dir
