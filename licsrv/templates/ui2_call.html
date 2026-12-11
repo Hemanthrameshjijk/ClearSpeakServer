@@ -55,6 +55,15 @@
   <div class="seg" id="ch" role="group" aria-label="Channels"><button type="button" class="on" data-v="both">Both</button><button type="button" data-v="agent">Agent</button><button type="button" data-v="caller">Caller</button></div>
   <div class="seg" id="sp" role="group" aria-label="Speed">{% for v in ["0.75", "1", "1.25", "1.5"] %}<button type="button" data-v="{{ v }}" class="{{ 'on' if v == '1' }}">{{ v }}&times;</button>{% endfor %}</div>
  </div>
+{% if c.more_recs %}
+ <div class="small" style="margin-top:10px"><b>This call was recorded in {{ c.more_recs | length + 1 }} parts.</b> The longest plays above; the others:
+  {% for r in c.more_recs %}<div style="display:flex;gap:10px;align-items:center;margin-top:6px">
+   <span class="muted">Part {{ loop.index + 1 }}{% if r.duration_s %} · {{ r.duration_s | mmss }}{% endif %}</span>
+   {% if r.complete %}<audio controls preload="none" src="/recordings/{{ r.id }}/audio" style="height:32px;flex:1"></audio>
+   {% if "download" in rights %}<a href="/recordings/{{ r.id }}/audio?download=1">Download</a>{% endif %}
+   {% else %}<span class="muted">still arriving ({{ r.parts | length }} of {{ r.parts_total }} parts)</span>{% endif %}
+  </div>{% endfor %}</div>
+{% endif %}
 {% elif c.audio %}
  <div class="missing"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><div><b>A recording is kept for this call</b><span class="muted">You do not have the right to listen to recordings. The owner can give it on Admins and teams.</span></div></div>
 {% elif c.uploading %}

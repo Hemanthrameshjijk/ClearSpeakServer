@@ -61,7 +61,17 @@ def call_key(device_id: str, call_id: str, event_id: str = "", rec_id: str = "")
 
 def _new_call(device_id: str, call_id: str, user_id: str) -> dict:
     return {"device_id": device_id, "call_id": call_id, "user_id": user_id, "event_id": "", "summary": None, "quality": None,
-            "summary_ts": 0, "rec": None, "t": None}
+            "summary_ts": 0, "rec": None, "more_recs": [], "t": None}
+
+
+def main_recording(recs: list) -> tuple:
+    """A call with several recording files (ClearSpeak 0.3.7 starts a new one after a pause): the longest complete one
+    plays in the player, the others are listed under it in the order they were recorded."""
+    if not recs:
+        return None, []
+    done = [r for r in recs if r.complete]
+    main = max(done, key=lambda r: (r.size or 0)) if done else recs[0]
+    return main, [r for r in recs if r is not main]
 
 
 def _finish(c: dict) -> dict:
@@ -142,7 +152,10 @@ def gather(db, org_id: str, allowed: set[str], start_ms: int, end_ms: int, cap: 
         q = q.where(AgentFile.user_id.in_(allowed))
     for f in db.scalars(q):
         if f.user_id in allowed:
-            slot(f.device_id, f.call_id, f.user_id, ("r", f.id))["rec"] = f
+            c = slot(f.device_id, f.call_id, f.user_id, ("r", f.id))
+            old = c["rec"]
+            if old is None or (f.complete and (not old.complete or (f.size or 0) > (old.size or 0))):
+                c["rec"] = f
     q = select(Transcript).where(Transcript.org_id == org_id, Transcript.created_at >= lo_dt, Transcript.created_at < hi_dt)
     if few:
         q = q.where(Transcript.user_id.in_(allowed))
@@ -325,8 +338,10 @@ def register(app, h) -> None:
                     c["summary"], c["summary_ts"], c["event_id"] = e.body or {}, e.ts, e.id
                 else:
                     c["quality"] = e.body or {}
-            c["rec"] = db.scalar(select(AgentFile).where(AgentFile.org_id == admin.org_id, AgentFile.device_id == dev,
-                                                         AgentFile.kind == "recording", AgentFile.call_id == cid))
+            recs = db.scalars(select(AgentFile).where(AgentFile.org_id == admin.org_id, AgentFile.device_id == dev,
+                                                      AgentFile.kind == "recording", AgentFile.call_id == cid)
+                              .order_by(AgentFile.start_ms, AgentFile.created_at)).all()
+            c["rec"], c["more_recs"] = main_recording(recs)
             c["t"] = db.scalar(select(Transcript).where(Transcript.org_id == admin.org_id, Transcript.device_id == dev,
                                                         Transcript.call_id == cid))
             c["form"] = call_form(db, admin.org_id, dev, cid)

@@ -207,6 +207,26 @@ def test_recordings_arrive_in_parts_and_need_recording_on(world, agent):
         assert open(f.path, "rb").read() == blob and f.duration_s == 42
 
 
+def test_every_recording_file_of_a_call_is_kept(world, agent):
+    """A call recorded in two files (0.3.7 starts a new file after a pause): the second used to be answered "complete"
+    without being saved, and the PC deleted it."""
+    set_policy(agent.dev, "org", {"settings": {"recording": "always"}})
+    first, second = b"RIFF" + b"a" * 4000, b"RIFF" + b"b" * 9000
+
+    def send(blob, start):
+        sha = hashlib.sha256(blob).hexdigest()
+        return agent.call("POST", f"/v2/agent/recordings?call_id=c7&part=0&parts=1&sha256={sha}&format=wav&start={start}&duration_s=60",
+                          blob, content_type="application/octet-stream").json()
+
+    assert send(first, 1796000000000)["complete"] is True
+    assert send(second, 1796000090000)["complete"] is True
+    assert send(second, 1796000090000)["complete"] is True, "the same file again: already here, nothing new"
+    with SessionLocal() as db:
+        rows = db.query(AgentFile).filter(AgentFile.kind == "recording", AgentFile.call_id == "c7").order_by(AgentFile.created_at).all()
+        assert [open(r.path, "rb").read() for r in rows] == [first, second]
+        assert rows[0].path != rows[1].path and rows[1].name == "c7-2.wav"
+
+
 def test_transcripts_are_masked_again_on_the_server(world, agent):
     segs = [{"speaker": "caller", "start_ms": 0, "end_ms": 900, "text": "my card is 4111 1111 1111 1111 and mail a@b.com"},
             {"speaker": "agent", "start_ms": 900, "end_ms": 1500, "text": "thank you"}]

@@ -550,10 +550,17 @@ def register(app: FastAPI, issue) -> None:
             raise HTTPException(422, "Bad part numbers or checksum.")
         fmt = format if format in ("wav", "opus", "ogg", "webm") else "bin"
         cid = safe(call_id, 80)
-        row = db.scalar(select(AgentFile).where(AgentFile.device_id == dev.id, AgentFile.kind == "recording", AgentFile.call_id == cid))
+        # A call can have several recording files (ClearSpeak 0.3.7 starts a new one after a pause in the call), all with
+        # the call's id: each file is its own row, told apart by its checksum. Before, a second file found the first
+        # one complete and was answered "complete" unsaved, and the PC deleted it (10 Dec: 45 min of one call lost).
+        rows = db.scalars(select(AgentFile).where(AgentFile.device_id == dev.id, AgentFile.kind == "recording",
+                                                  AgentFile.call_id == cid).order_by(AgentFile.created_at)).all()
+        row = next((r for r in rows if r.sha256 == sha256), None) or next((r for r in rows if not r.complete), None)
         if row is None:
+            n = len(rows)
             row = AgentFile(org_id=dev.org_id, device_id=dev.id, user_id=dev.user_id, kind="recording", call_id=cid, fmt=fmt,
-                            sha256=sha256, parts_total=parts, parts=[], start_ms=start, duration_s=max(0, duration_s), name=f"{cid}.{fmt}")
+                            sha256=sha256, parts_total=parts, parts=[], start_ms=start, duration_s=max(0, duration_s),
+                            name=f"{cid}-{n + 1}.{fmt}" if n else f"{cid}.{fmt}")
             db.add(row)
             db.flush()
         if row.complete:
@@ -570,7 +577,7 @@ def register(app: FastAPI, issue) -> None:
             when = datetime.fromtimestamp(start / 1000, timezone.utc) if start else datetime.now(timezone.utc)
             folder = data_dir() / "recordings" / safe(dev.org_id) / when.strftime("%Y/%m/%d")
             folder.mkdir(parents=True, exist_ok=True)
-            final = folder / f"{safe(dev.id, 36)}_{cid}.{fmt}"
+            final = folder / f"{safe(dev.id, 36)}_{safe(row.name.rsplit('.', 1)[0], 90)}.{fmt}"
             h = hashlib.sha256()
             with final.open("wb") as out:
                 for n in range(parts):

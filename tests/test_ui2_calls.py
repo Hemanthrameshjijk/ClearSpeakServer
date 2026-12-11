@@ -147,6 +147,27 @@ def test_call_detail_player_transcript_and_facts(srv, tmp_path):
         assert db.query(AuditLog).filter(AuditLog.action == "recording_play").count() == 1
 
 
+def test_a_call_recorded_in_parts_plays_the_longest_and_lists_the_others(srv, tmp_path):
+    p = seed(srv, tmp_path)
+    priya = p["priya"]
+    long_wav = tmp_path / "c1b.wav"
+    long_wav.write_bytes(BLOB * 3)
+    with SessionLocal() as db:
+        first = db.get(AgentFile, p["rec"])
+        more = AgentFile(org_id=first.org_id, device_id=first.device_id, user_id=first.user_id, kind="recording", call_id="call-1",
+                         fmt="wav", path=str(long_wav), size=len(BLOB) * 3, complete=True, start_ms=first.start_ms + 90_000,
+                         duration_s=900, name="call-1-2.wav")
+        db.add(more)
+        db.commit()
+        more_id = more.id
+    owner = web(srv, "a@example.com")
+    page = owner.get(f"/calls/{key(priya, 'call-1')}").text
+    assert f'id="au" preload="metadata" src="/recordings/{more_id}/audio"' in page, "the longest part plays in the player"
+    assert "recorded in 2 parts" in page and f'src="/recordings/{p["rec"]}/audio"' in page
+    listing = owner.get("/calls").text
+    assert listing.count(f"/calls/{key(priya, 'call-1')}") >= 1 and "call-1-2" not in listing, "still one call in the list"
+
+
 def test_missing_recording_and_transcript_are_explained(srv, tmp_path):
     p = seed(srv, tmp_path)
     owner = web(srv, "a@example.com")
