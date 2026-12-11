@@ -19,10 +19,13 @@ from ..agent2 import api, problems, roles
 from ..agent2.models import AgentEvent, AgentFile, AgentLive, Team, UserTeam
 from ..config import settings
 from ..models import CloudLink, Device, License, User
-from .common import initials
+from .common import initials, local_dt
 
 ATTENTION_DOSE = 80  # hearing dose (% of the daily limit) from which a person is listed under Needs attention
 SOON_DAYS = 14  # licences ending within this many days are listed
+SHORT_CALL_S = 15  # calls shorter than this are left out (as agent2.web.SHORT_CALL_S)
+DISK_WARN_PCT = 85  # the disk bar turns orange (as the Alerts page's "Disk almost full"), and red from DISK_FULL_PCT
+DISK_FULL_PCT = 95
 
 
 def _aware(d):
@@ -98,14 +101,16 @@ def _calls(db, org_id, allowed, member, tz, since_ms, today_ms):
                 except (TypeError, ValueError):
                     pass
             continue
-        hour = datetime.fromtimestamp(e.ts / 1000, timezone.utc).astimezone(tz).hour
-        if e.ts < today_ms:
-            past_h[hour] += 1
-            continue
         try:
             secs = max(0.0, float(b.get("duration_s") or 0))
         except (TypeError, ValueError):
             secs = 0.0
+        if secs < SHORT_CALL_S:  # a misdial: not a call in the counts and averages (as on Reports)
+            continue
+        hour = datetime.fromtimestamp(e.ts / 1000, timezone.utc).astimezone(tz).hour
+        if e.ts < today_ms:
+            past_h[hour] += 1
+            continue
         today_h[hour] += 1
         calls_today += 1
         secs_today += secs
@@ -129,7 +134,7 @@ def _calls(db, org_id, allowed, member, tz, since_ms, today_ms):
 
 def build(db, admin, now: datetime | None = None) -> dict:
     """Everything the Overview shows, for this sign-in's scope (a Supervisor: their teams only)."""
-    now_local = (now or datetime.now(timezone.utc)).astimezone()  # the Admin Server's own time zone = the site's
+    now_local = local_dt(now or datetime.now(timezone.utc))  # the Admin Server's own time zone = the site's
     now_utc = now_local.astimezone(timezone.utc)
     tz = now_local.tzinfo
     org_id = admin.org_id
@@ -248,15 +253,20 @@ def build(db, admin, now: datetime | None = None) -> dict:
             p = Path(settings.data_dir)
             if p.exists():
                 u = shutil.disk_usage(p)
-                disk = {"total": u.total, "free": u.free}
+                disk = {"total": u.total, "free": u.free, "used": u.used}
         except OSError:
             disk = None
         link = db.get(CloudLink, 1)
         cert = _aware(link.cert_exp) if link else None
         checkin = _aware(link.last_checkin_at) if link else None
         server = {"stored": size(stored), "recordings": size(files.get("recording", 0)), "logs": size(files.get("log", 0)),
-                  "disk": ({"total": size(disk["total"]), "free": size(disk["free"]), "pct": max(1 if stored else 0, round(100 * stored / disk["total"]))}
+                  # The bar is how full the disk is (everything on it, not only ClearSpeak's files), coloured by fullness.
+                  "disk": ({"total": size(disk["total"]), "free": size(disk["free"]), "pct": round(100 * disk["used"] / disk["total"]),
+                            "ours": max(1 if stored else 0, round(100 * stored / disk["total"])),
+                            "level": "bad" if 100 * disk["used"] / disk["total"] >= DISK_FULL_PCT else
+                                     ("warn" if 100 * disk["used"] / disk["total"] >= DISK_WARN_PCT else "ok")}
                            if disk and disk["total"] else None),
+                  "checkin_hours": settings.server_checkin_hours,
                   "keep_rec": settings.keep_recordings_days, "keep_tr": settings.keep_transcripts_days,
                   "cert": cert.astimezone(tz) if cert else None, "cert_days": (cert - now_utc).days if cert else None,
                   "cert_ok": bool(cert and cert > now_utc),

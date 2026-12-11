@@ -24,7 +24,7 @@ from ..agent2.models import AgentEvent, AgentFile, Release, Transcript
 from ..config import settings
 from ..models import CloudLink, Org
 from ..onprem.link import VERSION
-from .common import org_session
+from .common import local_dt, org_session
 
 STARTED = datetime.now(timezone.utc)  # when this server process started (the module loads at start)
 
@@ -95,7 +95,7 @@ def _certificate(path: Path) -> dict | None:
 def register(app, h) -> None:
     onprem = app.state.mode == "onprem"
     # A stored time (UTC; SQLite gives it back without a zone) in this server's own time zone.
-    h.templates.env.filters["local_time"] = lambda d, fmt="%d %b %Y, %H:%M": _aware(d).astimezone().strftime(fmt) if d else "-"
+    h.templates.env.filters["local_time"] = lambda d, fmt="%d %b %Y, %H:%M": local_dt(d).strftime(fmt) if d else "-"
 
     # ---- Settings --------------------------------------------------------------------------------------------------
     @app.get("/settings", response_class=HTMLResponse)

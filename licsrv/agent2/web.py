@@ -91,6 +91,8 @@ def register(app: FastAPI, h) -> None:
     h.templates.env.filters["ms_utc"] = lambda ms: datetime.fromtimestamp((ms or 0) / 1000, timezone.utc).strftime("%d %b %Y, %H:%M:%S")
     h.templates.env.filters["ms_local"] = lambda ms: common.local_ms(ms).strftime("%d %b %Y, %H:%M:%S")
     h.templates.env.filters["ms_local_hm"] = lambda ms: common.local_ms(ms).strftime("%H:%M")
+    h.templates.env.filters["ends_in"] = common.ends_in
+    h.templates.env.filters["hours_until"] = lambda d: ((_aware(d) - datetime.now(timezone.utc)).total_seconds() / 3600) if d else 1e9
     h.templates.env.filters["mmss"] = lambda s: f"{int(s or 0) // 60}:{int(s or 0) % 60:02d}"
 
     def org_session(request: Request, csrf: str | None = None, manage: bool = False):

@@ -34,8 +34,8 @@ def test_days_are_cut_at_midnight_in_the_site_time_zone(setup):
     world, agent, owner = setup
     today = datetime.now(IST).date()
     ts = min(ist_ms(today, 0, 30), int(time.time() * 1000) - 1000)
-    uid = add_events(agent.dev, ("c1", "call.summary", ts, {"call_id": "k1", "duration_s": 600}),
-                     ("c0", "call.summary", ist_ms(today, 0, 0) - 60_000, {"call_id": "k0", "duration_s": 600}))
+    uid = add_events(agent.dev, ("c1", "call.summary", ts, {"call_id": "after-midnight-call", "duration_s": 600}),
+                     ("c0", "call.summary", ist_ms(today, 0, 0) - 60_000, {"call_id": "before-midnight-call", "duration_s": 600}))
     rep = owner.get("/reports?days=1").text
     assert f"<td>{today.isoformat()}</td><td>1</td>" in rep, "today (IST) holds the 00:30 call only"
     assert "days in UTC+05:30" in rep and ">Today<" in rep
@@ -45,7 +45,7 @@ def test_days_are_cut_at_midnight_in_the_site_time_zone(setup):
     hist = page.split('id="history"')[1]
     assert datetime(today.year, today.month, today.day).strftime("%A %d %B %Y") in hist and "00:30" in hist
     logs = owner.get(f"/logs?since={today.isoformat()}&until={today.isoformat()}").text
-    assert "k1" in logs and "k0" not in logs, "From/To are whole IST days"
+    assert "after-midnight-call" in logs and "before-midnight-call" not in logs, "From/To are whole IST days"
     two = owner.get(f"/reports/person/{uid}?days=2").text
     assert two.count("<td><b>") == 2
 
@@ -245,3 +245,146 @@ def test_audit_log_says_call_actions_in_plain_words(setup):
     assert calls_only == {"server_fill_form", "command_fill_form", "calls_export"}
     assert "command_fill_form" not in rules and "server_fill_form" not in server
     assert "Calls" in [v[0] for v in auditlog.KINDS.values()]
+
+
+# ---- second batch: banners, disk, seats, short calls on the Calls list and Overview, same names, wording -------------
+from datetime import timezone  # noqa: E402
+
+from licsrv import service  # noqa: E402
+from licsrv.models import CloudLink, License, Org, User  # noqa: E402
+from licsrv.ui2 import common, overview  # noqa: E402
+from test_ui2_overview import admin_row, seed, srv  # noqa: E402,F401  (srv is a fixture)
+from test_agent2_web import web  # noqa: E402
+
+
+def test_ends_in_never_says_zero_days():
+    now = datetime(2026, 12, 11, 6, 0, tzinfo=timezone.utc)  # 11:30 IST
+    assert common.ends_in(now + timedelta(hours=5), now) in ("today, in 5 hours", "in 5 hours")
+    assert common.ends_in(now + timedelta(hours=23), now) == "in 23 hours"
+    assert common.ends_in(now + timedelta(minutes=20), now) == "within the hour"
+    assert common.ends_in(now + timedelta(days=1, hours=2), now) == "in 1 day"
+    assert common.ends_in(now + timedelta(days=9), now) == "in 9 days" and common.ends_in(now - timedelta(hours=1), now) == "already"
+
+
+def test_subscription_banner_says_hours_not_zero_days(world):
+    with SessionLocal() as db:
+        db.get(Org, world["org_a"]).paid_until = datetime.now(timezone.utc) + timedelta(hours=6)
+        db.commit()
+    page = web(world, "a@example.com").get("/reports").text
+    assert "The subscription ends <b>" in page and "in 0 days" not in page and "hours</b>" in page
+
+
+def test_banner_warns_when_the_cloud_check_in_fails(srv):
+    owner = web(srv, "a@example.com")
+    assert "check-in with ClearSpeak Cloud is failing" not in owner.get("/reports").text
+    with SessionLocal() as db:
+        ln = db.get(CloudLink, 1)
+        ln.last_error = "Could not reach the Cloud: timed out"
+        ln.cert_exp = datetime.now(timezone.utc) + timedelta(days=3, hours=1)
+        db.commit()
+    page = owner.get("/reports").text
+    assert "The check-in with ClearSpeak Cloud is failing." in page and "timed out" in page and "until its certificate ends in 3 days" in page
+    with SessionLocal() as db:
+        db.get(CloudLink, 1).last_error = ""
+        db.commit()
+    page = owner.get("/reports").text
+    assert "is failing" not in page and "This server's certificate ends in 3 days." in page
+
+
+def test_overview_disk_bar_is_how_full_the_disk_is(srv, monkeypatch):
+    from collections import namedtuple
+    Usage = namedtuple("Usage", "total used free")
+    monkeypatch.setattr(overview.shutil, "disk_usage", lambda p: Usage(100 * 2**30, 97 * 2**30, 3 * 2**30))
+    db, owner = admin_row("a@example.com")
+    try:
+        disk = overview.build(db, owner)["server"]["disk"]
+    finally:
+        db.close()
+    assert disk["pct"] == 97 and disk["level"] == "bad" and disk["ours"] == 0
+    page = web(srv, "a@example.com").get("/").text
+    assert "Disk 97% full" in page and 'class="pbar bad"' in page and "ClearSpeak uses" in page
+    assert "every 12 h" in page.lower() and "daily check-in" not in page.lower()
+
+
+def test_seats_count_only_licences_still_in_date_and_reissue_replaces(world):
+    from test_agent2_web import web as login
+    with SessionLocal() as db:
+        owner = db.query(AdminUser).filter(AdminUser.email == "a@example.com").one()
+        u = User(org_id=world["org_a"], name="Test Person")
+        db.add(u)
+        db.flush()
+        now = datetime.now(timezone.utc)
+        for i, end in enumerate((now - timedelta(days=2), now + timedelta(days=30))):
+            db.add(License(org_id=world["org_a"], user_id=u.id, device_code=f"OLD{i}", devices=[], features=["nc"], expires_at=end,
+                           issued_by=owner.id, token="x"))
+        db.commit()
+        assert service.seats_used(db, world["org_a"]) == 1, "the ended licence frees its seat"
+        uid = u.id
+    from test_agent2 import CODE
+    c = login(world, "a@example.com")
+    for _ in range(2):
+        r = c.post("/licenses/new", data={"csrf": csrf(c, "/licenses/new"), "user_id": uid, "device_code": CODE, "days": 30, "features": ["nc"]})
+        assert r.status_code == 200 and "License issued" in r.text
+    with SessionLocal() as db:
+        mine = db.query(License).filter(License.user_id == uid, License.device_code != "OLD0", License.device_code != "OLD1").all()
+        assert sorted(x.status for x in mine) == ["active", "replaced"], "a second licence for the same PC replaces the first"
+        assert service.seats_used(db, world["org_a"]) == 2
+
+
+def test_onprem_never_points_to_a_billing_page(srv):
+    with SessionLocal() as db:
+        db.get(Org, srv["org_a"]).paid_until = datetime.now(timezone.utc) - timedelta(days=1)
+        db.commit()
+        org = db.get(Org, srv["org_a"])
+        try:
+            service.check_can_issue(db, org, ["nc"], 30)
+        except Exception as e:  # noqa: BLE001
+            text = str(getattr(e, "detail", e))
+    assert "Billing" not in text and "Plan and licence" in text
+
+
+def test_calls_list_and_overview_leave_out_short_calls(srv):
+    p = seed(srv)
+    ms = int(time.time() * 1000) - 500
+    with SessionLocal() as db:
+        a = p["asha"]
+        db.add(AgentEvent(id="short1", org_id=srv["org_a"], device_id=a["dev"], user_id=a["uid"], type="call.summary", ts=ms,
+                          body={"call_id": "misdial", "duration_s": 3}))
+        db.commit()
+    db, owner = admin_row("a@example.com")
+    try:
+        assert overview.build(db, owner)["calls_today"] == 3, "the 3 s misdial is not a call"
+    finally:
+        db.close()
+    c = web(srv, "a@example.com")
+    page = c.get("/calls").text
+    assert "1 call under 15 s (misdials) hidden" in page and "Show short calls" in page and "3 calls" in page
+    every = c.get("/calls?short=1").text
+    assert "4 calls" in every and "Hide calls under 15 s" in every
+
+
+def test_calls_dates_are_site_days_and_csv_in_site_time(srv):
+    p = seed(srv)
+    today = datetime.now(IST).date()
+    c = web(srv, "a@example.com")
+    with SessionLocal() as db:
+        a = p["asha"]
+        db.add(AgentEvent(id="early", org_id=srv["org_a"], device_id=a["dev"], user_id=a["uid"], type="call.summary",
+                          ts=min(ist_ms(today, 0, 20), int(time.time() * 1000) - 2000), body={"call_id": "early", "duration_s": 60, "apps": ["Early.exe"]}))
+        db.commit()
+    page = c.get(f"/calls?since={today.isoformat()}&until={today.isoformat()}").text
+    assert "Early.exe" in page
+    yesterday = (today - timedelta(days=1)).isoformat()
+    assert "Early.exe" not in c.get(f"/calls?since={yesterday}&until={yesterday}").text
+    assert c.get("/calls?export=1").text.startswith("start (UTC+05:30),agent")
+
+
+def test_adding_a_person_with_a_name_in_use_warns(world):
+    c = web(world, "a@example.com")
+    c.post("/users", data={"csrf": csrf(c, "/users"), "name": "Sam Tester"})
+    r = c.post("/users", data={"csrf": csrf(c, "/users"), "name": "sam tester "})
+    assert "Another person is already called sam tester" in r.text and "sam tester added" in r.text
+    with SessionLocal() as db:
+        assert db.query(User).filter(User.name.ilike("sam tester")).count() == 2, "still added"
+    r = c.post("/users", data={"csrf": csrf(c, "/users"), "name": "Unique Name"})
+    assert "already called" not in r.text

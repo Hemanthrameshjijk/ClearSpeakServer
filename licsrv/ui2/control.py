@@ -13,14 +13,15 @@ from sqlalchemy import select
 from .. import service
 from ..agent2 import api, problems, roles
 from ..agent2.models import AgentEvent, AgentLive, Team, UserTeam
+from ..config import settings
 from ..models import CloudLink, Device, License, Org, User
-from .common import initials, org_session
+from .common import ends_in, initials, local_dt, org_session
 
 OFFLINE_HOURS = 24  # a PC not heard from for longer than this is listed (once it has been seen at all)
 OUTBOX_BACKLOG = 200  # events waiting on a PC: more than one upload batch means it has trouble sending
 DOSE_PCT = 80  # hearing dose (share of the safe daily limit) worth a look
 LICENCE_DAYS = 14  # offline licences and the subscription ending within this many days
-CLOUD_STALE_HOURS = 24  # the Admin Server checks in with ClearSpeak Cloud daily
+CLOUD_STALE_HOURS = 24  # the Admin Server checks in with ClearSpeak Cloud every settings.server_checkin_hours (12 h by default)
 CERT_DAYS = 7  # server certificate ending within this many days
 DISK_PCT = 85  # data drive (recordings, logs) used
 
@@ -33,7 +34,7 @@ RULES = [
     ("outbox", "Upload backlog", f"More than {OUTBOX_BACKLOG} events waiting on a PC to reach this server"),
     ("dose", f"Hearing dose over {DOSE_PCT}%", "An agent near the safe daily listening limit (last 24 h)"),
     ("licence", f"Licence ends within {LICENCE_DAYS} days", "An offline licence or the subscription ending soon"),
-    ("cloud", "Cloud link", "No daily check-in, an error, or the server certificate ending soon"),
+    ("cloud", "Cloud link", f"No check-in for a day (it checks in every {settings.server_checkin_hours} h), an error, or the server certificate ending soon"),
     ("disk", f"Disk over {DISK_PCT}%", "The drive that holds recordings and logs"),
 ]
 SERVER_KINDS = ("licence", "cloud", "disk")  # owner and admins only
@@ -157,14 +158,13 @@ def collect(db, admin, app) -> dict:
         for lic in db.scalars(select(License).where(License.org_id == org.id, License.status == "active", License.online.is_(False))):
             exp = _aware(lic.expires_at)
             if lic.user_id in allowed and exp and now <= exp <= soon:
-                n = (exp - now).days
                 add("licence", "warn", names.get(lic.user_id, "?"), "Licence ends soon",
-                    f"Offline licence ends in {n} day{'s' if n != 1 else ''} ({exp.strftime('%d %b')})", "Licences", "/licenses", None, lic.user_id)
+                    f"Offline licence ends {ends_in(exp, now)} ({local_dt(exp).strftime('%d %b')})", "Licences", "/licenses", None, lic.user_id)
         st = service.org_state(db, org)
         if not st["valid"]:
             add("licence", "bad", "Subscription", "Has ended", "New licences cannot be made until it is renewed", *plan)
         elif st["days_left"] <= LICENCE_DAYS:
-            add("licence", "warn", "Subscription", "Ends soon", f"Ends in {st['days_left']} days", *plan)
+            add("licence", "warn", "Subscription", "Ends soon", f"Ends {ends_in(st['paid_until'])}", *plan)
         problem = getattr(app.state.keys, "problem", None)
         why = problem() if callable(problem) else ""
         if why:
@@ -181,7 +181,7 @@ def collect(db, admin, app) -> dict:
             cexp = _aware(link.cert_exp)
             if link.status == "active" and cexp and cexp - now < timedelta(days=CERT_DAYS):
                 add("cloud", "bad" if cexp <= now else "warn", "Cloud link", "Server certificate ends soon" if cexp > now else "Server certificate ended",
-                    f"{'Ends' if cexp > now else 'Ended'} {cexp.strftime('%d %b %Y, %H:%M')} UTC; it renews at each Cloud check-in", *plan)
+                    f"{'Ends' if cexp > now else 'Ended'} {local_dt(cexp).strftime('%d %b %Y, %H:%M')}; it renews at each Cloud check-in", *plan)
         try:
             du = shutil.disk_usage(api.data_dir())
             used = du.used * 100 / du.total if du.total else 0
