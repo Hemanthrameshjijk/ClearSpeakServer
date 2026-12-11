@@ -60,3 +60,17 @@ def test_a_release_named_like_an_msi_is_not_offered_again(world, agent, tmp_path
     set_policy(agent.dev, "org", {"settings": {"update_ring": "pilot"}})
     assert agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"}).json()["update"]["version"] == "1.4.1-rc1"
     assert agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.1"}).json()["update"] is None, "the final is newer"
+
+
+def test_uploads_switched_off_mid_shift_are_dropped_not_refused(world, agent):
+    """A 403 stopped the PC's upload queue for good; the PC deletes what the rules say not to keep and goes on."""
+    set_policy(agent.dev, "org", {"settings": {"recording": "always", "transcript_upload": True}})
+    blob = b"RIFF" + b"x" * 3000
+    sha = hashlib.sha256(blob).hexdigest()
+    url = f"/v2/agent/recordings?call_id=c21&part=0&parts=2&sha256={sha}&format=wav&start=1796000000000"
+    assert agent.call("POST", url, blob[:1500], content_type="application/octet-stream").json()["complete"] is False
+    set_policy(agent.dev, "org", {"settings": {"recording": "never", "transcript_upload": True}})
+    r = agent.call("POST", url.replace("part=0", "part=1"), blob[1500:], content_type="application/octet-stream")
+    assert r.status_code == 200 and r.json()["complete"] is True and r.json()["dropped"] is True
+    t = agent.call("POST", "/v2/agent/transcripts", {"call_id": "c21", "segments": [{"speaker": "agent", "start_ms": 0, "end_ms": 9, "text": "hi"}]})
+    assert t.json() == {"stored": True}, "transcripts still allowed are kept"

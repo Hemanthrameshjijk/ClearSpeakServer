@@ -596,7 +596,9 @@ def register(app: FastAPI, issue) -> None:
         user, org = device_user_org(db, dev)
         data, _ = pol.effective(db, org, user.id)
         if data["settings"].get("recording", "never") == "never":
-            raise HTTPException(403, "Call recording is switched off for this person.")
+            # The rules say not to keep it: the PC may delete it ("complete"). A 403 here stopped the PC's whole upload
+            # queue for good (it reads any error as "offline"), also for transcripts that are still allowed.
+            return {"received": [], "complete": True, "dropped": True, "detail": "Call recording is switched off for this person."}
         if not (1 <= parts <= 10000 and 0 <= part < parts) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
             raise HTTPException(422, "Bad part numbers or checksum.")
         fmt = format if format in ("wav", "opus", "ogg", "webm") else "bin"
@@ -654,7 +656,8 @@ def register(app: FastAPI, issue) -> None:
         user, org = device_user_org(db, dev)
         data, _ = pol.effective(db, org, user.id)
         if not data["settings"].get("transcript_upload", False):
-            raise HTTPException(403, "Sending transcripts is switched off for this person.")
+            # Not kept, as the rules say; answered (not 403) so the PC drops it and its upload queue goes on.
+            return {"stored": False, "dropped": True, "detail": "Sending transcripts is switched off for this person."}
         try:
             d = json.loads(raw)
             cid = safe(str(d["call_id"]), 80)
