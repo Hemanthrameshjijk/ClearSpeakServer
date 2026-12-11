@@ -155,6 +155,8 @@ def check_can_issue(db: Session, org: Org, features: list[str], days: int, repla
     until = aware(org.paid_until)
     now = datetime.now(timezone.utc)
     if not until or until <= now:
+        if mode == "onprem":  # an Admin Server has no Billing page: the plan is renewed with ClearSpeak
+            raise HTTPException(402, "The plan has ended. Renew it with ClearSpeak, then press Check in now on the Plan page.")
         raise HTTPException(402, "The subscription has ended. Renew it on the Billing page.")
     allowed = set(org.features or tokens.FEATURES)
     bad = sorted(set(features) - allowed)

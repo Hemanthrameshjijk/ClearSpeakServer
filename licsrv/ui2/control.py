@@ -161,25 +161,28 @@ def collect(db, admin, app) -> dict:
                 add("licence", "warn", names.get(lic.user_id, "?"), "Licence ends soon",
                     f"Offline licence ends in {n} day{'s' if n != 1 else ''} ({exp.strftime('%d %b')})", "Licences", "/licenses", None, lic.user_id)
         st = service.org_state(db, org)
-        if not st["valid"]:
-            add("licence", "bad", "Subscription", "Has ended", "New licences cannot be made until it is renewed", *plan)
-        elif st["days_left"] <= LICENCE_DAYS:
-            add("licence", "warn", "Subscription", "Ends soon", f"Ends in {st['days_left']} days", *plan)
+        # One cause, one alert: when this server cannot make licences, its message says why (plan ended, or no Cloud
+        # check-in) and when agents stop; the "subscription ended", "expired" and "certificate ended" alerts said the same.
         problem = getattr(app.state.keys, "problem", None)
         why = problem() if callable(problem) else ""
+        if not st["valid"]:
+            if not why:
+                add("licence", "bad", "Subscription", "Has ended", "New licences cannot be made until it is renewed", *plan)
+        elif st["days_left"] <= LICENCE_DAYS:
+            add("licence", "warn", "Subscription", "Ends soon", f"Ends in {st['days_left']} days", *plan)
         if why:
-            add("cloud", "bad", "This server", "Cannot make licences", str(why)[:200], *plan)
+            add("cloud", "bad", "This server", "Cannot make licences", str(why)[:300], *plan)
         link = db.get(CloudLink, 1) if app.state.mode == "onprem" else None
         if link is not None:
             seen = _aware(link.last_checkin_at)
-            if link.status in ("suspended", "expired", "revoked"):
+            if link.status in ("suspended", "expired", "revoked") and not (why and link.status == "expired"):
                 add("cloud", "bad", "Cloud link", link.status.capitalize(), link.message or link.last_error or "Ask ClearSpeak support", *plan)
             elif link.last_error:
                 add("cloud", "bad", "Cloud link", "Check-in failed", link.last_error[:200], *plan, seen)
             elif link.status == "active" and seen and now - seen > timedelta(hours=CLOUD_STALE_HOURS):
                 add("cloud", "warn", "Cloud link", "No check-in for a day", f"Last check-in {_ago(seen, now)}", *plan, seen)
             cexp = _aware(link.cert_exp)
-            if link.status == "active" and cexp and cexp - now < timedelta(days=CERT_DAYS):
+            if link.status == "active" and cexp and cexp - now < timedelta(days=CERT_DAYS) and not why:
                 add("cloud", "bad" if cexp <= now else "warn", "Cloud link", "Server certificate ends soon" if cexp > now else "Server certificate ended",
                     f"{'Ends' if cexp > now else 'Ended'} {cexp.strftime('%d %b %Y, %H:%M')} UTC; it renews at each Cloud check-in", *plan)
         try:
