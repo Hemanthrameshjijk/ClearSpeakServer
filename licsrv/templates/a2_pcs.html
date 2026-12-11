@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block title %}PC specs - ClearSpeak{% endblock %}
+{#- Every agent PC: what it is (CPU, memory, Windows; licsrv/agent2/problems.spec_now), whether it meets ClearSpeak's
+    minimum, and how busy it is now (health_now). Refreshes every 15 s. -#}
+{% block head %}<div class="page-head"><div><h1>PC specs</h1><p>Each agent's PC as ClearSpeak reports it: hardware, Windows, and how busy it is right now. Minimum: {{ mins.threads }} CPU threads, {{ mins.ram }} GB memory, {{ mins.ghz }} GHz, Intel Core 6th generation or newer (or a similar AMD Ryzen), and other programs leaving the CPU under about 60% busy.</p></div>
+<div class="acts"><a class="btn alt" href="/live">Live agents</a><a class="btn alt" href="/pcs?export=1">Export CSV</a></div></div>{% endblock %}
+{% block body %}
+<div class="card"><div class="row" style="gap:18px;flex-wrap:wrap">
+ <span><b>{{ rows | length }}</b> PCs</span>
+ <span><span class="tag bad">{{ counts.bad }}</span> below the minimum</span>
+ <span><span class="tag ok">{{ counts.ok + counts.good }}</span> meet it</span>
+ <span><span class="tag">{{ counts.unknown }}</span> not reported yet (ClearSpeak older than 3.7.1)</span>
+ <span><span class="tag warn">{{ counts.busy }}</span> busy or overloaded now</span></div></div>
+<div class="card flush"><div class="tbl"><table class="stack" id="pcs">
+<tr><th>Agent</th><th>PC</th><th>Hardware</th><th>Now</th><th>Version</th><th>Last seen</th></tr>
+{% for r in rows %}<tr>
+ <td data-l="Agent"><b><a href="/reports/person/{{ r.uid }}">{{ r.person }}</a></b><div class="muted small">{{ r.team or "No team" }}</div></td>
+ <td data-l="PC"><span class="mono small">{{ r.code }}</span><div class="small">{% if r.online %}<span class="tag ok">Online</span>{% else %}<span class="tag">Offline</span>{% endif %}</div></td>
+ <td data-l="Hardware" style="min-width:260px">{% if r.spec %}{% with sp = r.spec %}{% include "a2_spec.html" %}{% endwith %}{% else %}<span class="muted small">Not reported (needs ClearSpeak 3.7.1)</span>{% endif %}</td>
+ <td data-l="Now" style="min-width:240px">{% if r.health %}{% with hl = r.health %}{% include "a2_health.html" %}{% endwith %}{% elif r.online %}<span class="muted small">Needs ClearSpeak 3.7.1</span>{% else %}<span class="muted small">-</span>{% endif %}</td>
+ <td data-l="Version"><code>{{ r.version or "?" }}</code></td>
+ <td data-l="Last seen" class="small">{% if r.last %}<time class="local" datetime="{{ r.last.isoformat() }}">{{ r.last.strftime("%d %b, %H:%M") }} UTC</time>{% else %}never{% endif %}</td>
+</tr>{% endfor %}</table></div>
+{% if not rows %}<div class="empty"><b>No PCs yet</b>PCs show up here once ClearSpeak on them connects to this server.</div>{% endif %}</div>
+<script>setTimeout(function () { location.reload(); }, 15000);</script>
+{% endblock %}

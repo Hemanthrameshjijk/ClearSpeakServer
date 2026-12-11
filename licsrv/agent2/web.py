@@ -602,6 +602,7 @@ def register(app: FastAPI, h) -> None:
                         "online": online, "in_call": bool(st.get("in_call")) and online, "call_app": st.get("call_app", ""), "features": feats,
                         "feat_map": fmap, "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version,
                         "speaker": problems.speaker_now(st), "health": problems.health_now(st) if online else None,
+                        "spec": problems.spec_now(st),
                         "problem": str(st.get("problem") or "")[:600] if colour in ("red", "amber") else "", "code": d.device_code[:9],
                         "last": last, "ago": int((now - last).total_seconds()) if last else None, "ip": lv.ip if lv else d.last_ip})
         order = {"red": 0, "amber": 1, "green": 2, "blue": 3, "grey": 4}
@@ -625,6 +626,38 @@ def register(app: FastAPI, h) -> None:
                "selected": selected, "can_manage": roles.can_manage(admin), "can_listen": "listen" in roles.rights(db, admin),
                "msg": msg, "error": error, "fragment": bool(fragment)}
         return h.page(request, "a2_live.html", ctx)
+
+    @app.get("/pcs", response_class=HTMLResponse)
+    def pcs_page(request: Request, export: int = 0):
+        """Every agent PC in the admin's teams: its hardware and Windows, whether it meets the minimum, and how busy
+        it is now. Worst first: below the minimum, then not reported, then the rest."""
+        s, r = org_session(request)
+        if r:
+            return r
+        db, admin, _ = s
+        if admin.role == "auditor":
+            h.deny(db, "Auditors cannot open PC specs.")
+        rows = live_rows(db, admin)
+        db.close()
+        rank = {"bad": 0, None: 1, "ok": 2, "good": 3}
+        rows.sort(key=lambda x: (rank[x["spec"]["level"] if x["spec"] else None], x["person"]))
+        counts = {k: sum(1 for x in rows if x["spec"] and x["spec"]["level"] == k) for k in ("bad", "ok", "good")}
+        counts["unknown"] = sum(1 for x in rows if not x["spec"])
+        counts["busy"] = sum(1 for x in rows if x["health"] and x["health"]["level"] != "ok")
+        if export:
+            buf = io.StringIO()
+            w = csv.writer(buf)
+            w.writerow(["agent", "team", "pc", "meets minimum", "why not", "cpu", "threads", "ghz", "memory gb", "windows", "maker",
+                        "model", "graphics", "disk free gb", "disk total gb", "cpu now %", "memory now %", "version"])
+            for x in rows:
+                sp, hl = x["spec"] or {}, x["health"] or {}
+                w.writerow([x["person"], x["team"], x["code"], {"bad": "no", "ok": "yes", "good": "yes"}.get(sp.get("level"), "not reported"),
+                            "; ".join(sp.get("below", [])), sp.get("cpu", ""), sp.get("threads", ""), sp.get("ghz", ""), sp.get("ram_gb", ""),
+                            sp.get("os", ""), sp.get("maker", ""), sp.get("model", ""), sp.get("gpu", ""), sp.get("disk_free_gb", ""),
+                            sp.get("disk_total_gb", ""), round(hl["cpu"]) if hl else "", hl.get("ram", "") if hl else "", x["version"] or ""])
+            return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="clearspeak-pc-specs.csv"'})
+        mins = {"threads": problems.MIN_THREADS, "ram": problems.MIN_RAM_GB, "ghz": problems.MIN_GHZ}
+        return h.page(request, "a2_pcs.html", {"_s": s, "rows": rows, "counts": counts, "mins": mins})
 
     def device_in_scope(db, admin, device_id) -> Device:
         d = db.get(Device, device_id)
@@ -988,7 +1021,7 @@ def register(app: FastAPI, h) -> None:
                             "voice": st.get("accent_voice", ""), "version": st.get("app_version") or d.app_version, "call_app": st.get("call_app", ""),
                             "state": st.get("state", ""), "problem": str(st.get("problem") or "")[:600],
                             "why": problems.status(str(st.get("problem") or "")[:600], str(st.get("state") or "")),
-                            "speaker": problems.speaker_now(st), "health": problems.health_now(st) if online else None,
+                            "spec": problems.spec_now(st), "speaker": problems.speaker_now(st), "health": problems.health_now(st) if online else None,
                             "last": _aware(lv.last_at) if lv else _aware(d.last_seen_at)})
         if part == "now":
             return h.page(request, "a2_report_person_now.html", {"_s": s, "pcs": now_pcs})

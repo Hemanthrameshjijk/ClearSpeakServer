@@ -361,7 +361,7 @@ tr[data-href]{cursor:pointer} tr[data-href]:hover td{background:var(--soft)}
 {%- if p == "/" -%}{%- set sec = "home" -%}
 {%- elif p.startswith("/agents/add") or p.startswith("/downloads") or p.startswith("/activate") or p == "/licenses/new" -%}{%- set sec = "add" -%}
 {%- elif p.startswith("/agents") or p.startswith("/users") or p.startswith("/devices") or p.startswith("/licenses") -%}{%- set sec = "agents" -%}
-{%- elif p.startswith("/live") or p.startswith("/listen") -%}{%- set sec = "live" -%}
+{%- elif p.startswith("/live") or p.startswith("/listen") or p.startswith("/pcs") -%}{%- set sec = "live" -%}
 {%- elif p.startswith("/calls") or p.startswith("/recordings") -%}{%- set sec = "calls" -%}
 {%- elif p.startswith("/reports") -%}{%- set sec = "reports" -%}
 {%- elif p.startswith("/policies") -%}{%- set sec = "policies" -%}

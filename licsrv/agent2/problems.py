@@ -7,6 +7,8 @@ and are never counted as errors. A kind this table does not know is shown as a r
 
 from __future__ import annotations
 
+import re
+
 BAD, WARN, INFO = "bad", "warn", "info"
 
 # kind -> (level, title, fix). The reason is the PC's own message (it says what happened on that PC).
@@ -194,3 +196,60 @@ def health_now(state: dict | None) -> dict | None:
     return {"cpu": cpu, "cs_cpu": cs, "ram": ram, "ram_total_mb": int(_num(hl.get("ram_total_mb"))), "ram_free_mb": int(_num(hl.get("ram_free_mb"))),
             "top_cpu": top_cpu, "top_ram": top_ram, "power": power, "cores": cores, "level": level,
             "verdict": "; ".join(reasons) if reasons else "Running normally", "saving": saving}
+
+
+# ---- what the PC is (heartbeat "spec", ClearSpeak 3.7.1) -------------------------------------------------------------
+# The minimum PC for noise removal, background-voice removal and the accent together, in line with what other
+# accent-conversion products ask (Krisp, Sanas: Core i5 6th-7th gen, 4 cores, 8 GB, the other programs leaving
+# the CPU under about 60 %), and what made ClearSpeak struggle on agents' PCs.
+MIN_THREADS, MIN_RAM_GB, MIN_GHZ, MIN_INTEL_GEN, MIN_DISK_GB = 4, 8, 2.0, 6, 2
+GOOD_THREADS, GOOD_RAM_GB, GOOD_INTEL_GEN = 8, 16, 8
+_INTEL = re.compile(r"\bi([3579])-(\d{3,5})", re.I)
+_ENTRY = re.compile(r"\b(celeron|pentium|atom)\b", re.I)
+
+
+def intel_gen(cpu: str) -> int:
+    """The generation of an Intel Core CPU from its name, 0 if not one: "i5-750" 1, "i5-6500" 6, "i7-1165G7" 11,
+    "i5-12400" 12 (a 4-digit number starting with 1 is 10th gen or newer; older ones start with 2-9)."""
+    m = _INTEL.search(cpu or "")
+    if not m:
+        return 0
+    n = m.group(2)
+    if len(n) == 3:
+        return 1
+    return int(n[:2]) if len(n) == 5 or n.startswith("1") else int(n[0])
+
+
+def spec_now(state: dict | None) -> dict | None:
+    """The PC's hardware and Windows as its last heartbeat gave them, and whether it meets ClearSpeak's minimum:
+    {"cpu", "ghz", "threads", "ram_gb", "os", "maker", "model", "gpu", "disk_free_gb", "disk_total_gb",
+     "level" (ok / good / bad), "verdict", "below": [why]}. None from an app before 3.7.1."""
+    sp = (state or {}).get("spec")
+    if not isinstance(sp, dict):
+        return None
+    txt = lambda k: str(sp.get(k) or "")[:100]  # noqa: E731
+    cpu, threads = txt("cpu"), int(_num(sp.get("threads"), 0, 1024))
+    ghz = round(_num(sp.get("cpu_mhz"), 0, 100000) / 1000, 1)
+    ram_gb = round(_num(sp.get("ram_mb")) / 1024, 1)
+    free, total = int(_num(sp.get("disk_free_gb"))), int(_num(sp.get("disk_total_gb")))
+    gen = intel_gen(cpu)
+    below = []
+    if 0 < threads < MIN_THREADS:
+        below.append(f"only {threads} CPU threads ({MIN_THREADS} or more needed)")
+    if 0 < ram_gb < MIN_RAM_GB - 0.6:  # 8 GB shows as about 7.8 GB
+        below.append(f"{ram_gb:g} GB memory ({MIN_RAM_GB} GB needed)")
+    if 0 < ghz < MIN_GHZ:
+        below.append(f"CPU {ghz:g} GHz ({MIN_GHZ:g} GHz or faster needed)")
+    if 0 < gen < MIN_INTEL_GEN:
+        nth = {1: "1st", 2: "2nd", 3: "3rd"}.get(gen, f"{gen}th")
+        below.append(f"Intel {nth}-generation CPU ({MIN_INTEL_GEN}th generation or newer needed)")
+    if _ENTRY.search(cpu):
+        below.append("entry-level CPU (Celeron, Pentium or Atom)")
+    if total and free < MIN_DISK_GB:
+        below.append(f"only {free} GB free on the Windows drive")
+    good = threads >= GOOD_THREADS and ram_gb >= GOOD_RAM_GB - 1 and (gen == 0 or gen >= GOOD_INTEL_GEN) and not below
+    level = "bad" if below else "good" if good else "ok"
+    verdict = ("Below the minimum: " + "; ".join(below)) if below else ("Recommended or better" if good else "Meets the minimum")
+    return {"cpu": cpu, "ghz": ghz, "threads": threads, "ram_gb": ram_gb, "os": txt("os"), "maker": txt("maker"),
+            "model": txt("model"), "gpu": txt("gpu"), "disk_free_gb": free, "disk_total_gb": total, "level": level,
+            "verdict": verdict, "below": below}

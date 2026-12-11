@@ -1,0 +1,8 @@
+{#- What a PC is (`problems.spec_now`), included with `sp` set: hardware, Windows, and whether it meets the minimum. -#}
+<div class="small">
+ <span class="tag {{ 'ok' if sp.level in ('ok', 'good') else 'bad' }}">{{ "Recommended" if sp.level == "good" else "Meets the minimum" if sp.level == "ok" else "Below the minimum" }}</span>
+ {% if sp.below %}<span>{{ sp.below | join("; ") }}</span>{% endif %}
+ <div style="margin-top:4px"><b>{{ sp.cpu or "CPU unknown" }}</b>{% if sp.threads %} · {{ sp.threads }} threads{% endif %}{% if sp.ghz %} · {{ sp.ghz }} GHz{% endif %}</div>
+ <div>{{ sp.ram_gb }} GB memory{% if sp.disk_total_gb %} · disk {{ sp.disk_free_gb }} of {{ sp.disk_total_gb }} GB free{% endif %}</div>
+ <div class="muted">{{ sp.os }}{% if sp.maker or sp.model %} · {{ sp.maker }} {{ sp.model }}{% endif %}{% if sp.gpu %} · {{ sp.gpu }}{% endif %}</div>
+</div>

@@ -22,6 +22,7 @@
 </style>
 <div class="page-head"><div><h1>Live agents</h1><span class="live-up" id="live-up" role="status">Updated just now</span></div>
 <div class="acts live-tools">
+ <a class="btn alt" href="/pcs" title="Every agent's PC: hardware, Windows, minimum, how busy now">PC specs</a>
  <label class="search" style="margin:0"><span class="sr">Search agent or PC</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
   <input type="search" id="live-q" placeholder="Search agent or PC" autocomplete="off"></label>
  {% if teams %}<select id="live-team" aria-label="Team"><option value="">All teams</option>{% for t in teams %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}
@@ -64,6 +65,7 @@
   {% if r.speaker %}<dt>Call audio</dt><dd>{% if r.speaker.on %}<span class="tag ok">On</span>{% else %}<span class="tag">Off</span>{% endif %}{% if r.speaker.source %} <span class="muted small">{{ r.speaker.source }}</span>{% endif %}
    {% if r.speaker.on %}<div class="small" style="margin-top:4px">{% for label, on in r.speaker.features %}<span class="chip{{ '' if on else ' off' }}" title="{{ label }} {{ 'on' if on else 'off' }}">{{ label }}{{ " (" ~ r.speaker.model ~ ")" if label == "Caller background voices" and on and r.speaker.model }}</span> {% endfor %}</div>{% endif %}</dd>{% endif %}
   <dt>System health</dt><dd>{% if r.health %}{% with hl = r.health %}{% include "a2_health.html" %}{% endwith %}{% elif r.online %}<span class="muted small">Needs ClearSpeak 3.7.1</span>{% else %}-{% endif %}</dd>
+  <dt>PC specs</dt><dd>{% if r.spec %}{% with sp = r.spec %}{% include "a2_spec.html" %}{% endwith %}{% else %}<span class="muted small">Needs ClearSpeak 3.7.1</span>{% endif %}</dd>
   <dt>Version</dt><dd><code>{{ r.version or "?" }}</code></dd><dt>PC</dt><dd><span class="code">{{ r.code }}</span></dd>
   <dt>Last seen</dt><dd>{% if r.last %}<time class="local" datetime="{{ r.last.isoformat() }}">{{ r.last.strftime("%d %b, %H:%M") }} UTC</time>{% else %}never{% endif %}</dd></dl>
  <form class="msg" method="post" action="/live/{{ r.id }}/command"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="message">
