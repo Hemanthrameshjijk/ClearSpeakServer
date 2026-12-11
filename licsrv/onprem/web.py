@@ -123,7 +123,7 @@ def register(app: FastAPI, h) -> None:
             paid_until = None
         now = datetime.now(timezone.utc)
         aware = lambda d: d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)  # noqa: E731 - SQLite drops the zone
-        return h.page(request, "plan.html", {"_s": s, "link": ln, "problem": signer.problem(), "seats_used": service.seats_used(db, ln.org_id) if ln.org_id else 0,
+        return h.page(request, "plan.html", {"_s": s, "link": ln, "problem": signer.problem() or signer.warning(), "seats_used": service.seats_used(db, ln.org_id) if ln.org_id else 0,
                                              "unlimited": service.unlimited_seats(), "paid_until": paid_until,
                                              "plan_left": (aware(paid_until) - now).days if paid_until else None,
                                              "cert_left": (aware(ln.cert_exp) - now).days if ln.cert_exp else None,

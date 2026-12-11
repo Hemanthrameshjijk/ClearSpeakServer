@@ -43,33 +43,87 @@ def _aware(d: datetime | None) -> datetime | None:
     return d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
+# After the server's certificate ends (the plan ended, or no Cloud check-in for cert_days), its agents keep working
+# this long: the sign-in tokens handed out in the certificate's last days run until then (the app accepts a token made
+# while the certificate was valid, however long it lasts within the certificate's token days), and the heartbeat and
+# the rules keep working. Before, every PC stopped 0-3 days after the certificate ended.
+CERT_GRACE_DAYS = 14
+WARN_DAYS = 7  # the Plan page warns this long before the certificate ends
+
+
+def _day(ts: float) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%d %b %Y")
+
+
 class ServerSigner(keys.Chained):
     """The server key plus the chain from the last check-in. Refuses to sign (NotActivated) without a certificate that is
     still valid: a token made after it ends would be refused by every app."""
 
-    def __init__(self, inner: keys.KeyProvider, chain: list[str], cert_exp: int = 0, status: str = "new"):
+    def __init__(self, inner: keys.KeyProvider, chain: list[str], cert_exp: int = 0, status: str = "new", paid_until: int = 0,
+                 checked_at: int = 0):
         super().__init__(inner, chain)
         self.cert_exp = cert_exp
         self.status = status
+        self.paid_until = paid_until  # from the last entitlement: why the certificate ended (plan, or no check-in)
+        self.checked_at = checked_at  # the last check-in that worked
 
-    def update(self, chain: list[str], cert_exp: int, status: str) -> None:
+    def update(self, chain: list[str], cert_exp: int, status: str, paid_until: int | None = None, checked_at: int | None = None) -> None:
         self.chain, self.cert_exp, self.status = list(chain), cert_exp, status
+        if paid_until is not None:
+            self.paid_until = paid_until
+        if checked_at is not None:
+            self.checked_at = checked_at
+
+    def agents_stop_at(self) -> int:
+        """When this server's agents stop if the certificate is not renewed (0 = not activated or switched off)."""
+        if self.status == "revoked" or not self.chain or not self.cert_exp:
+            return 0
+        return self.cert_exp + CERT_GRACE_DAYS * 86400
+
+    def _why_ended(self) -> str:
+        if self.paid_until and self.paid_until <= self.cert_exp + 3600:
+            return (f"The plan ended on {_day(self.paid_until)}, so this Admin Server's certificate ended and it cannot make new "
+                    "licences. Renew the plan with ClearSpeak, then press Check in now on the Plan page.")
+        since = f" since {_day(self.checked_at)}" if self.checked_at else ""
+        return (f"This Admin Server has not reached ClearSpeak Cloud{since}, so its certificate ended on {_day(self.cert_exp)} and it "
+                "cannot make new licences. Check the internet connection and press Check in now, or renew by file on the Plan page.")
 
     def problem(self) -> str:
         if self.status == "revoked":
             return "ClearSpeak switched this Admin Server off. Contact ClearSpeak support."
         if not self.chain:
             return "This Admin Server is not activated yet. Open Setup and enter the activation code from ClearSpeak."
-        if self.cert_exp <= time.time():
-            return ("This Admin Server could not reach ClearSpeak Cloud for too long, so it cannot make new licenses. "
-                    "Agents keep working on the licenses they have. Check the internet connection, or renew by file on the Plan page.")
+        now = time.time()
+        if self.cert_exp <= now:
+            stop = self.agents_stop_at()
+            if stop > now:
+                return (f"{self._why_ended()} Agents keep working until {_day(stop)}; then ClearSpeak stops on their PCs until "
+                        "this server has a certificate again.")
+            return f"{self._why_ended()} Agents have stopped: ClearSpeak works on their PCs again once this server has a certificate."
         return ""
+
+    def warning(self) -> str:
+        """The certificate is still valid but ends within WARN_DAYS (it renews at each Cloud check-in)."""
+        now = time.time()
+        if self.problem() or self.cert_exp - now > WARN_DAYS * 86400:
+            return ""
+        why = (f"the plan ends on {_day(self.paid_until)}" if self.paid_until and self.paid_until <= self.cert_exp + 3600 else
+               "it renews only when this server checks in with ClearSpeak Cloud")
+        return (f"This Admin Server's certificate ends on {_day(self.cert_exp)} ({why}). If it is not renewed, new licences cannot be "
+                f"made from then, and agents stop on {_day(self.agents_stop_at())}.")
 
     def sign(self, data: bytes) -> bytes:
         p = self.problem()
         if p:
             raise NotActivated(p)
         return super().sign(data)
+
+    def sign_for_agents(self, data: bytes) -> bytes:
+        """Signs what keeps agents running without making a licence (their rules, an update manifest; checked with the
+        server key itself, not the certificate): also in the CERT_GRACE_DAYS after the certificate ended."""
+        if self.agents_stop_at() > time.time():
+            return self._inner.sign(data)
+        return self.sign(data)
 
 
 def load_server_key(path, passphrase: str) -> keys.KeyProvider:
@@ -88,11 +142,20 @@ def get_link(db: Session) -> CloudLink:
     return link
 
 
+def _paid_until(ent: dict | None) -> int:
+    try:
+        d = datetime.fromisoformat(str((ent or {}).get("paid_until") or ""))
+    except ValueError:
+        return 0
+    return int(_aware(d).timestamp())
+
+
 def make_signer(db: Session, inner: keys.KeyProvider) -> ServerSigner:
     link = get_link(db)
     db.commit()
     exp = int(_aware(link.cert_exp).timestamp()) if link.cert_exp else 0
-    return ServerSigner(inner, link.chain or [], exp, link.status)
+    seen = int(_aware(link.last_checkin_at).timestamp()) if link.last_checkin_at else 0
+    return ServerSigner(inner, link.chain or [], exp, link.status, _paid_until(link.entitlement), seen)
 
 
 def _root_key() -> bytes:
@@ -130,7 +193,7 @@ def apply_reply(db: Session, signer: ServerSigner, reply: dict) -> CloudLink:
         _sync_org(db, ent)
     db.commit()
     exp = int(_aware(link.cert_exp).timestamp()) if link.cert_exp else 0
-    signer.update(link.chain or [], exp, link.status)
+    signer.update(link.chain or [], exp, link.status, _paid_until(link.entitlement), int(link.last_checkin_at.timestamp()))
     return link
 
 

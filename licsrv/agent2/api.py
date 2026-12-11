@@ -439,10 +439,22 @@ def admin_blocked(db: Session, user: User, device_code: str) -> bool:
     return bool(last and last.status == "revoked" and last.revoked_reason != REENROL_REASON)
 
 
+class ForAgents:
+    """A signer for what keeps agents running but is no licence (rules, update manifests): an Admin Server signs these
+    also in the grace days after its certificate ended (onprem.link.CERT_GRACE_DAYS); other signers as they are."""
+
+    def __init__(self, signer):
+        self._s = signer
+
+    def sign(self, data: bytes) -> bytes:
+        f = getattr(self._s, "sign_for_agents", None)
+        return f(data) if callable(f) else self._s.sign(data)
+
+
 def policy_for(db: Session, signer, dev: Device) -> tuple[str, int]:
     user, org = device_user_org(db, dev)
     data, ver = pol.effective(db, org, user.id)
-    return pol.sign(signer, org.id, user.id, dev.id, data, ver), ver
+    return pol.sign(ForAgents(signer), org.id, user.id, dev.id, data, ver), ver
 
 
 def find_or_make_user(db: Session, org_id: str, body: EnrolIn, team_id: str | None) -> User:
@@ -666,7 +678,7 @@ def register(app: FastAPI, issue) -> None:
         best = release_for(db, dev, ring, str(state.get("app_version", "")))
         if best:
             try:
-                manifest = sign_release(signer(), dev, best)
+                manifest = sign_release(ForAgents(signer()), dev, best)
             except NotActivated:
                 # An Admin Server whose certificate ended: no update now, but the heartbeat (commands, access, live
                 # state) must still go through, or every PC with an update waiting looks offline and gets no sign-out.
