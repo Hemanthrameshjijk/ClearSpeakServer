@@ -97,7 +97,7 @@
  {% if can_srv and not srv_model %}<p class="muted small" style="margin:0 0 10px">This server can also read calls and answer questions itself: copy the form_model folder (llama-server.exe and the .gguf, about 1.5 GB) to {{ model_dir }} on this server. No restart needed.</p>{% endif %}
  {% if form %}
  <dl class="formrows">{% for r in form.rows %}<dt>{{ r.label }}</dt><dd>{% if r.value %}{{ r.value }}{% else %}<span class="muted">Not said</span>{% endif %}</dd>{% endfor %}</dl>
- {% if form.error and not form.reviewed %}<p class="muted small" style="margin:8px 0 0">{{ form.error }}</p>{% endif %}
+ {% if form.error and not form.reviewed %}<p class="muted small" style="margin:8px 0 0">{{ form.error }}</p>{% endif %}{% if form.note %}<p class="small" style="margin:8px 0 0;color:var(--warn,#b26b00)">{{ form.note }}</p>{% endif %}
  {% else %}<p class="muted" style="margin:0">{% if not pol_form_on %}The call form is switched off in this person's policy.{% elif running %}Reading this call on this server. The answers appear here when done.{% elif not pol_form and not (can_srv and srv_model) %}No form here yet: "Send call forms to this server" is off in this person's policy (Policies &gt; Recording). The agent still sees the form on the PC.{% elif can_srv and srv_model %}No form for this call yet. Click "Fill on this server" to fill it now from the transcript stored here{% if can_fill %}, or "Fill the form on the agent's PC" for the full call (in a few minutes){% endif %}.{% elif can_fill %}No form for this call yet. Click "Fill the form on the agent's PC": the PC fills it from its own copy of the call and sends it here, in a few minutes.{% else %}No form for this call yet.{% endif %}</p>{% endif %}
 </div>
 

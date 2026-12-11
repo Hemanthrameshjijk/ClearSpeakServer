@@ -208,10 +208,30 @@ def ask(body: dict) -> dict | None:
     return got if isinstance(got, dict) and got else None
 
 
+def pick_form(events: list) -> tuple:
+    """(the `call.form` event to show and to build on, a note) from a call's events, newest first. A failed fill is
+    not a form: the newest good one is shown (with a note that the last try failed) and kept by the next question.
+    A form the agent checked beats a newer model fill, unless that fill was built on it (it kept the checked
+    answers)."""
+    evs = [e for e in events if isinstance(getattr(e, "body", None), dict)]
+    good = [e for e in evs if e.body.get("status") != "failed"]
+    if not good:
+        return (evs[0] if evs else None), ""
+    chosen = good[0]
+    checked = next((e for e in good if e.body.get("reviewed")), None)
+    if checked is not None and checked is not chosen and not chosen.body.get("checked_kept"):
+        chosen = checked
+    note = ""
+    if evs[0] is not chosen and evs[0].body.get("status") == "failed":
+        note = f"The last fill on this server failed ({str(evs[0].body.get('error') or 'no reason given')[:120]}); these are the answers from before."
+    return chosen, note
+
+
 def start_job(key: str, dev, call_id: str, fields: list[dict], asked: list[dict], segments: list, session_factory,
               before: dict | None = None) -> None:
     """Answers `fields` about this call on a background thread and stores them as the call's newest `call.form` event,
-    joined to the answers it had (`before`, the previous event's body) so asking one question keeps the rest."""
+    joined to the answers it had (`before`, the body [`pick_form`] chose) so asking one question keeps the rest, and a
+    checked form keeps its checked answers."""
     if key in JOBS:
         return
     JOBS[key] = {"started": time.time(), "asked": len(asked)}
@@ -240,6 +260,10 @@ def start_job(key: str, dev, call_id: str, fields: list[dict], asked: list[dict]
                 keep = {k for k in unsure if before["fields"].get(k) not in (None, [])}
                 old = [f for f in before.get("form") or [] if isinstance(f, dict) and f.get("key") and f["key"] not in mine]
                 body["form"] = old + fields
+                if before.get("reviewed") or before.get("checked_kept"):
+                    # the answers the agent checked stay; only the questions asked now are answered again
+                    keep |= {k for k, v in before["fields"].items() if v not in (None, []) and k not in {f["key"] for f in asked}}
+                    body["checked_kept"] = True
                 body["fields"] = {**{k: v for k, v in before["fields"].items() if k not in mine or k in keep},
                                   **{k: v for k, v in body["fields"].items() if k not in keep}}
                 old_q = before.get("quotes") if isinstance(before.get("quotes"), dict) else {}

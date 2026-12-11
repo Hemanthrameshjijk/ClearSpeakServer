@@ -472,3 +472,57 @@ def test_pattern_rules_only_win_on_clear_evidence():
     # An answer the call does not say is replaced as before.
     out = formfill.apply_rules(fields, {"caller_name": "John Smith"}, {"name": "Maria Lopez"}, text)
     assert out["caller_name"] == "Maria Lopez"
+
+
+def test_a_failed_server_fill_keeps_the_good_form_and_a_checked_form_wins(srv, tmp_path, monkeypatch):
+    from licsrv.agent2 import askmodel
+    from licsrv.ui2 import calls as ui2_calls
+
+    proof = "charged twice on my october bill"
+    good = lambda body: {"ask_was_a_refund_raised": {"quote": proof},  # noqa: E731
+                         "ask_why_did_they_call": {"quote": proof, "answer": "Charged twice in October"}}
+    refund, why = ("Was a refund raised?", "choice", "yes, no"), ("Why did they call?", "text", "")
+    owner, k, fill = _server_fill(srv, tmp_path, monkeypatch, good, [refund])
+
+    def shown():
+        with SessionLocal() as db:
+            ev = db.query(AgentEvent).filter(AgentEvent.type == "call.form").first()
+            f = ui2_calls.call_form(db, srv["org_a"], ev.device_id, "call-1")
+            return f, {r["label"]: r["value"] for r in f["rows"]}
+
+    assert shown()[1] == {"Was a refund raised?": "yes"}
+    monkeypatch.setattr(askmodel, "ask", lambda body: None)
+    bodies = fill([why])
+    assert bodies[0]["status"] == "failed"
+    form, rows = shown()
+    assert rows == {"Was a refund raised?": "yes"} and form["status"] == "done", "a failed fill does not hide the good form"
+    assert "The last fill on this server failed" in form["note"]
+    assert "The last fill on this server failed" in owner.get(f"/calls/{k}").text
+    monkeypatch.setattr(askmodel, "ask", good)
+    bodies = fill([why])
+    assert bodies[0]["fields"] == {"ask_was_a_refund_raised": "yes", "ask_why_did_they_call": "Charged twice in October"}, \
+        "the next question builds on the good form, not the failed one"
+    # The agent checks the form; a newer model fill from the PC does not replace it ...
+    with SessionLocal() as db:
+        ev = db.query(AgentEvent).filter(AgentEvent.type == "call.form").first()
+        org, dev_id, uid = ev.org_id, ev.device_id, ev.user_id
+        form_q = bodies[0]["form"]
+        db.add(AgentEvent(id="chk", org_id=org, device_id=dev_id, user_id=uid, type="call.form", ts=4_000_000_000_000,
+                          body={"call_id": "call-1", "status": "done", "reviewed": True, "form": form_q,
+                                "fields": {"ask_was_a_refund_raised": "no", "ask_why_did_they_call": "Billing question"}}))
+        db.add(AgentEvent(id="pc2", org_id=org, device_id=dev_id, user_id=uid, type="call.form", ts=4_000_000_000_001,
+                          body={"call_id": "call-1", "status": "done", "reviewed": False, "form": form_q,
+                                "fields": {"ask_was_a_refund_raised": "yes", "ask_why_did_they_call": "Something else"}}))
+        db.commit()
+    form, rows = shown()
+    assert form["reviewed"] and rows["Was a refund raised?"] == "no" and rows["Why did they call?"] == "Billing question"
+    # ... and a question asked on this server keeps the checked answers, answering only what was asked.
+    with SessionLocal() as db:
+        for e in db.query(AgentEvent).filter(AgentEvent.id.in_(["chk", "pc2"])):
+            e.ts = 1  # back in time, so the server's fill below is the newest
+        db.commit()
+    bodies = fill([refund])
+    assert bodies[0]["checked_kept"] and bodies[0]["fields"]["ask_why_did_they_call"] == "Billing question"
+    assert bodies[0]["fields"]["ask_was_a_refund_raised"] == "yes", "the question asked now is answered again"
+    form, rows = shown()
+    assert rows == {"Why did they call?": "Billing question", "Was a refund raised?": "yes"}
