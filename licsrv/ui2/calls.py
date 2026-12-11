@@ -20,7 +20,7 @@ from ..agent2 import api, askmodel, policy as pol, roles
 from ..agent2.models import AgentEvent, AgentFile, Team, Transcript, UserTeam
 from ..config import settings
 from ..models import Device, Org, User
-from .common import initials, org_session
+from .common import initials, local_ms, local_now, midnight, org_session, parse_day, tz_label
 
 DAY_MS = 86_400_000
 PERIODS = ((1, "Last 24 hours"), (7, "Last 7 days"), (30, "Last 30 days"), (90, "Last 90 days"))
@@ -32,6 +32,7 @@ MAX_ROWS = 500
 SCAN_CAP = 5000
 MAX_DAYS = 92
 BARS = 96
+SHORT_CALL_S = 15  # as Reports (agent2.web.SHORT_CALL_S): a shorter call is a misdial, hidden unless asked for
 
 
 def _pct(v) -> float:
@@ -299,7 +300,7 @@ def register(app, h) -> None:
 
     @app.get("/calls", response_class=HTMLResponse)
     def calls_page(request: Request, user: str = "", team: str = "", days: int = 7, since: str = "", until: str = "", has: str = "",
-                   min_s: int = 0, q: str = "", export: int = 0, msg: str = "", error: str = ""):
+                   min_s: int = 0, q: str = "", export: int = 0, msg: str = "", error: str = "", short: int = 0):
         s, r = org_session(h, request)
         if r:
             return r
@@ -309,14 +310,10 @@ def register(app, h) -> None:
         days = max(1, min(days, MAX_DAYS))
         custom = bool(since or until)
 
-        def day(text, default):
-            try:
-                return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-            except ValueError:
-                return default
+        day = parse_day  # whole days in the site's time zone
 
-        if custom:  # dates from an older /recordings link: whole days, UTC
-            start = day(since, (now - timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0))
+        if custom:  # dates from an older /recordings link: whole days, site time
+            start = day(since, midnight(local_now().date() - timedelta(days=7)))
             end = day(until, now) + timedelta(days=1) if until else now + timedelta(minutes=1)
             start = max(start, end - timedelta(days=MAX_DAYS))
         else:
@@ -329,9 +326,13 @@ def register(app, h) -> None:
         calls, truncated = gather(db, admin.org_id, who, int(start.timestamp() * 1000), int(end.timestamp() * 1000))
         needle = q.strip()
         min_s = max(0, min_s)
-        rows = []
+        rows, shorts = [], 0
         for c in calls:
             if user and c["user_id"] != user or team and tmap.get(c["user_id"]) != team or min_s and c["secs"] < min_s:
+                continue
+            # A misdial (the PC's summary gives its length): left out unless asked for. Without a summary the length is a guess.
+            if not short and c["summary"] is not None and c["secs"] < SHORT_CALL_S:
+                shorts += 1
                 continue
             if (has == "any" and not (c["audio"] or c["has_t"]) or has == "audio" and not c["audio"]
                     or has == "transcript" and not c["has_t"] or has == "none" and (c["audio"] or c["has_t"] or c["uploading"])):
@@ -347,10 +348,10 @@ def register(app, h) -> None:
             db.close()
             buf = io.StringIO()
             w = csv.writer(buf)
-            w.writerow(["start (UTC)", "agent", "team", "seconds", "call app", "noise %", "background voices %", "accent %", "accent voice",
+            w.writerow([f"start ({tz_label()})", "agent", "team", "seconds", "call app", "noise %", "background voices %", "accent %", "accent voice",
                         "microphone", "recording", "transcript", "legal hold"])
             for c in rows:
-                w.writerow([datetime.fromtimestamp(c["ts"] / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M:%S") if c["ts"] else "",
+                w.writerow([local_ms(c["ts"]).strftime("%Y-%m-%d %H:%M:%S") if c["ts"] else "",
                             c["person"], c["team"], c["secs"], c["apps"], round(c["f"]["nc"]), round(c["f"]["bvc"]), round(c["f"]["accent"]),
                             c["voice"], c["mic"], "yes" if c["audio"] else ("uploading" if c["uploading"] else "no"),
                             "yes" if c["has_t"] else "no", "yes" if c["hold"] else "no"])
@@ -364,7 +365,8 @@ def register(app, h) -> None:
                                          "until": until, "custom": custom, "start": start.strftime("%d %b %Y"),
                                          "end": ((end - timedelta(days=1)) if until else now).strftime("%d %b %Y")},
             "periods": PERIODS, "has_opts": HAS, "lengths": lengths, "keep_days": settings.keep_recordings_days,
-            "msg": msg, "error": error, "initials": initials, "truncated": truncated, "scan_cap": SCAN_CAP})
+            "msg": msg, "error": error, "initials": initials, "truncated": truncated, "scan_cap": SCAN_CAP,
+            "short": short, "shorts": shorts, "short_s": SHORT_CALL_S})
 
     @app.get("/calls/{key:path}", response_class=HTMLResponse)
     def call_page(key: str, request: Request, q: str = "", msg: str = "", error: str = ""):

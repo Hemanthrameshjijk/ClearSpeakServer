@@ -128,7 +128,7 @@ def test_calls_filters_and_search(srv, tmp_path):
     assert "1 call<" in longer and key(p["ravi"], "call-4") in longer, "only the 10:50 call is over 5 minutes"
     csvtext = owner.get("/calls?export=1&has=audio").text
     lines = csvtext.strip().splitlines()
-    assert lines[0].startswith("start (UTC),agent,team,seconds") and len(lines) == 2 and "Priya S" in lines[1] and "yes" in lines[1]
+    assert lines[0].startswith("start (UTC+05:30),agent,team,seconds") and len(lines) == 2 and "Priya S" in lines[1] and "yes" in lines[1]
     with SessionLocal() as db:
         assert db.query(AuditLog).filter(AuditLog.action == "calls_export").count() == 1
 

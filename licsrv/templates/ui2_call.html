@@ -32,7 +32,7 @@
 </style>
 <a class="back" href="/calls">&larr; Calls</a>
 <div class="page-head"><div><h1>Call by {{ person }}</h1>
-<p>{% if c.ts %}<time class="when" data-ms="{{ c.ts }}">{{ c.ts | ms_utc }} UTC</time>{% else %}Time not known{% endif %}{% if c.secs %} &middot; {{ c.secs // 60 }} min {{ c.secs % 60 }} s{% endif %}{% if team %} &middot; {{ team }}{% endif %}{% if c.apps %} &middot; {{ c.apps }}{% endif %}</p></div>
+<p>{% if c.ts %}<time class="when" data-ms="{{ c.ts }}">{{ c.ts | ms_local }}</time>{% else %}Time not known{% endif %}{% if c.secs %} &middot; {{ c.secs // 60 }} min {{ c.secs % 60 }} s{% endif %}{% if team %} &middot; {{ team }}{% endif %}{% if c.apps %} &middot; {{ c.apps }}{% endif %}</p></div>
 <div class="acts">
 {% if c.audio and "download" in rights and c.rec.fmt == "wav" %}<a class="btn alt" href="/recordings/{{ c.rec.id }}/audio?download=1&amp;mix=1" title="Both sides in both ears: for any player, one earbud or a phone"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download (both ears)</a>{% endif %}
 {% if c.audio and "download" in rights %}<a class="btn alt" href="/recordings/{{ c.rec.id }}/audio?download=1" title="As recorded: agent on the left, caller on the right"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download (agent left, caller right)</a>{% endif %}
