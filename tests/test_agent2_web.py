@@ -91,7 +91,7 @@ def test_downloads_makes_a_token_that_enrols(setup):
 def test_live_system_health_says_why_a_pc_struggles(setup):
     world, agent, owner = setup
     agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "app_version": "1.4.0"})
-    assert "Needs ClearSpeak 0.3.9" in owner.get("/live").text, "an older app sends no health"
+    assert "Needs ClearSpeak 3.7.1" in owner.get("/live").text, "an older app sends no health"
     why = ("the PC is struggling: ClearSpeak is saving CPU (step 1 for 4 min) because the accent near its CPU limit for 5 s; "
            "paused: Studio; Transcript catches up later; the accent stays on. PC: CPU 97% (chrome.exe 52%, ClearSpeak 14%); "
            "memory 88% used (960 MB free of 8000 MB), most by chrome.exe 2300 MB")

@@ -63,7 +63,7 @@
  <dl class="facts"><dt>Call app</dt><dd>{{ r.call_app or "-" }}</dd><dt>Accent voice</dt><dd>{{ r.voice or "-" }}</dd>
   {% if r.speaker %}<dt>Call audio</dt><dd>{% if r.speaker.on %}<span class="tag ok">On</span>{% else %}<span class="tag">Off</span>{% endif %}{% if r.speaker.source %} <span class="muted small">{{ r.speaker.source }}</span>{% endif %}
    {% if r.speaker.on %}<div class="small" style="margin-top:4px">{% for label, on in r.speaker.features %}<span class="chip{{ '' if on else ' off' }}" title="{{ label }} {{ 'on' if on else 'off' }}">{{ label }}{{ " (" ~ r.speaker.model ~ ")" if label == "Caller background voices" and on and r.speaker.model }}</span> {% endfor %}</div>{% endif %}</dd>{% endif %}
-  <dt>System health</dt><dd>{% if r.health %}{% with hl = r.health %}{% include "a2_health.html" %}{% endwith %}{% elif r.online %}<span class="muted small">Needs ClearSpeak 0.3.9</span>{% else %}-{% endif %}</dd>
+  <dt>System health</dt><dd>{% if r.health %}{% with hl = r.health %}{% include "a2_health.html" %}{% endwith %}{% elif r.online %}<span class="muted small">Needs ClearSpeak 3.7.1</span>{% else %}-{% endif %}</dd>
   <dt>Version</dt><dd><code>{{ r.version or "?" }}</code></dd><dt>PC</dt><dd><span class="code">{{ r.code }}</span></dd>
   <dt>Last seen</dt><dd>{% if r.last %}<time class="local" datetime="{{ r.last.isoformat() }}">{{ r.last.strftime("%d %b, %H:%M") }} UTC</time>{% else %}never{% endif %}</dd></dl>
  <form class="msg" method="post" action="/live/{{ r.id }}/command"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="message">

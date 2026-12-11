@@ -159,7 +159,7 @@ def _apps(v, kind: type) -> list[tuple[str, float]]:
 
 
 def health_now(state: dict | None) -> dict | None:
-    """The PC's live system health from a heartbeat (ClearSpeak 0.3.9 and later), or None from an older app.
+    """The PC's live system health from a heartbeat (ClearSpeak 3.7.1 and later), or None from an older app.
 
     {"cpu", "cs_cpu", "ram", "ram_total_mb", "ram_free_mb", "top_cpu": [(name, pct)], "top_ram": [(name, mb)], "power",
     "cores", "level" (ok / warn / bad), "verdict" (one line: why the PC is slow, or "Running normally"),
