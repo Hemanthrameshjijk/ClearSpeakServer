@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, not_, or_, select
 
 from ..models import AdminUser, AuditLog, Device, User
 
@@ -17,6 +17,7 @@ KINDS = {
     "rules": ("Rules and settings", ("policy_", "org_", "command_")),
     "pcs": ("PCs and licences", ("license", "device_", "activation_code", "enroll_token", "agent_", "release_", "update_")),
     "server": ("Server and plan", ("server_", "deployment_", "payment_")),
+    "calls": ("Calls", ("calls_", "server_fill_", "command_fill_")),
 }
 
 # action -> (verb, category for the icon). The target's name follows the verb.
@@ -45,12 +46,27 @@ VERBS = {
     "server_setup": ("set up this Admin Server", "server"), "server_activate": ("activated this Admin Server", "server"),
     "server_checkin": ("checked in with ClearSpeak Cloud", "server"), "server_offline_request": ("downloaded a renewal request", "server"),
     "server_offline_import": ("imported a renewal answer", "server"), "audit_export": ("exported the audit log", "download"),
+    "server_fill_form": ("filled the call form on this server for a call of", "calls"),
+    "command_fill_form": ("asked the PC to fill the call form for a call of", "calls"),
+    "calls_export": ("exported the call list", "download"),
+    "command_message": ("sent a message to", "pcs"), "command_collect_logs": ("asked for the PC logs of", "pcs"),
+    "command_sign_out": ("signed out ClearSpeak on the PC of", "out"), "command_refresh_policy": ("sent the rules again to the PC of", "rules"),
+    "call_form_save": ("changed the call form", "rules"),
 }
-_HIDE = {"data", "session"}  # long or internal detail
+_HIDE = {"data", "session", "call_id", "session_id", "org_id", "user_id", "scope", "ver", "how", "name"}  # long, internal or said already
+# Detail values in words: key -> (one, many) with {n}; 0 is left out.
+_COUNTS = {"asked": ("{n} question", "{n} questions"), "questions": ("{n} question", "{n} questions"), "rows": ("{n} call", "{n} calls"),
+           "pcs": ("{n} PC", "{n} PCs"), "people": ("{n} person", "{n} people"), "revoked_licenses": ("{n} licence revoked", "{n} licences revoked")}
+_LABELS = {"q": "search", "text": "message", "file": "file", "transcript_deleted": "transcript deleted too"}
 
 
 def kind_filter(kind: str):
-    return or_(*(AuditLog.action.startswith(p) for p in KINDS[kind][1]))
+    """Rows of one category. The Calls actions start like the Rules and Server ones ("command_", "server_"): they are
+    only in Calls."""
+    cond = or_(*(AuditLog.action.startswith(p) for p in KINDS[kind][1]))
+    if kind != "calls":
+        cond = and_(cond, not_(or_(*(AuditLog.action.startswith(p) for p in KINDS["calls"][1]))))
+    return cond
 
 
 def search_filter(db, text: str, org_id: str | None):
@@ -85,7 +101,8 @@ def describe(db, rows: list[AuditLog]) -> list[dict]:
         {str((r.detail or {}).get("team_id", "")) for r in rows if r.action == "team_assign"}
     teams = {t.id: t.name for t in db.scalars(select(Team).where(Team.id.in_(team_ids)))} if team_ids else {}
     user_ids = ids("user") | set(devs.values()) | set(files.values()) | \
-        {str((r.detail or {}).get("scope_id", "")) for r in rows if r.action == "policy_save"}
+        {str((r.detail or {}).get("scope_id", "")) for r in rows if r.action == "policy_save"} | \
+        {str((r.detail or {}).get("user_id", "")) for r in rows if r.target_type in ("license", "activation_code")}
     users = {u.id: u.name for u in db.scalars(select(User).where(User.id.in_(user_ids)))} if user_ids else {}
     rels = {x.id: x.version for x in db.scalars(select(Release).where(Release.id.in_(ids("release"))))} if ids("release") else {}
     today = datetime.now().astimezone().date()
@@ -104,11 +121,13 @@ def describe(db, rows: list[AuditLog]) -> list[dict]:
         elif tt == "agent_file":
             target = users.get(files.get(tid, ""), "someone")
         elif tt == "team":
-            target = teams.get(tid, tid if r.action == "team_create" else "")
+            target = teams.get(tid, tid if r.action == "team_create" else str(d.get("name", "")))
         elif tt == "release":
             target = rels.get(tid, "")
         elif tt == "enroll_token":
             target = str(d.get("name", ""))
+        elif tt in ("license", "activation_code"):
+            target = users.get(str(d.get("user_id", "")), "")
         if r.action == "policy_save":
             sc, sid = d.get("scope"), str(d.get("scope_id", ""))
             target = "the organisation" if sc == "org" else teams.get(sid) or users.get(sid) or sc or ""
@@ -128,9 +147,22 @@ def describe(db, rows: list[AuditLog]) -> list[dict]:
         for k, v in d.items():
             if k in _HIDE or v in ("", None, [], {}) or k in ("scope_id",):
                 continue
+            if r.action == "enroll_token_create" and k == "max_uses" and not v:
+                continue
+            if k in _COUNTS:
+                try:
+                    n = int(v)
+                except (TypeError, ValueError):
+                    continue
+                if n:
+                    bits.append(_COUNTS[k][n != 1].format(n=n))
+                continue
             if isinstance(v, (list, tuple)):
                 v = ", ".join(teams.get(str(x), str(x)) for x in v)
-            bits.append(f"{k.replace('_', ' ')}: {v}")
+            if v is True and k in _LABELS:
+                bits.append(_LABELS[k])
+                continue
+            bits.append(f"{_LABELS.get(k, k.replace('_', ' '))}: {v}" if k not in _LABELS or v != "yes" else _LABELS[k])
         local = _local(r.ts)
         day = local.date()
         out.append({"row": r, "who": who, "verb": verb, "target": target, "detail": " · ".join(bits)[:240], "cat": cat,

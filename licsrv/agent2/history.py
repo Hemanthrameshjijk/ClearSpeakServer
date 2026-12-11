@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from sqlalchemy import or_, select
 
 from ..models import AuditLog, Device, License
+from ..ui2.common import local_ms
 from . import problems
 from .models import AgentEvent, AgentFile
 
@@ -37,9 +38,11 @@ def _num(v, unit=""):
         return ""
 
 
-def build(db, admin, user_id: str, since_ms: int, owner: bool) -> list[dict]:
-    """Every entry for this person since `since_ms`, newest first: {"ts", "kind", "level", "title", "detail", "href"}.
-    level: ok (green), bad (red), warn (yellow), info (grey)."""
+def build(db, admin, user_id: str, since_ms: int, owner: bool, with_cap: bool = False):
+    """Every entry for this person since `since_ms`, newest first: {"ts", "kind", "level", "title", "detail", "href", "day"}.
+    level: ok (green), bad (red), warn (yellow), info (grey). "day" is the day heading in the site's time zone.
+    The PC's events are read newest first up to MAX_ROWS: with `with_cap` it answers (entries, True when that cap was hit,
+    so older events of the period are missing and the page says so)."""
     org_id = admin.org_id
     out: list[dict] = []
 
@@ -47,7 +50,9 @@ def build(db, admin, user_id: str, since_ms: int, owner: bool) -> list[dict]:
         out.append({"ts": int(ts), "kind": kind, "level": level, "title": title, "detail": detail, "href": href})
 
     evs = list(db.scalars(select(AgentEvent).where(AgentEvent.org_id == org_id, AgentEvent.user_id == user_id, AgentEvent.ts >= since_ms,
-                                                   AgentEvent.type.in_(TYPES)).order_by(AgentEvent.ts.desc()).limit(MAX_ROWS)))
+                                                   AgentEvent.type.in_(TYPES)).order_by(AgentEvent.ts.desc()).limit(MAX_ROWS + 1)))
+    capped = len(evs) > MAX_ROWS
+    evs = evs[:MAX_ROWS]
     evs.reverse()
     call_ids = [str((e.body or {}).get("call_id") or "") for e in evs if e.type == "call.summary"]
     recs = {}
@@ -147,7 +152,10 @@ def build(db, admin, user_id: str, since_ms: int, owner: bool) -> list[dict]:
             level = "bad" if x["cat"] == "delete" else "info"
             add(_ms(r.ts), "admin", level, f"{x['who']} {x['verb']} {x['target']}".strip(), x["detail"])
 
+    if capped and evs:  # entries older than the oldest event read would look complete but are not: leave them out too
+        oldest = evs[0].ts
+        out = [x for x in out if x["ts"] >= oldest]
     out.sort(key=lambda x: -x["ts"])
     for x in out:
-        x["day"] = datetime.fromtimestamp(x["ts"] / 1000, timezone.utc).strftime("%A %d %B %Y")
-    return out
+        x["day"] = local_ms(x["ts"]).strftime("%A %d %B %Y")
+    return (out, capped) if with_cap else out

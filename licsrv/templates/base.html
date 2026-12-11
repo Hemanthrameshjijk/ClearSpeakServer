@@ -300,7 +300,7 @@ tr[data-href]{cursor:pointer} tr[data-href]:hover td{background:var(--soft)}
 .bars .b i.later{background:#A9C1F5} .bars .b small{color:var(--muted);font-size:12.5px}
 /* thin progress bar */
 .pbar{display:inline-block;height:6px;border-radius:99px;background:var(--line);width:100%;overflow:hidden;vertical-align:middle}
-.pbar i{display:block;height:100%;background:var(--primary);border-radius:99px} .pbar.ok i{background:#1F9D63} .pbar.warn i{background:#D9822B}
+.pbar i{display:block;height:100%;background:var(--primary);border-radius:99px} .pbar.ok i{background:#1F9D63} .pbar.warn i{background:#D9822B} .pbar.bad i{background:var(--bad)}
 /* method cards (Add agents) */
 .methods{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin-bottom:18px}
 .method{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:12px}
@@ -442,7 +442,11 @@ tr[data-href]{cursor:pointer} tr[data-href]:hover td{background:var(--soft)}
  {% if my_org.status != "active" %}<div class="note bad">This organisation is switched off. Contact ClearSpeak support.</div>
  {% elif admin.role in ("supervisor", "auditor") %}{# no subscription details for them #}
  {% elif not st.valid %}<div class="note warn"><span><b>The subscription has ended.</b> New licenses cannot be issued. {% if is_owner %}<a href="{{ '/plan' if onprem else '/billing' }}">{{ "See Plan and licence" if onprem else "Renew on the Billing page" }}</a>{% else %}Ask the owner to renew.{% endif %}</span></div>
- {% elif st.days_left <= 14 %}<div class="note warn"><span>The subscription ends in <b>{{ st.days_left }} days</b>. {% if is_owner %}<a href="{{ '/plan' if onprem else '/billing' }}">{{ "Plan and licence" if onprem else "Renew now" }}</a>{% else %}Ask the owner to renew.{% endif %}</span></div>{% endif %}
+ {% elif st.days_left <= 14 %}<div class="note warn"><span>The subscription ends <b>{{ st.paid_until | ends_in }}</b>. {% if is_owner %}<a href="{{ '/plan' if onprem else '/billing' }}">{{ "Plan and licence" if onprem else "Renew now" }}</a>{% else %}Ask the owner to renew.{% endif %}</span></div>{% endif %}
+ {% if onprem and cloud and admin.role in ("owner", "admin") and my_org.status == "active" %}{% set srv_cert_left = cloud.cert_exp | ends_in %}
+  {% if cloud.last_error or cloud.status in ("suspended", "expired", "revoked") %}<div class="note warn"><span><b>The check-in with ClearSpeak Cloud is failing.</b> {{ cloud.message or cloud.last_error }}{% if cloud.cert_exp %} {% if srv_cert_left == "already" %}This server's certificate has ended: it cannot make or renew licences.{% else %}This server can make and renew licences until its certificate ends {{ srv_cert_left }} ({{ cloud.cert_exp | local_time("%d %b, %H:%M") }}).{% endif %}{% endif %} {% if is_owner %}<a href="/plan">Plan and licence</a>{% else %}Tell the owner.{% endif %}</span></div>
+  {% elif cloud.cert_exp and (cloud.cert_exp | hours_until) < 7 * 24 %}<div class="note warn"><span><b>This server's certificate {{ "has ended" if srv_cert_left == "already" else "ends " ~ srv_cert_left }}.</b> It renews at each Cloud check-in. {% if is_owner %}<a href="/plan">Plan and licence</a>{% else %}Tell the owner.{% endif %}</span></div>{% endif %}
+ {% endif %}
 {% endif %}
 {% block head %}{% endblock %}
 {% block body %}{% endblock %}

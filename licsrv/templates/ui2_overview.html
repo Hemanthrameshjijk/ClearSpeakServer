@@ -64,10 +64,10 @@ td.num,th.num{text-align:right}
  <div class="card"><div class="card-head"><h3 class="sec-title">This server</h3>{% if is_owner %}<a href="/plan">Plan and licence</a>{% endif %}</div>
   <ul class="ov-srv">
    <li><div><b>Storage</b><span class="s">Recordings {{ sv.recordings }}, PC logs {{ sv.logs }} · recordings kept {{ sv.keep_rec }} days, transcripts {{ sv.keep_tr }} days</span></div>
-    <div class="use">{% if sv.disk %}<b>{{ sv.stored }} / {{ sv.disk.total }}</b><span class="pbar ok" title="{{ sv.disk.free }} free on the disk"><i style="width:{{ sv.disk.pct }}%"></i></span>{% else %}<b>{{ sv.stored }}</b>{% endif %}</div></li>
-   <li><div><b>Certificate</b><span class="s">{% if sv.cert %}Renews at each daily check-in{% else %}This server is not activated yet{% endif %}</span></div>
+    <div class="use">{% if sv.disk %}<b>Disk {{ sv.disk.pct }}% full</b><span class="pbar {{ sv.disk.level }}" title="{{ sv.disk.free }} free of {{ sv.disk.total }}"><i style="width:{{ sv.disk.pct }}%"></i></span><span class="s">{{ sv.disk.free }} free &middot; ClearSpeak uses {{ sv.stored }} ({{ sv.disk.ours }}%)</span>{% else %}<b>{{ sv.stored }}</b>{% endif %}</div></li>
+   <li><div><b>Certificate</b><span class="s">{% if sv.cert %}Renews at each Cloud check-in (every {{ sv.checkin_hours }} h){% else %}This server is not activated yet{% endif %}</span></div>
     {% if sv.cert %}<span class="tag {{ 'bad' if not sv.cert_ok else ('warn' if sv.cert_days < 7 else 'ok') }}">{{ "Ended" if not sv.cert_ok else "Until" }} {{ sv.cert.day }} {{ sv.cert.strftime("%b") }}</span>{% else %}<span class="tag warn">None</span>{% endif %}</li>
-   <li><div><b>Cloud check-in</b><span class="s">{{ sv.link_error or "Daily, to ClearSpeak Cloud: renews the certificate and the plan" }}</span></div>
+   <li><div><b>Cloud check-in</b><span class="s">{{ sv.link_error or ("Every " ~ sv.checkin_hours ~ " h, to ClearSpeak Cloud: renews the certificate and the plan") }}</span></div>
     {% if sv.checkin %}<span class="tag {{ 'warn' if sv.link_error else 'ok' }}">{{ "Today" if sv.checkin_today else (sv.checkin.day ~ " " ~ sv.checkin.strftime("%b")) }} {{ sv.checkin.strftime("%H:%M") }}</span>{% else %}<span class="tag">Not yet</span>{% endif %}</li>
   </ul>
  </div>{% endif %}

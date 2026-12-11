@@ -26,17 +26,17 @@
  {% else %}<label style="margin:0"><span class="sr">Period</span><select name="days">{% for d, label in periods %}<option value="{{ d }}" {{ "selected" if f.days == d }}>{{ label }}</option>{% endfor %}</select></label>{% endif %}
  <label style="margin:0"><span class="sr">Has</span><select name="has">{% for v, label in has_opts %}<option value="{{ v }}" {{ "selected" if f.has == v }}>{{ label }}</option>{% endfor %}</select></label>
  <label style="margin:0"><span class="sr">Length</span><select name="min_s">{% for v, label in lengths %}<option value="{{ v }}" {{ "selected" if f.min_s == v }}>{{ label }}</option>{% endfor %}</select></label>
- <noscript><button class="alt">Show</button></noscript>
+ {% if short %}<input type="hidden" name="short" value="1">{% endif %}<noscript><button class="alt">Show</button></noscript>
 </form>
 
 <div class="card flush">
  <div class="list-head"><h3 class="sec-title">{% if f.q %}{{ total }} call{{ "s" if total != 1 }} mention &ldquo;{{ f.q }}&rdquo;{% else %}{{ total }} call{{ "s" if total != 1 }}{% endif %}</h3>
-  <span class="small">Card numbers and phone numbers are masked in transcripts</span></div>
+  <span class="small">{% if shorts %}{{ shorts }} call{{ "s" if shorts != 1 }} under {{ short_s }} s (misdials) hidden: <a href="/calls?{{ request.url.include_query_params(short=1).query }}">Show short calls</a> &middot; {% elif short %}<a href="/calls?{{ request.url.remove_query_params('short').query }}">Hide calls under {{ short_s }} s</a> &middot; {% endif %}Card numbers and phone numbers are masked in transcripts</span></div>
  {% if rows %}<div class="tbl"><table class="calls-tbl stack" id="calls">
  <tr><th>When</th><th>Agent</th><th>Length</th><th>{{ "Where it was said" if f.q else "Call app and features" }}</th><th>Has</th><th></th></tr>
  {% for c in rows %}{% set href = "/calls/" ~ c.key ~ (("?q=" ~ (f.q | urlencode)) if f.q else "") %}
  <tr data-href="{{ href }}">
-  <td data-l="When">{% if c.ts %}<time class="when" data-ms="{{ c.ts }}">{{ c.ts | ms_utc }} UTC</time>{% else %}-{% endif %}</td>
+  <td data-l="When">{% if c.ts %}<time class="when" data-ms="{{ c.ts }}">{{ c.ts | ms_local }}</time>{% else %}-{% endif %}</td>
   <td data-l="Agent"><div class="pcell"><span class="avatar">{{ initials(c.person) }}</span><span><b><a href="/reports/person/{{ c.user_id }}" title="Open {{ c.person }}'s report">{{ c.person }}</a></b><span>{{ c.team or "No team" }}</span></span></div></td>
   <td data-l="Length" class="len">{{ c.secs | mmss if c.secs else "-" }}</td>
   {% if f.q %}<td data-l="Where it was said" class="said">{% if c.hit %}<span class="muted small mono">{{ c.hit.at | mmss }}</span> {{ c.hit.pre }}<mark>{{ c.hit.hit }}</mark>{{ c.hit.post }}{% endif %}</td>

@@ -23,7 +23,7 @@
  <a class="btn" href="/agents/add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add agents</a>
 </div></div>{% endblock %}
 {% block body %}
-{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error and not add_open %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+{% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if warn %}<div class="note warn" role="status"><span>{{ warn }}</span></div>{% endif %}{% if error and not add_open %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
 <div class="card flush">
  <div class="agents-bar">
   {% set tab = "people" %}{% include "ui2_agents_tabs.html" %}
