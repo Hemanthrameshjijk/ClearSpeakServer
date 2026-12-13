@@ -18,7 +18,7 @@ from sqlalchemy import and_, or_, select
 
 from ..agent2 import api, askmodel, policy as pol, roles
 from ..agent2.models import AgentEvent, AgentFile, Team, Transcript, UserTeam
-from ..config import settings
+from ..config import call_form_enabled, settings
 from ..models import Device, Org, User
 from .common import initials, org_session
 
@@ -210,7 +210,7 @@ def call_form(db, org_id: str, device_id: str, call_id: str) -> dict | None:
     for f in questions[:pol.FORM_MAX]:
         v = fields.get(f["key"])
         v = ", ".join(str(x) for x in v) if isinstance(v, list) else ("" if v is None else str(v))
-        rows.append({"label": str(f.get("label") or f["key"])[:80], "value": v[:500]})
+        rows.append({"label": str(f.get("label") or f["key"])[:80], "value": v[:500], "asked": str(f["key"]).startswith("ask_")})
     return {"rows": rows, "reviewed": bool(b.get("reviewed")), "status": str(b.get("status") or ""), "model": str(b.get("model") or "")[:60],
             "error": str(b.get("error") or "")[:200], "ts": ev.ts, "source": "server" if b.get("source") == "server" else "pc"}
 
@@ -296,7 +296,8 @@ def register(app, h) -> None:
         return h.page(request, "ui2_calls.html", {
             "_s": s, "rows": rows[:MAX_ROWS], "more": max(0, len(rows) - MAX_ROWS), "total": len(rows), "people": people,
             "teams": team_choices, "f": {"user": user, "team": team, "days": days, "has": has, "min_s": min_s, "q": needle, "since": since,
-                                         "until": until, "custom": custom, "start": start.strftime("%d %b %Y"),
+                                         "until": until, "custom": custom, "since_iso": start.strftime("%Y-%m-%d"),
+                                         "until_iso": ((end - timedelta(days=1)) if until else now).strftime("%Y-%m-%d"), "start": start.strftime("%d %b %Y"),
                                          "end": ((end - timedelta(days=1)) if until else now).strftime("%d %b %Y")},
             "periods": PERIODS, "has_opts": HAS, "lengths": lengths, "keep_days": settings.keep_recordings_days,
             "msg": msg, "error": error, "initials": initials, "truncated": truncated, "scan_cap": SCAN_CAP})
@@ -329,7 +330,7 @@ def register(app, h) -> None:
                                                          AgentFile.kind == "recording", AgentFile.call_id == cid))
             c["t"] = db.scalar(select(Transcript).where(Transcript.org_id == admin.org_id, Transcript.device_id == dev,
                                                         Transcript.call_id == cid))
-            c["form"] = call_form(db, admin.org_id, dev, cid)
+            c["form"] = call_form(db, admin.org_id, dev, cid) if call_form_enabled(admin.org_id) else None
             c["user_id"] = c["user_id"] or (c["rec"].user_id if c["rec"] else "") or (c["t"].user_id if c["t"] else "")
             if not (c["summary"] or c["quality"] or c["rec"] or c["t"]):
                 c = None
@@ -367,7 +368,7 @@ def register(app, h) -> None:
             "pol_form_on": pset.get("call_form", "agent") != "off", "form": c.get("form"), "key": key,
             "can_fill": bool(dev and dev.status == "active" and c.get("call_id")) and admin.role != "auditor", "types": pol.FORM_TYPES,
             "can_srv": bool(c.get("call_id") and c["t"] and c["t"].segments) and admin.role != "auditor",
-            "srv_model": askmodel.available(), "model_dir": str(askmodel.model_dir().resolve()), "running": ({"secs": int(time.time() - askmodel.JOBS[key]["started"])} if key in askmodel.JOBS else None), "msg": msg, "error": error})
+            "show_call_form": call_form_enabled(admin.org_id), "srv_model": askmodel.available(), "model_dir": str(askmodel.model_dir().resolve()), "running": ({"secs": int(time.time() - askmodel.JOBS[key]["started"])} if key in askmodel.JOBS else None), "msg": msg, "error": error})
 
     @app.post("/calls-form/fill")
     async def call_form_fill(request: Request):
@@ -377,6 +378,8 @@ def register(app, h) -> None:
         if r:
             return r
         db, admin, _ = s
+        if not call_form_enabled(admin.org_id):
+            h.deny(db, "Call insights are not available for this organisation.")
         try:
             return _fill(db, admin, request, str(form.get("key", "")), form)
         finally:
@@ -411,7 +414,7 @@ def register(app, h) -> None:
             h.deny(db, "No such call, or it is not one of your teams' calls.")
         asked = asked_questions(form)
         if asked is None:
-            return h.go(back, error="Each question needs its words, and a list question its answers (comma separated). Nothing was sent.")
+            return h.go(back, error="Each question needs its words, and a list question its answers (comma-separated). Nothing was sent.")
         if str(form.get("where", "")) == "server":
             return _fill_here(db, admin, request, key, dev, cid, asked)
         if dev.status != "active":

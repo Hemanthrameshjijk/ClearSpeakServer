@@ -1,0 +1,21 @@
+<style>
+.fx{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:12px 0 4px}
+.fx>div{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--soft)}
+.fx span{display:block;font-size:13px;color:var(--muted-strong);min-height:34px;line-height:1.3}
+.fx>div{display:flex;flex-direction:column;justify-content:space-between}
+.fx b{display:block;font-size:30px;line-height:1.2;font-weight:700;margin-top:6px;background:linear-gradient(90deg,#00b4f0,#4b1ee8);-webkit-background-clip:text;background-clip:text;color:transparent}
+.fx b.low{background:none;color:#D9822B} .fx b.zero{background:none;color:var(--muted)}
+.fxn{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0;padding:0;list-style:none;font-size:13px}
+.fxn li{background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+.fxn li em{font-style:normal;color:var(--muted)}
+</style>
+<div class="card"><h3 class="sec-title" style="margin-bottom:4px">Features during calls</h3><p class="muted small" style="margin:0">Share of talk time each feature was on.</p>
+<div class="fx">{% for label, v in [("Noise cancellation", summary.nc), ("Background voice removal", summary.bvc), ("Accent", summary.accent)] %}
+<div><span>{{ label }}</span><b class="{{ 'zero' if v == 0 else ('low' if v < 80) }}">{{ v }}%</b></div>{% endfor %}</div>
+<ul class="fxn">{% if voices %}<li><em>Accent voices</em> {% for v, t in voices %}<b>{{ v }}</b> ({{ t }}){{ ", " if not loop.last }}{% endfor %}</li>{% endif %}
+{% if apps %}<li><em>Call apps</em> {% for a, n in apps %}{{ a }} ({{ n }}){{ ", " if not loop.last }}{% endfor %}</li>{% endif %}
+<li><em>Pre-shift checks passed</em> <b>{{ summary.preshift }}</b></li></ul>
+<h3 class="sec-title" style="margin:22px 0 4px">Speaker side (what {{ user.name }} hears)</h3>
+{% if summary.speaker %}<p class="muted small" style="margin:0">Share of talk time each caller-side feature was on.</p>
+<div class="fx">{% for label, v in summary.speaker %}<div><span>{{ label }}</span><b class="{{ 'zero' if v == 0 else ('low' if v < 80) }}">{{ v }}%</b></div>{% endfor %}</div>
+{% else %}<p class="muted small">No calls with speaker-side figures in this period: the PC sends them from ClearSpeak 0.3.5.</p>{% endif %}</div>

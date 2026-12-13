@@ -19,6 +19,32 @@
 .detail .msg{display:flex;gap:10px;margin-bottom:12px} .detail .msg input{flex:1;min-width:0}
 .detail .btn-grid form{display:block;margin:0} .detail .btn-grid button,.detail .btn-grid .btn{width:100%}
 .detail .foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:14px;font-size:13.5px;color:var(--muted)}
+/* ---- compact, Overview-style ---- */
+#live-tabs a.kpi{cursor:pointer}
+.kpi.k2 .tx{display:flex;flex-direction:column;gap:1px;min-width:0;font-size:12.5px;font-weight:500;color:var(--muted-strong)}
+.page-head{margin-bottom:14px}
+.cols{gap:16px} .cols>div>.card{margin-bottom:16px}
+.cols .card.flush th,.cols .card.flush td{padding:8px 10px} .cols .card.flush th:first-child,.cols .card.flush td:first-child{padding-left:18px}
+.pcell{gap:10px} .pcell .avatar{width:32px;height:32px;font-size:12px}
+.detail{padding:16px 18px;border-radius:14px}
+.detail .hd{margin-bottom:10px} .detail .hd .avatar{width:40px;height:40px;font-size:14px} .detail .hd b{font-size:16px}
+.detail .tag{margin-bottom:10px} .detail form.listen{margin-bottom:12px} .detail form.listen button{min-height:40px}
+.detail dl.facts{margin-bottom:12px;gap:6px 16px} .detail .msg{margin-bottom:10px} .detail .foot{margin-top:10px}
+.detail .feats{gap:4px}
+/* equal-height cards: the detail card stretches to the table card, its footer sits at the bottom */
+#live .cols{align-items:stretch}
+#live .cols>div:last-child{display:flex;flex-direction:column;min-width:0}
+#live .cols>div:last-child>.card{margin-bottom:0}
+#live .detail{position:static;flex:1;display:flex;flex-direction:column}
+#live .detail .foot{margin-top:auto;padding-top:12px}
+#live .detail>.tag{align-self:flex-start}
+#live .cols>.card.flush{margin-bottom:0}
+/* one shared height that fits the screen; the table and the detail card each scroll inside it */
+#live .cols{grid-template-rows:minmax(0,1fr);max-height:max(440px,calc(100vh - 330px))}
+#live .cols>.card.flush{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+#live .cols>.card.flush>.tbl{flex:1;min-height:0;max-height:none}
+#live .cols>div:last-child{min-height:0}
+#live .detail{min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
 </style>
 <div class="page-head"><div><h1>Live agents</h1><span class="live-up" id="live-up" role="status">Updated just now</span></div>
 <div class="acts live-tools">
@@ -33,12 +59,12 @@
 {%- macro ini(name) -%}{%- set nm = (name or "").split() -%}{{ ((nm[0][:1] ~ (nm[-1][:1] if nm | length > 1 else nm[0][1:2])) if nm else "?") | upper }}{%- endmacro -%}
 {%- set tagcls = {'green': 'call', 'blue': 'ok', 'amber': 'warn', 'red': 'bad', 'grey': ''} -%}
 {%- set fnames = [("nc", "Noise"), ("bvc", "Voices"), ("accent", "Accent")] -%}
-<nav class="seg" id="live-tabs" aria-label="Show">
- <a href="#" data-state="all" class="on">All<b>{{ rows | length }}</b></a>
- <a href="#" data-state="call">In a call<b>{{ tabs.call }}</b></a>
- <a href="#" data-state="online">Online<b>{{ tabs.online }}</b></a>
- <a href="#" data-state="attention">Need attention<b>{{ tabs.attention }}</b></a>
- <a href="#" data-state="offline">Offline<b>{{ tabs.offline }}</b></a>
+<nav class="kpis g5" id="live-tabs" aria-label="Show">
+ <a href="#" data-state="all" class="kpi k2 on"><span class="ic call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><span class="tx">All agents<b>{{ rows | length }}</b><span class="n">PCs on this server</span></span></a>
+ <a href="#" data-state="call" class="kpi k2"><span class="ic call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></span><span class="tx">In a call<b>{{ tabs.call }}</b><span class="n">talking now</span></span></a>
+ <a href="#" data-state="online" class="kpi k2"><span class="ic ok"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg></span><span class="tx">Online<b>{{ tabs.online }}</b><span class="n">ready for a call</span></span></a>
+ <a href="#" data-state="attention" class="kpi k2"><span class="ic warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/></svg></span><span class="tx">Need attention<b>{{ tabs.attention }}</b><span class="n">errors or warnings</span></span></a>
+ <a href="#" data-state="offline" class="kpi k2"><span class="ic off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 4-2.3M19 13a10 10 0 0 0-6.5-3"/></svg></span><span class="tx">Offline<b>{{ tabs.offline }}</b><span class="n">no heartbeat for 90 s</span></span></a>
 </nav>
 <div class="cols">
 <div class="card flush">{% if rows %}<div class="tbl"><table class="stack"><thead><tr><th>Agent</th><th>Status</th><th>Call app</th><th>Features</th><th>Last seen</th></tr></thead>
@@ -138,7 +164,7 @@
     }).then(function (t) {
       if (t == null) return;
       okAt = Date.now();
-      if (t !== last && !inUse()) { last = t; box.innerHTML = t; localTimes(); apply(); select(sel, false); }
+      if (t !== last && !inUse()) { var sc = box.querySelector('.tbl'), top = sc ? sc.scrollTop : 0; last = t; box.innerHTML = t; localTimes(); apply(); select(sel, false); sc = box.querySelector('.tbl'); if (sc) sc.scrollTop = top; }
     }).catch(function () {}).then(function () { busy = false; });
   }
   function tick() {

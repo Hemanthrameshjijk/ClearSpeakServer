@@ -3,6 +3,11 @@
 .kv{list-style:none;margin:0;padding:0} .kv li{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-top:1px solid var(--line)} .kv li:first-child{border-top:0}
 .kv li>b{font-weight:600} .kv li>span{text-align:right;overflow-wrap:anywhere} .kv .feats{justify-content:flex-end}
 .kpi b.ok{color:var(--ok)} .kpi b.warn{color:var(--warn)} .kpi b.bad{color:var(--bad)}
+.page-head{margin-bottom:14px}
+.kv li{padding:10px 0}
+.cols.wide-side{align-items:stretch;gap:16px}
+.cols.wide-side>.card{margin-bottom:0}
+.card{border-radius:16px}
 </style>
 <div class="page-head"><div><h1>Plan and licence</h1><p>Your plan comes from ClearSpeak Cloud · this server sends only seat counts and health</p></div>
 <div class="acts"><a class="btn alt" href="/setup">Activate with a new code</a>
@@ -12,15 +17,15 @@
 {% if problem %}<div class="note bad">{{ problem }}</div>{% endif %}
 {% if link.message %}<div class="note warn">{{ link.message }}</div>{% endif %}
 {% set ent = link.entitlement or {} %}
-<div class="kpis">
- <div class="kpi"><div class="lbl">Seats</div><b>{{ seats_used }} <small>/ {{ "Unlimited" if unlimited else (ent.seats or 0) }}</small></b>
+<div class="kpis g4">
+ <div class="kpi k2"><span class="ic call"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.5a3 3 0 0 1 0 5.8M17.5 14.3c2 .7 3.5 2.7 3.5 5.7"/></svg></span><div class="lbl">Seats</div><b>{{ seats_used }} <small>/ {{ "Unlimited" if unlimited else (ent.seats or 0) }}</small></b>
   <span class="n">{% if unlimited %}no seat limit on this server{% elif (ent.seats or 0) >= seats_used %}{{ (ent.seats or 0) - seats_used }} free{% else %}{{ seats_used - (ent.seats or 0) }} over{% endif %}</span></div>
- <div class="kpi"><div class="lbl">Plan valid until</div><b class="{{ 'bad' if plan_left is not none and plan_left < 0 else ('warn' if plan_left is not none and plan_left <= 14 else '') }}">{{ paid_until | day if paid_until else "-" }}</b>
+ <div class="kpi k2"><span class="ic ok"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><div class="lbl">Plan valid until</div><b class="{{ 'bad' if plan_left is not none and plan_left < 0 else ('warn' if plan_left is not none and plan_left <= 14 else '') }}">{{ paid_until | day if paid_until else "-" }}</b>
   <span class="n">Enterprise on-prem{% if plan_left is not none %} · {% if plan_left < 0 %}ended{% else %}{{ plan_left }} days left{% endif %}{% endif %}</span></div>
- <div class="kpi"><div class="lbl">Certificate</div><b class="{{ 'bad' if cert_left is not none and cert_left < 0 else ('warn' if cert_left is not none and cert_left <= 7 else '') }}">{{ link.cert_exp | day }}</b>
+ <div class="kpi k2"><span class="ic time"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></span><div class="lbl">Certificate</div><b class="{{ 'bad' if cert_left is not none and cert_left < 0 else ('warn' if cert_left is not none and cert_left <= 7 else '') }}">{{ link.cert_exp | day }}</b>
   <span class="n">renews at every check-in (every {{ checkin_hours }} h)</span></div>
  {% set ok = link.status == "active" and not link.last_error %}
- <div class="kpi"><div class="lbl">Cloud link</div><b class="{{ 'ok' if ok else ('bad' if link.status in ('suspended', 'expired', 'revoked') else 'warn') }}">{{ "Connected" if ok else ("Not activated" if link.status == "new" else ("Problem" if link.status == "active" else link.status | capitalize)) }}</b>
+ <div class="kpi k2"><span class="ic warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><div class="lbl">Cloud link</div><b class="{{ 'ok' if ok else ('bad' if link.status in ('suspended', 'expired', 'revoked') else 'warn') }}">{{ "Connected" if ok else ("Not activated" if link.status == "new" else ("Problem" if link.status == "active" else link.status | capitalize)) }}</b>
   <span class="n">{% if link.last_checkin_at %}checked {{ link.last_checkin_at | local_time }}{% else %}never checked in{% endif %}</span></div>
 </div>
 

@@ -31,6 +31,72 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--te
 .preview dl.facts{grid-template-columns:max-content 1fr max-content 1fr;margin:0}
 @media (max-width:1700px){.pgrid{grid-template-columns:1fr}.pgrid .prow{grid-template-columns:minmax(150px,1fr) auto minmax(110px,auto)}.pgrid .pabove{grid-column:auto;margin:0;text-align:right;font-size:13.5px}.pgrid .pabove::before{content:none}}
 @media (max-width:900px){.preview dl.facts{grid-template-columns:max-content 1fr}.prow,.pgrid .prow{grid-template-columns:1fr}.pctl{justify-self:start;text-align:left}.pabove{text-align:left}}
+/* ---- app-style pane: rail + scrolling content + pinned save bar ---- */
+.page-head{margin-bottom:14px}
+.pol{display:grid;grid-template-columns:250px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:16px;align-items:stretch;height:max(520px,calc(100vh - 330px))}
+.pol>.card:first-child{position:static;margin:0;overflow:auto;padding:16px 14px;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+.pol .rcol{min-height:0;display:flex;flex-direction:column}
+.pol form#rules,.pol form#cform{display:flex;flex-direction:column;flex:1;min-height:0}
+.pscroll{flex:1;min-height:0;overflow:auto;padding:0 6px 4px 0;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+.pscroll>.card,.pscroll>.pgrid>.card{margin:0 0 14px;padding:16px 20px;border-radius:16px}
+.pscroll>.pgrid{margin:0}
+.pol .card>.sec-title:first-child{margin-bottom:8px}
+.scopes{margin:6px 0 12px} .scopes a{padding:8px 12px;border-radius:10px;font-size:14px}
+.scopes a.on{background:linear-gradient(90deg,var(--primary-soft),transparent);box-shadow:inset 3px 0 0 var(--primary);border-radius:4px 10px 10px 4px}
+.savebar{position:static;flex:none;margin:10px 0 0;background:var(--soft);color:var(--muted-strong);border:1px solid var(--line-strong);border-radius:14px;box-shadow:0 10px 30px -12px rgba(0,0,0,.5);padding:10px 14px}
+.savebar b{color:var(--text)}
+.savebar button.alt{background:var(--surface);color:var(--text);border-color:var(--line-strong)}
+@media (max-width:1100px){.pol{height:auto;grid-template-columns:1fr;grid-template-rows:none}.pscroll{overflow:visible}}
+/* ---- tidy cards, save box in the left column ---- */
+.pol>.card:first-child{display:flex;flex-direction:column}
+.sidesave{margin-top:auto;padding-top:14px;position:sticky;bottom:0;background:var(--surface)}
+.sidesave>span{display:block;font-size:12.5px;line-height:1.45;color:var(--muted-strong);background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.sidesave>span b{display:block;color:var(--text);font-size:13.5px;margin-bottom:2px}
+.sidesave-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.sidesave-btns button{width:100%}
+.pscroll>.card,.pscroll>.pgrid>.card{border:1px solid var(--line);box-shadow:var(--shadow);padding:18px 22px 10px}
+.pol .card>.sec-title:first-child{display:flex;align-items:center;gap:10px;margin:0 0 6px;padding-bottom:12px;border-bottom:1px solid var(--line);font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-strong)}
+.pol .card>.sec-title:first-child::before{content:"";width:4px;height:16px;border-radius:3px;background:linear-gradient(180deg,var(--brand-a),var(--brand-b))}
+.pscroll .card>p.muted.small{margin:0 0 4px}
+.prow,.pgrid .prow{border-top:1px solid var(--line);margin:0 -10px;padding:12px 10px;border-radius:10px}
+.sec-title+.prow,.sec-title+p+.prow{border-top-color:transparent}
+.prow:hover{background:var(--soft)}
+.pname b{font-size:14.5px}
+.segr{background:var(--surface);border-color:var(--line-strong)}
+.segr label:has(input:checked){background:var(--btn);color:var(--on-primary);box-shadow:none;font-weight:600}
+.segr label.inh:has(input:checked){background:var(--soft);color:var(--text);font-style:normal;box-shadow:inset 0 0 0 1px var(--line-strong)}
+.pscroll select,.pscroll input[type=number],.pscroll input[type=text]{border-radius:10px}
+.pscroll .card:target{box-shadow:0 0 0 2px var(--primary)}
+
+.jump{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px;flex:none}
+.jump a{padding:5px 13px;border-radius:99px;border:1px solid var(--line);background:var(--surface);color:var(--muted-strong);font-size:13px;font-weight:500;text-decoration:none}
+.jump a:hover{border-color:var(--primary);color:var(--primary)}
+.prow{padding:10px 0;grid-template-columns:minmax(180px,1fr) auto 150px;gap:14px}
+.pabove{justify-self:end;font-size:12.5px;line-height:1.3;color:var(--muted-strong);background:var(--soft);border:1px solid var(--line);border-radius:99px;padding:3px 11px;white-space:nowrap;text-align:center}
+.pabove::before{content:"above: ";color:var(--muted)}
+.pgrid{grid-template-columns:1fr!important;gap:0}
+.pgrid .prow{grid-template-columns:minmax(180px,1fr) auto 150px!important}
+.pgrid .pabove{grid-column:auto!important;margin:0!important;text-align:center!important}
+.pgrid .pabove::before{content:"above: "!important}
+.pscroll .card:target{box-shadow:0 0 0 2px var(--primary)}
+.segr label{padding:5px 11px;font-size:13.5px}
+/* ---- Policies: let the page grow down (no inner scroll); rail, jump pills and Save bar stay in view ---- */
+.pol{height:auto!important;grid-template-rows:none;align-items:start}
+.pol>.card:first-child{position:sticky;top:12px;overflow:visible}
+.pol .rcol{display:block}
+.pol form#rules{display:block}
+.pscroll{overflow:visible;padding:0}
+.jump{position:sticky;top:0;z-index:5;padding:8px 0;margin:0 0 6px;background:var(--page)}
+.savebar{position:sticky;bottom:12px;z-index:10}
+.how{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.how h4{margin:0 0 10px;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.ladder{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:6px;counter-reset:l}
+.ladder li{counter-increment:l;display:grid;grid-template-columns:22px 1fr;column-gap:10px;align-items:center;padding:8px 10px;border-radius:10px;background:var(--soft);border:1px solid var(--line)}
+.ladder li::before{content:counter(l);grid-row:span 2;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--brand-a),var(--brand-b));color:#fff;font-size:11.5px;font-weight:700}
+.ladder b{font-size:13.5px;line-height:1.2} .ladder span{font-size:12px;color:var(--muted);line-height:1.2}
+.tips{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.tips li{position:relative;padding-left:14px;font-size:12.5px;color:var(--muted-strong);line-height:1.45}
+.tips li::before{content:"";position:absolute;left:0;top:7px;width:6px;height:6px;border-radius:50%;background:var(--primary)}
 </style>
 <div class="page-head"><div><h1>Policies</h1><p>A person's rules beat their team's, and a team's beat the organisation's. Never beyond your plan; PCs check the signed policy.</p></div>
 <div class="acts">
@@ -78,6 +144,7 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--te
 <dl class="facts">{% for f, rule in prev.data.features.items() %}<dt>{{ f | feature }}</dt><dd>{{ {"agent": "Agent chooses", "on": "On, locked", "off": "Off"}[rule.mode] }}</dd>{% endfor %}
 {% for k, v in prev.data.settings.items() %}<dt>{{ labels[k] }}</dt><dd>{{ show(k, v) }}</dd>{% endfor %}</dl></div>{% endif %}
 
+{% if sid %}<div class="kpis g4"><div class="kpi k2"><span class="ic call"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.5a3 3 0 0 1 0 5.8M17.5 14.3c2 .7 3.5 2.7 3.5 5.7"/></svg></span><div class="lbl">Editing</div><b style="font-size:19px;line-height:1.25">{{ scope_name }}</b><span class="n">{{ "whole organisation" if scope == "org" else ("team" if scope == "team" else "one person") }}</span></div><div class="kpi k2"><span class="ic ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span><div class="lbl">Reaches</div><b>{{ affected }}</b><span class="n">{{ "person" if affected == 1 else "people" }} within ~15 s</span></div><div class="kpi k2"><span class="ic time"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></span><div class="lbl">Features in plan</div><b>{{ plan | length }}</b><span class="n">of {{ features | length }} features</span></div><div class="kpi k2"><span class="ic warn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><div class="lbl">Inherits from</div><b style="font-size:19px;line-height:1.25">{{ above_name or "Defaults" }}</b><span class="n">what's unset below</span></div></div>{% endif %}
 <div class="pol">
 <div class="card">
  <h3 class="sec-title">Rules for</h3>
@@ -91,12 +158,30 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--te
   <label for="one" class="sr">One person</label>
   <select id="one" name="id" onchange="this.form.submit()" style="width:100%"><option value="">One person...</option>{% for p in people %}<option value="{{ p.id }}" {{ "selected" if scope == "user" and sid == p.id }}>{{ p.name }}</option>{% endfor %}</select>
   <noscript><button class="alt sm" style="margin-top:8px">Show</button></noscript></form>
+ <div class="how">
+  <h4>How rules apply</h4>
+  <ol class="ladder">
+   <li><b>One person</b><span>beats their team</span></li>
+   <li><b>A team</b><span>beats the organisation</span></li>
+   <li><b>Whole organisation</b><span>beats the defaults</span></li>
+  </ol>
+  <ul class="tips">
+   <li>Pick <b>Default</b> (or <b>As above</b>) to inherit instead of setting a rule.</li>
+   <li>Nothing goes beyond your plan.</li>
+   <li>PCs pick up saved rules within about 15 seconds.</li>
+  </ul>
+ </div>
+{% if sid %}<div class="sidesave" role="region" aria-label="Save">
+ <span id="dirty"><b>No unsaved changes</b> · saving reaches {{ affected }} {{ "person" if affected == 1 else "people" }} within about 15 seconds</span>
+ <div class="sidesave-btns"><button type="button" class="alt" id="discard">Discard</button><button type="submit" form="rules">Save rules</button></div></div>{% endif %}
 </div>
 
-<div>
+<div class="rcol">
 {% if sid %}
 <form id="rules" method="post" action="/policies" onsubmit="return confirm('Save these rules? This change reaches {{ affected }} {{ "person" if affected == 1 else "people" }}.')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="sid" value="{{ sid }}">
-<div class="card">
+<nav class="jump" aria-label="Jump to"><a href="#sec-features">Features</a><a href="#sec-recording">Recording</a><a href="#sec-speaker">Speaker</a><a href="#sec-calls">Calls</a><a href="#sec-app">App</a><a href="#sec-storage">Logs and storage</a></nav>
+<div class="pscroll">
+<div class="card" id="sec-features">
  <div class="card-head" style="margin-bottom:4px"><h3 class="sec-title">Features · {{ scope_name }}</h3><span class="aside">Right column: {{ "the default" if scope == "org" else ("what the organisation sets" if above_name == "Organisation" else "what " ~ above_name ~ " sets") }}</span></div>
  {% for f in features %}{% set mine = (level.features or {}).get(f) %}{% set up = above.features[f] %}
  <div class="prow">
@@ -111,16 +196,15 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--te
 {%- set spk = ["call_audio", "speaker_noise", "speaker_bvc", "echo_cancel", "speaker_studio", "shock_guard", "exposure_meter"] -%}
 {%- set appk = ["settings_password", "settings_password_hash", "can_quit", "preshift", "update_ring"] -%}
 <div class="pgrid">
- <div class="card"><h3 class="sec-title">Recording</h3><p class="muted small" style="margin:0">Upload: "Send call recordings" sends the audio, "Send transcripts" the text; both off keeps everything on the PC.</p>{% for k in rec if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
- <div class="card"><h3 class="sec-title">Speaker (what the agent hears)</h3><p class="muted small" style="margin:0">Needs ClearSpeak 0.3.4 or later on the PC.</p>{% for k in spk if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
+ <div class="card" id="sec-recording"><h3 class="sec-title">Recording</h3><p class="muted small" style="margin:0">Upload: "Send call recordings" sends the audio, "Send transcripts" the text; both off keeps everything on the PC.</p>{% for k in rec if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
+ <div class="card" id="sec-speaker"><h3 class="sec-title">Speaker (what the agent hears)</h3><p class="muted small" style="margin:0">Needs ClearSpeak 0.3.4 or later on the PC.</p>{% for k in spk if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
 </div>
 <div class="pgrid">
- <div class="card"><h3 class="sec-title">Calls</h3>{% for k in calls if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
- <div class="card"><h3 class="sec-title">App</h3>{% for k in appk if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
+ <div class="card" id="sec-calls"><h3 class="sec-title">Calls</h3>{% for k in calls if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
+ <div class="card" id="sec-app"><h3 class="sec-title">App</h3>{% for k in appk if k in settings_spec %}{{ setting(k) }}{% endfor %}</div>
 </div>
-<div class="card"><h3 class="sec-title">Logs and storage on the PC</h3>{% for k in settings_spec if k not in calls and k not in appk and k not in rec and k not in spk %}{{ setting(k) }}{% endfor %}</div>
-<div class="savebar" role="region" aria-label="Save"><span class="grow" id="dirty"><b>No unsaved changes</b> · saving reaches {{ affected }} {{ "person" if affected == 1 else "people" }} within about 15 seconds</span>
- <button type="button" class="alt" id="discard">Discard</button><button>Save rules</button></div>
+<div class="card" id="sec-storage"><h3 class="sec-title">Logs and storage on the PC</h3>{% for k in settings_spec if k not in calls and k not in appk and k not in rec and k not in spk %}{{ setting(k) }}{% endfor %}</div>
+</div>
 </form>
 {% else %}
 <div class="card"><div class="empty"><b>{{ "Pick a team" if scope == "team" else "Pick a person" }}</b>Choose on the left whose rules to change.</div></div>

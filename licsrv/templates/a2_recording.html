@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block title %}Recording - ClearSpeak{% endblock %}
-{% block body %}
+{% block body %}<a class="back" data-back-link href="/calls" style="display:inline-block;margin-bottom:8px;text-decoration:none">&larr; Back</a>
 <p style="margin-bottom:10px"><a href="/recordings">Recordings</a></p>
 <div class="page-head"><div><h1>Call by <a href="/reports/person/{{ f.user_id }}">{{ person }}</a></h1><p>{{ f.start_ms | ms_utc if f.start_ms else f.created_at.strftime("%d %b %Y, %H:%M") }} UTC &middot; {{ f.duration_s | mmss }}</p></div></div>
 {% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}

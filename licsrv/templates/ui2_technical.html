@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block title %}Technical - ClearSpeak{% endblock %}
+{% block head %}<style>.kpi-link{text-decoration:none;color:inherit;transition:border-color .15s,transform .15s}.kpi-link:hover{border-color:var(--primary);transform:translateY(-1px)}.pcell span.avatar{display:grid;font-size:13px;color:var(--primary)}.tq{display:flex;gap:10px;align-items:center;padding:16px 22px;border-bottom:1px solid var(--line)}.tq .search{max-width:340px;flex:1}</style>
+<div class="page-head"><div><h1>Technical</h1><p>Pick an agent to see everything that happened on their PC: errors and problems, checks and hearing, the app and PC, and admin actions.</p></div></div>{% endblock %}
+{% block body %}
+<div class="kpis g4">
+<a class="kpi kpi-link" href="/technical/errors?days={{ ov.days }}&amp;level=bad"><span class="lbl"><i class="{{ 'bad' if ov.errors else 'off' }}"></i>Errors</span><b>{{ ov.errors }}</b><span class="n">last {{ ov.days }} days</span></a>
+<a class="kpi kpi-link" href="/technical/errors?days={{ ov.days }}&amp;level=warn"><span class="lbl"><i class="{{ 'warn' if ov.warnings else 'off' }}"></i>Warnings</span><b>{{ ov.warnings }}</b><span class="n">last {{ ov.days }} days</span></a>
+<a class="kpi kpi-link" href="/technical/errors?days={{ ov.days }}&amp;level=open"><span class="lbl"><i class="{{ 'bad' if ov.open else 'ok' }}"></i>Still open</span><b>{{ ov.open }}</b><span class="n">{{ "reported by PCs now" if ov.open else "nothing open now" }}</span></a>
+<a class="kpi kpi-link" href="/technical/errors?days={{ ov.days }}"><span class="lbl"><i class="call"></i>Agents affected</span><b>{{ ov.agents }}</b><span class="n">of {{ rows | length }} shown</span></a>
+</div>
+<div class="card flush">
+ <form class="tq" method="get" action="/technical"><label class="search" style="margin:0"><span class="sr">Find an agent</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input name="q" value="{{ q }}" placeholder="Search by name, email or ID" autocomplete="off"></label><button class="alt sm">Search</button></form>
+{% if rows %}<div class="tbl"><table class="stack"><thead><tr><th>Agent</th><th>Team</th><th>PCs</th><th>Status</th><th></th></tr></thead><tbody>
+{% for p in rows %}<tr><td><div class="pcell"><span class="avatar">{{ p.initials }}</span><div><a href="/technical/{{ p.id }}"><b>{{ p.name }}</b></a><span>{{ p.email or (p.employee_id and "ID " ~ p.employee_id) or "No email" }}</span></div></div></td>
+<td data-l="Team">{{ p.team }}</td><td data-l="PCs">{{ p.pcs_label }}</td><td data-l="Status"><span class="tag {{ p.status_cls }}">{{ p.status_label }}</span></td>
+<td><a class="btn alt sm" href="/technical/{{ p.id }}">Open</a></td></tr>{% endfor %}</tbody></table></div>
+{% else %}<div class="empty"><b>No agents found</b>{% if q %}Try other words.{% else %}Agents show up here once they are added.{% endif %}</div>{% endif %}
+</div>{% endblock %}

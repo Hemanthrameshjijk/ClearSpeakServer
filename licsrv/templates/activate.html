@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Activate an agent - ClearSpeak{% endblock %}
-{% block head %}<div class="page-head"><div><h1>Activate an agent</h1><p>Make a one-time activation code. The agent types it into ClearSpeak once; the app gets its license by itself and checks in with this server from then on. No Device Code to copy.</p></div>
+{% block head %}<a class="back" data-back-link href="/agents/add" style="display:inline-block;margin-bottom:8px;text-decoration:none">&larr; Back</a><div class="page-head"><div><h1>Activate an agent</h1><p>Make a one-time activation code. The agent types it into ClearSpeak once; the app gets its license by itself and checks in with this server from then on. No Device Code to copy.</p></div>
 <a class="btn alt" href="/licenses/new">Issue by Device Code instead</a></div>{% endblock %}
 {% block body %}
 <div class="card" style="max-width:780px">

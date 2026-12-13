@@ -17,8 +17,8 @@
 <div><label for="tm">Put new people in team</label><select id="tm" name="team_id"><option value="">No team</option>{% for t in team_list %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></div></div>
 <div class="field"><label>Features</label>{{ m.feature_options(features, features) }}</div>
 <div class="row"><div><label for="dy">License length (days)</label><input id="dy" name="days" type="number" required min="1" max="400" value="90" style="width:110px"></div>
-<div><label for="mu">Most PCs (0 = up to your seats)</label><input id="mu" name="max_uses" type="number" min="0" value="0" style="width:110px"></div>
-<div><label for="vd">Stops working after (days, 0 = never)</label><input id="vd" name="valid_days" type="number" min="0" max="3650" value="0" style="width:110px"></div></div>
+<div><label for="mu">Most PCs that may use this (0 = as many as your seats allow)</label><input id="mu" name="max_uses" type="number" min="0" value="0" style="width:110px"></div>
+<div><label for="vd">This setting stops working after (days, 0 = never)</label><input id="vd" name="valid_days" type="number" min="0" max="3650" value="0" style="width:110px"></div></div>
 <button style="margin-top:12px">Make installer setting</button></form></div>
 <div class="card"><h3>Installer settings</h3>{% if rows %}<div class="tbl"><table><tr><th>Name</th><th>Features</th><th>Team</th><th>PCs</th><th>Ends</th><th>Status</th><th></th></tr>
 {% for t in rows %}<tr><td>{{ t.name }}<div class="small muted">{{ t.created_at | day }}</div></td><td>{{ m.feature_chips(t.features, true) }}</td><td>{{ teams.get(t.team_id, "-") }}</td>

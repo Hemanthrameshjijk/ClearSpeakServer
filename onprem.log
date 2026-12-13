@@ -1,0 +1,47 @@
+ClearSpeak Admin Server: server key 8bfdc98afc42071adfad70cb4da56ac5b5e908f106a531e13ea8cb35292cd7da, link status new
+INFO:     Started server process [50999]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+INFO:     127.0.0.1:34684 - "GET / HTTP/1.1" 303 See Other
+INFO:     127.0.0.1:34694 - "GET /setup HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47704 - "GET /setup HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47704 - "GET /static/brand/logo-full-light.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47710 - "GET /static/brand/logo-full-dark.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47710 - "GET /static/brand/mark-64.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47710 - "GET /static/brand/favicon.ico HTTP/1.1" 200 OK
+INFO:     127.0.0.1:45116 - "POST /setup HTTP/1.1" 502 Bad Gateway
+INFO:     127.0.0.1:49140 - "GET /setup HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55380 - "POST /setup HTTP/1.1" 303 See Other
+INFO:     127.0.0.1:55380 - "GET /login?msg=Admin%20Server%20activated.%20Sign%20in%20as%20the%20owner. HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59616 - "POST /login HTTP/1.1" 303 See Other
+INFO:     127.0.0.1:59616 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59616 - "GET /static/brand/wordmark-light.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59620 - "GET /static/brand/wordmark-dark.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59230 - "GET /live HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:59230 - "GET /favicon.ico HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:59230 - "GET /agents HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:59230 - "GET /agents/add HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:59230 - "GET /calls HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:59230 - "GET /teams HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:33538 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:33538 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:33542 - "GET /static/brand/wordmark-dark.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:33538 - "GET /static/brand/wordmark-light.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:33538 - "GET /static/brand/mark-64.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59296 - "GET /live HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:59296 - "GET /favicon.ico HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:54326 - "GET /login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54326 - "POST /login HTTP/1.1" 303 See Other
+INFO:     127.0.0.1:54326 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54326 - "GET /live HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:44252 - "GET /login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44252 - "POST /login HTTP/1.1" 303 See Other
+INFO:     127.0.0.1:44252 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:45180 - "GET /live HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:45180 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50864 - "GET /live HTTP/1.1" 404 Not Found
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [50999]

@@ -157,6 +157,8 @@ def test_recordings_rights_and_audit(setup):
     with SessionLocal() as db:
         assert db.get(AgentFile, rid) is None
     assert "recording_play" in owner.get("/audit").text
+    assert "data-drp" in owner.get("/audit").text and "recording_play" not in owner.get("/audit?from=2001-01-01&to=2001-01-02").text, "audit has the date picker and a past range hides today's entries"
+    assert "recording_play" in owner.get("/audit?days=0").text
 
 
 def test_updates_upload_and_ring(setup):
@@ -245,7 +247,7 @@ def test_person_report_shows_settings_talk_time_features_and_calls(setup):
     with SessionLocal() as db:
         uid = db.get(Device, agent.dev).user_id
     rep = owner.get("/reports").text
-    assert f"/reports/person/{uid}" in rep and "1:00" in rep, "one hour of talk, linked to the person"
+    assert "1:00" in rep, "one hour of talk"
     page = owner.get(f"/reports/person/{uid}").text
     assert "1:00" in page and "0:30 each" in page, "talk time and average call"
     assert "100%" in page and "25%" in page and "50%" in page, "noise 100%, background voices 25%, accent 50% of talk time"
@@ -276,7 +278,7 @@ def test_pc_problems_are_kept_with_when_they_were_fixed(setup):
     page = owner.get(f"/reports/person/{uid}").text
     assert "PC is struggling" in page and ">Fixed<" in page and "after 0 s" in page and "Still now" not in page
     assert "Fixed just" not in page
-    assert re.search(rf'/reports/person/{uid}\?days=7#errors"[^>]*>1<', owner.get("/reports").text), "counted on Reports"
+    assert f"/reports/person/{uid}?days=7#errors" not in owner.get("/reports").text, "Reports has no Errors column any more"
     csv = owner.get(f"/reports/person/{uid}?export=3").text.splitlines()
     assert csv[0].startswith("start (UTC),level,what") and "PC is struggling" in csv[1] and ",warning," in csv[1]
     # A PC cannot send these event types itself.

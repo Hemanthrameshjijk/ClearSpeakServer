@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block title %}Audit log - ClearSpeak{% endblock %}
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Audit log - ClearSpeak{% endblock %}
 {% block head %}<style>
 .afilters{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
 .afilters .search{max-width:420px}
@@ -11,15 +11,24 @@
 .alog .t b{font-weight:650} .alog .t span.s{display:block;font-size:13.5px;color:var(--muted);overflow-wrap:anywhere}
 .alog time{color:var(--muted);font-size:14px;white-space:nowrap}
 .pager{display:flex;gap:10px;justify-content:flex-end;margin-top:6px}
+.page-head{margin-bottom:14px}
+.afilters{margin-bottom:14px;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:14px;gap:10px}
+.afilters .search{max-width:none;flex:1 1 280px}
+.alog li{padding:9px 0;gap:14px}
+.alog .ic{width:34px;height:34px;border-radius:50%}
+.alog .ic svg{width:16px;height:16px}
+.alog li:hover{background:var(--soft);margin:0 -10px;padding-left:10px;padding-right:10px;border-radius:10px}
+.card{border-radius:16px;margin-bottom:14px}
 </style>
-{%- set qs = "q=" ~ (f.q | urlencode) ~ "&by=" ~ (f.by | urlencode) ~ "&kind=" ~ f.kind ~ "&days=" ~ f.days -%}
+{%- set qs = "q=" ~ (f.q | urlencode) ~ "&by=" ~ (f.by | urlencode) ~ "&kind=" ~ f.kind ~ ("&from=" ~ f.custom["from"] ~ "&to=" ~ f.custom["to"] if f.custom else "&days=" ~ f.days) -%}
 <div class="page-head"><div><h1>Audit log</h1><p>{% if onprem %}Every sign-in, change, listen, download and delete{% else %}Who did what, newest first{% endif %}</p></div>
 <div class="acts"><a class="btn alt" href="/audit?{{ qs }}&export=1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Export CSV</a></div></div>
 <form class="afilters" method="get" action="/audit" role="search">
  <div class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input name="q" value="{{ f.q }}" placeholder="Person, agent or action" aria-label="Search"></div>
  <select name="by" aria-label="Who" onchange="this.form.submit()"><option value="">Everyone</option>{% for a in people %}<option value="{{ a.id }}" {{ "selected" if f.by == a.id }}>{{ a.name or a.email }}</option>{% endfor %}</select>
  <select name="kind" aria-label="Actions" onchange="this.form.submit()"><option value="">All actions</option>{% for k, label in kinds.items() %}<option value="{{ k }}" {{ "selected" if f.kind == k }}>{{ label }}</option>{% endfor %}</select>
- <select name="days" aria-label="Period" onchange="this.form.submit()">{% for d, label in [(1, "Last 24 hours"), (7, "Last 7 days"), (30, "Last 30 days"), (90, "Last 90 days"), (0, "All time")] %}<option value="{{ d }}" {{ "selected" if f.days == d }}>{{ label }}</option>{% endfor %}</select>
+ {{ m.daterange("from", "to", f.custom["from"] if f.custom else "", f.custom["to"] if f.custom else "", f.days) }}
+ <a class="btn alt sm" href="/audit?q={{ f.q | urlencode }}&by={{ f.by | urlencode }}&kind={{ f.kind }}&days=0">All time</a>
  <noscript><button class="alt">Filter</button></noscript>
 </form>
 {% endblock %}

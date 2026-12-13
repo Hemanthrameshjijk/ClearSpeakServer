@@ -1,0 +1,12 @@
+<div class="card flush" id="errors"><div class="card-head" style="padding:18px 22px;margin:0"><h3 class="sec-title">Errors and warnings</h3>
+ <div class="acts"><span class="aside">{% if open_now %}<span class="tag bad">{{ open_now }} still now</span>{% else %}Red = error, yellow = warning{% endif %}</span>
+ {% if errors %}<a class="btn alt sm" href="/reports/person/{{ user.id }}?{{ qr }}&amp;export=3">Export (CSV)</a>{% endif %}</div></div>
+{% if errors %}<div class="tbl"><table class="stack"><tr><th>When</th><th>What</th><th>Reason (from the PC)</th><th>How to fix</th><th>Fixed</th><th></th></tr>
+{% for e in errors %}<tr><td><time class="local-ms" data-ms="{{ e.ts }}">{{ e.ts | ms_utc }} UTC</time></td>
+<td data-l="What"><span class="tag {{ e.level }}">{{ "Error" if e.level == "bad" else "Warning" }}</span> {{ e.title }}</td>
+<td data-l="Reason" class="small">{{ e.why or "-" }}</td><td data-l="Fix" class="small">{{ e.fix }}</td>
+<td data-l="Fixed" class="small">{% if not e.lasting %}<span class="muted">One-time event</span>{% elif e.now %}<span class="tag {{ e.level }}">Still now</span>{% elif e.until %}<span class="tag ok">Fixed</span> <time class="local-ms" data-ms="{{ e.until }}">{{ e.until | ms_utc }} UTC</time><div class="muted">after {{ e.took }}</div>{% else %}<span class="muted">Not reported now (PC offline)</span>{% endif %}</td>
+<td>{% if can_logs %}<a href="/logs?{{ "type=error&amp;" | safe if not e.lasting }}user={{ user.id }}&amp;since={{ e.day }}&amp;until={{ e.day }}">In the log</a>{% endif %}</td></tr>{% endfor %}</table></div>
+{% if errors_total > errors | length %}<p class="muted small" style="padding:0 22px 12px">Showing the newest {{ errors | length }}; the CSV has them all.</p>{% endif %}
+<p class="muted small" style="padding:0 22px 12px;margin:0">Pick a longer range above to see older ones. "Fixed" is when the PC stopped reporting the problem.</p>
+{% else %}<p class="muted" style="padding:0 22px 18px;margin:0">No errors or warnings from this person's PC in this period.</p>{% endif %}</div>

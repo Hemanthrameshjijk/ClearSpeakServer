@@ -14,12 +14,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from sqlalchemy import select
 
 from .. import service, tokens
-from ..config import settings
+from ..config import call_form_enabled, settings
 from ..models import AdminUser, Device, Org, User
 from . import api, history, policy as pol, problems, roles, wavmix
 from .models import (AdminScope, AgentCommand, AgentEvent, AgentFile, AgentLive, EnrollToken, ListenSession, Policy, Release, Team, UpdatePin,
@@ -371,6 +371,8 @@ def register(app: FastAPI, h) -> None:
         if r:
             return r
         db, admin, _ = s
+        if not call_form_enabled(admin.org_id):
+            h.deny(db, "Call insights are not available for this organisation.")
         org = db.get(Org, admin.org_id)
         teams = teams_of(db, org.id)
         if scope != "team" or not any(t.id == id for t in teams):
@@ -404,6 +406,8 @@ def register(app: FastAPI, h) -> None:
         if r:
             return r
         db, admin, _ = s
+        if not call_form_enabled(admin.org_id):
+            h.deny(db, "Call insights are not available for this organisation.")
         try:
             scope = "team" if form.get("scope") == "team" else "org"
             sid = admin.org_id if scope == "org" else str(form.get("sid", ""))
@@ -435,7 +439,7 @@ def register(app: FastAPI, h) -> None:
                 cleaned = pol.clean_form(fields)
                 if cleaned is None:
                     bad = next((f["label"] for f in fields if f["type"] in ("choice", "multi") and not f["options"]), None)
-                    why = (f'"{bad}" needs its list of answers (comma separated).' if bad else
+                    why = (f'"{bad}" needs its list of answers (comma-separated).' if bad else
                            f"At most {pol.FORM_MAX} questions." if len(fields) > pol.FORM_MAX else "Check the questions.")
                     return h.go("/call-form", error=why + " Nothing was saved.", **back)
                 if not cleaned:
@@ -514,7 +518,7 @@ def register(app: FastAPI, h) -> None:
             t.revoked = True
             db.commit()
             h.audit(db, request, admin, "enroll_token_revoke", "enroll_token", t.id)
-            return h.go("/downloads", "Revoked. PCs already set up keep working; new installs with it are refused.")
+            return h.go("/downloads", "Installation access disabled. PCs that are already set up keep working; new installs with this setting are refused.")
         finally:
             db.close()
 
@@ -719,7 +723,9 @@ def register(app: FastAPI, h) -> None:
         else:
             q = select(AgentEvent).where(AgentEvent.org_id == admin.org_id, AgentEvent.ts >= int(start.timestamp() * 1000),
                                          AgentEvent.ts < int(end.timestamp() * 1000)).order_by(AgentEvent.ts.desc()).limit(2000)
-            if type:
+            if tab == "quality":  # System Quality: only each call's summary and quality events
+                q = q.where(AgentEvent.type.in_(["call.summary", "call.quality"]))
+            elif type:
                 q = q.where(AgentEvent.type == type)
             if user:
                 q = q.where(AgentEvent.user_id == user)
@@ -754,7 +760,8 @@ def register(app: FastAPI, h) -> None:
 
     # ---- reports ------------------------------------------------------------------------------------------------------
     @app.get("/reports", response_class=HTMLResponse)
-    def reports_page(request: Request, days: int = 7, export: int = 0, team: str = ""):
+    def reports_page(request: Request, days: int = 7, export: int = 0, team: str = "",
+                     from_date: str = Query("", alias="from"), to_date: str = Query("", alias="to")):
         s, r = org_session(request)
         if r:
             return r
@@ -762,6 +769,24 @@ def register(app: FastAPI, h) -> None:
         days = max(1, min(days, 366))
         now = datetime.now(timezone.utc)
         since = int((now - timedelta(days=days)).timestamp() * 1000)
+        # Custom range (?from=YYYY-MM-DD&to=YYYY-MM-DD, whole UTC days, the "to" day included). Without it, or when it is not valid,
+        # the page works exactly as before with `days`.
+        custom, until, range_error = None, None, ""
+        if from_date or to_date:
+            try:
+                d_from = datetime.strptime(from_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                d_to = datetime.strptime(to_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                if d_from > d_to:
+                    range_error = "The From date must be on or before the To date."
+                elif (d_to - d_from).days + 1 > 366:
+                    range_error = "Choose a range of up to 366 days."
+                else:
+                    days = (d_to - d_from).days + 1
+                    since = int(d_from.timestamp() * 1000)
+                    until = int((d_to + timedelta(days=1)).timestamp() * 1000)
+                    custom = {"from": from_date, "to": to_date, "start": d_from, "end": d_to}
+            except ValueError:
+                range_error = "Enter both dates, From and To."
         allowed = set(roles.users_in_scope(db, admin))
         tmap = user_team_map(db, admin.org_id)
         limit = roles.team_filter(db, admin)
@@ -774,6 +799,8 @@ def register(app: FastAPI, h) -> None:
         daily = defaultdict(lambda: {"calls": 0, "seconds": 0})
         q = select(AgentEvent).where(AgentEvent.org_id == admin.org_id, AgentEvent.ts >= since,
                                      AgentEvent.type.in_(["call.summary", "preshift", "exposure", "error", "status.problem"]))
+        if until is not None:
+            q = q.where(AgentEvent.ts < until)
         for e in db.scalars(q):
             if e.user_id not in allowed:
                 continue
@@ -814,7 +841,7 @@ def register(app: FastAPI, h) -> None:
             db.close()
             head = ["person", "calls", "talk minutes", "noise %", "background voices %", "accent %", "pre-shift passed", "max hearing dose %", "errors", "team"]
             return _csv([head] + [[x["person"], x["calls"], x["minutes"], x["nc"], x["bvc"], x["accent"], x["preshift"], x["dose"], x["errors"], x["team"]]
-                                  for x in rows], f"clearspeak-report-{days}d.csv")
+                                  for x in rows], f"clearspeak-report-{from_date}_to_{to_date}.csv" if custom else f"clearspeak-report-{days}d.csv")
         # Headline numbers: talk-time shares across everyone, pre-shift checks passed, the same length of time before.
         secs_all = sum(p["seconds"] for p in per.values())
         pre_all, pre_ok = sum(p["pre_all"] for p in per.values()), sum(p["pre_ok"] for p in per.values())
@@ -830,8 +857,8 @@ def register(app: FastAPI, h) -> None:
                  "change": round(100 * (calls_now - before) / before) if before else None}
         # Calls per day (per week beyond a month), every day shown even without calls.
         weekly = days > 31
-        buckets, d0 = {}, (now - timedelta(days=days)).date()
-        for i in range((now.date() - d0).days + 1):
+        buckets, d0 = {}, (custom["start"].date() if custom else (now - timedelta(days=days)).date())
+        for i in range(((custom["end"].date() if custom else now.date()) - d0).days + 1):
             d = d0 + timedelta(days=i)
             k = (d - timedelta(days=d.weekday())) if weekly else d
             buckets.setdefault(k.isoformat(), {"calls": 0, "seconds": 0.0, "accent": 0.0})
@@ -845,12 +872,13 @@ def register(app: FastAPI, h) -> None:
         chart = [{"day": k, "label": ("w/c " if weekly else "") + datetime.strptime(k, "%Y-%m-%d").strftime("%a %d" if not weekly else "%d %b"),
                   "calls": v["calls"], "h": round(100 * v["calls"] / top)} for k, v in sorted(buckets.items())]
         return h.page(request, "a2_reports.html", {"_s": s, "rows": rows, "days": days, "total": total, "team": team, "teams": team_choices,
-                                                   "chart": chart, "weekly": weekly,
+                                                   "chart": chart, "weekly": weekly, "custom": custom, "range_error": range_error,
+                                                   "from_date": from_date, "to_date": to_date,
                                                    "daily": sorted(((k, v["calls"], round(v["seconds"] / 60)) for k, v in daily.items()))})
 
     @app.get("/reports/person/{user_id}", response_class=HTMLResponse)
     def report_person(user_id: str, request: Request, days: int = 30, export: int = 0, by: str = "day", part: str = "", hk: str = "",
-                      hn: int = 200):
+                      hn: int = 200, from_date: str = Query("", alias="from"), to_date: str = Query("", alias="to")):
         """One agent: what ClearSpeak runs with now, talk time per day / week / month, how much of it each feature was on,
         every error and warning (also past PC problems, with when they were fixed) and every call.
         export=1 calls CSV, 2 the day/week/month table, 3 errors and warnings, 4 the history. part=now: only the "Now" box
@@ -864,6 +892,17 @@ def register(app: FastAPI, h) -> None:
             h.deny(db, "That person is not one of yours.")
         days = max(1, min(days, 366))
         by = by if by in ("day", "week", "month") else "day"
+        custom, until_ms = None, None  # custom range from the date picker: whole UTC days, both ends included
+        try:
+            d_from = datetime.strptime(from_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            d_to = datetime.strptime(to_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            if d_from <= d_to and (d_to - d_from).days + 1 <= 366:
+                custom = {"from": from_date, "to": to_date}
+                days = (d_to - d_from).days + 1
+                until_ms = int((d_to + timedelta(days=1)).timestamp() * 1000)
+        except ValueError:
+            pass
+        qr = f"from={from_date}&to={to_date}" if custom else f"days={days}"
         now_pcs, live_now = [], set()
         for d in db.scalars(select(Device).where(Device.org_id == admin.org_id, Device.user_id == user_id, Device.status == "active")):
             lv = db.get(AgentLive, d.id)
@@ -881,9 +920,11 @@ def register(app: FastAPI, h) -> None:
                             "last": _aware(lv.last_at) if lv else _aware(d.last_seen_at)})
         if part == "now":
             return h.page(request, "a2_report_person_now.html", {"_s": s, "pcs": now_pcs})
-        since = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000)
+        since = int(d_from.timestamp() * 1000) if custom else int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000)
         q = select(AgentEvent).where(AgentEvent.org_id == admin.org_id, AgentEvent.user_id == user_id, AgentEvent.ts >= since,
                                      AgentEvent.type.in_(["call.summary", "preshift", "exposure", *problems.HISTORY_TYPES])).order_by(AgentEvent.ts)
+        if until_ms is not None:
+            q = q.where(AgentEvent.ts < until_ms)
 
         def key(ts: int) -> str:
             d = datetime.fromtimestamp(ts / 1000, timezone.utc).date()
@@ -973,10 +1014,23 @@ def register(app: FastAPI, h) -> None:
                 for k, v in sorted(periods.items(), reverse=True)]
         owner_view = admin.role == "owner"  # admin actions come from the audit log, which only the owner reads
         hist_all = history.build(db, admin, user_id, since, owner_view)
+        if until_ms is not None:
+            hist_all = [x for x in hist_all if x["ts"] < until_ms]
         hist_counts = {k: sum(1 for x in hist_all if x["kind"] == k) for k in history.KINDS if k != "admin" or owner_view}
         hk = hk if hk in hist_counts else ""
         hist = [x for x in hist_all if not hk or x["kind"] == hk]
         hn = max(50, min(hn, history.MAX_ROWS))
+        hist_calls = [x for x in hist_all if x["kind"] == "calls"]  # the page shows calls only; the rest is on Technical
+        call_days: list[dict] = []
+        for x in hist_calls[:hn]:
+            if not call_days or call_days[-1]["day"] != x["day"]:
+                call_days.append({"day": x["day"], "calls": []})
+            call_days[-1]["calls"].append(x)
+        n_by_day = {}
+        for x in hist_calls:
+            n_by_day[x["day"]] = n_by_day.get(x["day"], 0) + 1
+        for g in call_days:
+            g["total"] = n_by_day[g["day"]]
         fname = api.safe(user.name or "agent", 40)
         utc = lambda ms: datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         if export == 1:
@@ -986,25 +1040,25 @@ def register(app: FastAPI, h) -> None:
             return _csv([head] + [[utc(c["ts"]), round(c["secs"] / 60, 1),
                                    c["apps"], round(c["f"]["nc"]), round(c["f"]["bvc"]), round(c["f"]["accent"]), c["voice"], c["mic"],
                                    *[round(c["side"][k]) if k in c["side"] else "" for _, k, _ in problems.SPEAKER_FEATURES]] for c in calls],
-                        f"clearspeak-{fname}-{days}d.csv")
+                        f"clearspeak-{fname}-{from_date + "_to_" + to_date if custom else str(days) + "d"}.csv")
         if export == 2:
             db.close()
             head = [{"day": "day", "week": "week starting", "month": "month"}[by], "calls", "talk minutes", "noise %", "background voices %",
                     "accent %", "pre-shift passed", "max hearing dose %", "errors", "warnings"]
             return _csv([head] + [[x["key"], x["calls"], x["minutes"], x["nc"], x["bvc"], x["accent"], x["preshift"], x["dose"], x["errors"],
-                                   x["warnings"]] for x in prow], f"clearspeak-{fname}-{ {'day': 'daily', 'week': 'weekly', 'month': 'monthly'}[by] }-{days}d.csv")
+                                   x["warnings"]] for x in prow], f"clearspeak-{fname}-{ {'day': 'daily', 'week': 'weekly', 'month': 'monthly'}[by] }-{from_date + "_to_" + to_date if custom else str(days) + "d"}.csv")
         if export == 3:
             db.close()
             head = ["start (UTC)", "level", "what", "reason (from the PC)", "how to fix", "fixed (UTC)", "lasted", "still now"]
             return _csv([head] + [[utc(x["ts"]), "error" if x["level"] == problems.BAD else "warning", x["title"], x["why"], x["fix"],
                                    utc(x["until"]) if x["until"] else "", x["took"], "yes" if x["now"] else ""] for x in errors],
-                        f"clearspeak-{fname}-errors-{days}d.csv")
+                        f"clearspeak-{fname}-errors-{from_date + "_to_" + to_date if custom else str(days) + "d"}.csv")
         if export == 4:
             db.close()
             head = ["time (UTC)", "kind", "level", "what", "details"]
             lv = {"ok": "ok", "bad": "error", "warn": "warning", "info": ""}
             return _csv([head] + [[utc(x["ts"]), history.KINDS[x["kind"]], lv[x["level"]], x["title"], x["detail"]] for x in hist],
-                        f"clearspeak-{fname}-history-{days}d.csv")
+                        f"clearspeak-{fname}-history-{from_date + "_to_" + to_date if custom else str(days) + "d"}.csv")
         recs = {}
         ids = [c["id"] for c in calls if c["id"]]
         if ids:
@@ -1020,10 +1074,10 @@ def register(app: FastAPI, h) -> None:
         tid = user_team_map(db, admin.org_id).get(user_id)
         team = (db.get(Team, tid).name if tid and db.get(Team, tid) else "")
         return h.page(request, "a2_report_person.html", {
-            "_s": s, "user": user, "team": team, "days": days, "by": by, "summary": summary, "periods": prow, "calls": calls[:300],
+            "_s": s, "user": user, "team": team, "days": days, "by": by, "custom": custom, "qr": qr, "summary": summary, "periods": prow, "calls": calls[:300],
             "more": max(0, len(calls) - 300), "recs": recs, "errors": errors[:500], "open_now": sum(1 for x in errors if x["now"]),
             "hist": hist[:hn], "hist_total": len(hist), "hist_all": len(hist_all), "hist_counts": hist_counts, "hist_kinds": history.KINDS,
-            "hk": hk, "hn": hn, "speaker_features": problems.SPEAKER_FEATURES,
+            "hk": hk, "hn": hn, "errors_total": tot["errors"] + tot["warnings"], "call_days": call_days, "calls_total": len(hist_calls), "speaker_features": problems.SPEAKER_FEATURES,
             "can_logs": admin.role != "supervisor", "pcs": now_pcs, "can_listen": "listen" in roles.rights(db, admin),
             "voices": sorted(((v, hm(sec)) for v, sec in voices.items()), key=lambda x: x[0]), "apps": sorted(apps.items(), key=lambda x: -x[1])[:5]})
 

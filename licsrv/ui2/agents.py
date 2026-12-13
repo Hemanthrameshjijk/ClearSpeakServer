@@ -102,7 +102,7 @@ def filter_rows(rows: list[dict], q: str, team: str, status: str) -> list[dict]:
 
 def token_status(t: EnrollToken) -> tuple[str, str]:
     if t.revoked:
-        return "Revoked", "bad"
+        return "Access disabled", "bad"
     if t.expires_at and service.aware(t.expires_at) <= datetime.now(timezone.utc):
         return "Expired", "bad"
     if t.max_uses and t.uses >= t.max_uses:

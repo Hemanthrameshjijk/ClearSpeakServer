@@ -161,9 +161,9 @@ def test_add_agents_page_and_installer_command(onprem):
     assert "Add agents" in page and "46 seats free" in page
     for text in ("New installer setting", "Make a code", 'href="/activate"', "Issue license", 'href="/licenses/new"', 'action="/downloads"'):
         assert text in page, text
-    assert "Used up" in page and "Revoked" in page and "38 / 60" in page and "Billing inbound" in page
+    assert "Used up" in page and "Access disabled" in page and "38 / 60" in page and "Billing inbound" in page
     cmd = f"msiexec /i ClearSpeak.msi /qn SERVER={settings.public_url} ENROLL=[TOKEN]"
-    assert cmd in page and "Copy command" in page
+    assert cmd in page and "Copy Installation Command" in page and "Disable Installation Access" in page and "Advanced Installation Options" in page
     # The command is the one Downloads gives, with the real token in place of [TOKEN].
     made = c.post("/downloads", data={"csrf": csrf(c, "/agents/add"), "name": "Floor 3", "days": 30, "features": ["nc"]}).text
     token = re.search(r"(CSE1-[A-Za-z0-9_\-]+)", made).group(1)

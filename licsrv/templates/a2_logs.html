@@ -1,17 +1,50 @@
-{% extends "base.html" %}{% block title %}Logs - ClearSpeak{% endblock %}
-{% block head %}<div class="page-head"><div><h1>Logs</h1><p>What agents' PCs sent: call summaries, quality, pre-shift checks, hearing exposure, errors, and the app's log files. No call content and no caller details.</p></div></div>{% endblock %}
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Logs - ClearSpeak{% endblock %}
+{% block head %}<style>
+.page-head{margin-bottom:14px}
+.card:has(form.row){padding:10px 14px;margin-bottom:14px;border-radius:14px}
+form.row{gap:10px!important;align-items:flex-end}
+form.row label{margin:0 0 3px;font-size:12px;color:var(--muted)}
+form.row select,form.row input{min-height:38px}
+.card.flush{display:flex;flex-direction:column;max-height:max(440px,calc(100vh - 290px));overflow:hidden}
+.card.flush>.card-head{flex:none;padding:10px 18px;margin:0;border-bottom:1px solid var(--line)}
+.card.flush>.tbl:not(:has(details.menu)){flex:1;min-height:0;max-height:none}
+.card.flush table{width:100%;border-collapse:collapse}
+.card.flush thead th,.card.flush tr:first-child>th{background:var(--soft);border-radius:0!important;padding:10px 10px;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted-strong);white-space:nowrap}
+.card.flush td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.card.flush th:first-child,.card.flush td:first-child{padding-left:18px} .card.flush th:last-child,.card.flush td:last-child{padding-right:18px}
+.card.flush td:first-child{white-space:nowrap;color:var(--muted-strong);font-size:13.5px;width:1%}
+.card.flush tbody tr:hover,.card.flush tr:hover>td{background:var(--soft)}
+.card.flush td.mono{font-size:12.5px}
+.quality td.num,.quality th.num{text-align:right;white-space:nowrap}
+.quality td,.quality th{white-space:nowrap}
+.quality td:first-child{width:auto}
+</style>
+<div class="page-head"><div><h1>Logs</h1><p>What agents' PCs sent: events, each call's System Quality, and the app's log files. No call content and no caller details.</p></div></div>{% endblock %}
 {% block body %}
+{%- set ns = namespace(d={}, order=[]) -%}
+{%- if tab == "quality" -%}{%- for e in events -%}{%- set cid = (e.body or {}).get("call_id") -%}{%- if cid -%}{%- set k = e.device_id ~ "." ~ cid -%}
+{%- if k not in ns.d -%}{%- set _ = ns.d.update({k: {"ts": e.ts, "user": e.user_id, "dev": e.device_id, "cid": cid, "s": none, "q": none}}) -%}{%- set _ = ns.order.append(k) -%}{%- endif -%}
+{%- if e.type == "call.summary" -%}{%- set _ = ns.d[k].update({"s": e.body}) -%}{%- else -%}{%- set _ = ns.d[k].update({"q": e.body}) -%}{%- endif -%}{%- endif -%}{%- endfor -%}{%- endif -%}
+{%- set ns_calls = ns.order -%}
 <div class="card"><form method="get" action="/logs" class="row" style="align-items:flex-end"><input type="hidden" name="tab" value="{{ tab }}">
 {% if tab == "events" %}<div><label for="ty">Type</label><select id="ty" name="type"><option value="">All</option>{% for t in types %}<option value="{{ t }}" {{ "selected" if f.type == t }}>{{ t }}</option>{% endfor %}</select></div>{% endif %}
 <div><label for="us">Person</label><select id="us" name="user"><option value="">Everyone</option>{% for uid, n in people %}<option value="{{ uid }}" {{ "selected" if f.user == uid }}>{{ n }}</option>{% endfor %}</select></div>
-<div><label for="si">From</label><input id="si" name="since" type="date" value="{{ f.since }}"></div><div><label for="un">To</label><input id="un" name="until" type="date" value="{{ f.until }}"></div>
+<div>{{ m.daterange("since", "until", f.since, f.until) }}</div>
 <button class="alt">Show</button>{% if tab == "events" %}<button class="alt" name="export" value="1">Export CSV</button>{% endif %}</form></div>
-<div class="card flush"><div class="card-head"><nav class="seg"><a href="/logs?tab=events" class="{{ 'on' if tab == 'events' }}">Events</a><a href="/logs?tab=files" class="{{ 'on' if tab == 'files' }}">App log files</a></nav>
-<span class="muted small">{{ (events if tab == "events" else files) | length }} shown</span></div>
+<div class="card flush"><div class="card-head"><nav class="seg"><a href="/logs?tab=events" class="{{ 'on' if tab == 'events' }}">Events</a><a href="/logs?tab=quality" class="{{ 'on' if tab == 'quality' }}">System quality</a><a href="/logs?tab=files" class="{{ 'on' if tab == 'files' }}">App log files</a></nav>
+<span class="muted small">{% if tab == "quality" %}{{ ns_calls | length }} call{{ "s" if ns_calls | length != 1 }} shown{% else %}{{ (events if tab == "events" else files) | length }} shown{% endif %}</span></div>
 {% if tab == "events" %}{% if events %}<div class="tbl"><table><tr><th>Time (UTC)</th><th>Person</th><th>Type</th><th>Details</th></tr>
 {% for e in events %}<tr><td>{{ e.ts | ms_utc }}</td><td><a href="/reports/person/{{ e.user_id }}">{{ names.get(e.user_id, "?") }}</a></td><td><span class="tag">{{ e.type }}</span></td>
 <td class="small mono" style="max-width:520px;word-break:break-word">{% for k, v in (e.body or {}).items() %}{{ k }}={{ v }}{{ "; " if not loop.last }}{% endfor %}</td></tr>{% endfor %}</table></div>
 {% else %}<div class="empty"><b>Nothing in this period</b>PCs send events once ClearSpeak connects to this server.</div>{% endif %}
+{% elif tab == "quality" %}{% if ns_calls %}<div class="tbl"><table class="quality"><thead><tr><th>Time (UTC)</th><th>Person</th><th>Call</th><th class="num">Noise removal</th><th class="num">Background voices</th><th class="num">Accent</th><th class="num">Added delay (95%)</th><th class="num">Dropouts</th><th class="num">Clipping</th><th>Microphone</th></tr></thead><tbody>
+{% for k in ns_calls %}{% set r = ns.d[k] %}{% set sm = r.s or {} %}{% set fp = sm.get("features_pct") or {} %}{% set q = r.q or {} %}{% set st = sm.get("start") %}
+<tr><td>{{ (st if st and st > 10**12 else r.ts) | ms_utc }}</td><td><a href="/reports/person/{{ r.user }}">{{ names.get(r.user, "?") }}</a></td><td><a class="btn alt sm" href="/calls/c.{{ r.dev }}.{{ r.cid }}">Open call</a></td>
+<td class="num">{{ (fp.nc | round | int ~ "%") if fp.nc is not none and fp.nc is defined else "-" }}</td><td class="num">{{ (fp.bvc | round | int ~ "%") if fp.bvc is not none and fp.bvc is defined else "-" }}</td><td class="num">{{ (fp.accent | round | int ~ "%") if fp.accent is not none and fp.accent is defined else "-" }}{% if sm.get("accent_voice") %} &middot; {{ sm.accent_voice }}{% endif %}</td>
+<td class="num">{{ (q.latency_p95_ms ~ " ms") if q.latency_p95_ms is defined else "-" }}</td><td class="num">{{ q.dropouts if q.dropouts is defined else "-" }}</td><td class="num">{{ (q.clipping_pct ~ "%") if q.clipping_pct is defined else "-" }}</td>
+<td class="small">{{ sm.get("mic") or "-" }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="muted small" style="margin:0;padding:10px 18px;border-top:1px solid var(--line)">Technical details of each call, sent by the agent's PC. A dash means the PC did not send that value. The percentages say how much of the call each feature was on.</p>
+{% else %}<div class="empty"><b>No call quality data in this period</b>PCs send it after each call. Try a longer period or another person.</div>{% endif %}
 {% else %}{% if files %}<div class="tbl"><table><tr><th>Day</th><th>Person</th><th>File</th><th>Size</th><th></th></tr>
 {% for x in files %}<tr><td>{{ x.day }}</td><td><a href="/reports/person/{{ x.user_id }}">{{ names.get(x.user_id, "?") }}</a></td><td class="mono small">{{ x.name }}</td><td>{{ (x.size / 1024) | round(1) }} KB</td><td><a class="btn alt sm" href="/logs/files/{{ x.id }}">Download</a></td></tr>{% endfor %}</table></div>
 {% else %}<div class="empty"><b>No log files in this period</b>PCs send yesterday's log once a day, or now when you press <b>Collect logs</b> on Live agents.</div>{% endif %}{% endif %}

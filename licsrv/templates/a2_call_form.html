@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block title %}Call form - ClearSpeak{% endblock %}
+{% extends "base.html" %}{% block title %}Call insights - ClearSpeak{% endblock %}
 {% block head %}<style>
 .pol{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;align-items:start}
 @media (max-width:1100px){.pol{grid-template-columns:1fr}}
@@ -23,10 +23,39 @@
 .savebar b{color:#fff} .savebar .grow{flex:1;min-width:200px}
 .savebar button.alt{background:#fff;color:#17213D;border-color:#fff}
 @media (max-width:1000px){.qhead{display:none}.qrow{grid-template-columns:1fr}.qnum{text-align:left;padding:0}}
+/* ---- app-style pane: rail + scrolling content + pinned save bar ---- */
+.page-head{margin-bottom:14px}
+.pol{display:grid;grid-template-columns:250px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:16px;align-items:stretch;height:max(520px,calc(100vh - 330px))}
+.pol>.card:first-child{position:static;margin:0;overflow:auto;padding:16px 14px;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+.pol .rcol{min-height:0;display:flex;flex-direction:column}
+.pol form#rules,.pol form#cform{display:flex;flex-direction:column;flex:1;min-height:0}
+.pscroll{flex:1;min-height:0;overflow:auto;padding:0 6px 4px 0;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+.pscroll>.card,.pscroll>.pgrid>.card{margin:0 0 14px;padding:16px 20px;border-radius:16px}
+.pscroll>.pgrid{margin:0}
+.pol .card>.sec-title:first-child{margin-bottom:8px}
+.scopes{margin:6px 0 12px} .scopes a{padding:8px 12px;border-radius:10px;font-size:14px}
+.scopes a.on{background:linear-gradient(90deg,var(--primary-soft),transparent);box-shadow:inset 3px 0 0 var(--primary);border-radius:4px 10px 10px 4px}
+.savebar{position:static;flex:none;margin:10px 0 0;background:var(--soft);color:var(--muted-strong);border:1px solid var(--line-strong);border-radius:14px;box-shadow:0 10px 30px -12px rgba(0,0,0,.5);padding:10px 14px}
+.savebar b{color:var(--text)}
+.savebar button.alt{background:var(--surface);color:var(--text);border-color:var(--line-strong)}
+@media (max-width:1100px){.pol{height:auto;grid-template-columns:1fr;grid-template-rows:none}.pscroll{overflow:visible}}
+.pscroll>.card{display:flex;flex-direction:column;margin:0}
+.pol .pscroll{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.pol .pscroll>.card{flex:1;min-height:0;overflow:hidden}
+.mode .segr{flex-wrap:nowrap;flex:none}.mode>div:first-child{flex:1;min-width:0}
+.mode{flex-wrap:nowrap!important;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0 0 12px;flex:none}
+.qhead{flex:none;padding:0 6px 8px 0;border-bottom:1px solid var(--line);text-transform:uppercase;font-size:11px;letter-spacing:.04em}
+.qhead,.qrow{grid-template-columns:24px minmax(0,1.1fr) 132px minmax(0,1.2fr) minmax(0,1.4fr) 74px;gap:8px}
+#rows{flex:1;min-height:0;overflow:auto;padding-right:6px;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+.qrow{padding:8px 0;align-items:center} .qnum{padding-top:0;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--primary-soft);color:var(--primary);font-size:12px}
+.qrow input,.qrow select{min-height:36px;padding-top:6px;padding-bottom:6px}
+.qrow button.rm{padding:5px 10px;font-size:12.5px}
+.pscroll .card>p:last-child{flex:none;margin:12px 0 0!important;padding-top:12px;border-top:1px solid var(--line)}
 </style>
-<div class="page-head"><div><h1>Call form</h1><p>The questions ClearSpeak fills from each call, on the agent's PC. During the call phone, email, ZIP and state show as they are said; after the call the whole form is filled for the agent to check and copy into the CRM. Calls never leave the PC for this.</p></div></div>{% endblock %}
+<div class="page-head"><div><h1>Call insights</h1><p>The questions ClearSpeak fills from each call, on the agent's PC. During the call phone, email, ZIP and state show as they are said; after the call the whole form is filled for the agent to check and copy into the CRM. Calls never leave the PC for this.</p></div></div>{% endblock %}
 {% block body %}
 {% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+<div class="kpis g4"><div class="kpi k2"><span class="ic call"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.5a3 3 0 0 1 0 5.8M17.5 14.3c2 .7 3.5 2.7 3.5 5.7"/></svg></span><div class="lbl">Editing</div><b style="font-size:19px;line-height:1.25">{{ scope_name }}</b><span class="n">{{ "whole organisation" if scope == "org" else "team" }}</span></div><div class="kpi k2"><span class="ic ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg></span><div class="lbl">Questions</div><b>{{ fields | length }}</b><span class="n">of up to {{ max }}</span></div><div class="kpi k2"><span class="ic time"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span><div class="lbl">Reaches</div><b>{{ affected }}</b><span class="n">{{ "person" if affected == 1 else "people" }} within ~15 s</span></div><div class="kpi k2"><span class="ic warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></span><div class="lbl">Form source</div><b style="font-size:19px;line-height:1.25">{% if own %}Own form{% elif scope == "team" and org_has %}Organisation{% else %}Built-in{% endif %}</b><span class="n">{{ "saved for this scope" if own else "not yet customised" }}</span></div></div>
 <div class="pol">
 <div class="card">
  <h3 class="sec-title">Form for</h3>
@@ -39,17 +68,18 @@
  <p class="muted small">Needs ClearSpeak 0.3.5 or later on the PC. The answers are filled best by the version with the form model (the 1.5 GB installer); without it only phone, email, ZIP and state are filled.</p>
 </div>
 
-<div>
+<div class="rcol">
 <form id="cform" method="post" action="/call-form" onsubmit="return (event.submitter &amp;&amp; event.submitter.value === 'inherit') || confirm('Save this form? It reaches {{ affected }} {{ "person" if affected == 1 else "people" }}.')">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="sid" value="{{ sid if scope == 'team' else '' }}">
+<div class="pscroll">
 <div class="card">
  <div class="card-head"><h3 class="sec-title">{{ scope_name }}</h3>
   <span class="aside">{% if own %}Its own form: {{ fields | length }} question{{ "s" if fields | length != 1 }}{% elif scope == "team" and org_has %}Uses the organisation's form (shown below; saving gives this team its own){% elif scope == "team" %}Uses the app's built-in form (shown below){% else %}The app's built-in form (shown below; change it and save){% endif %}</span></div>
  <div class="mode">
-  <div><b>Fill the call form</b><span>Agent chooses: the agent's own switch in the app. On / Off: locked.</span></div>
-  <div class="segr" role="radiogroup" aria-label="Fill the call form">{% for v, label in [("inherit", "Default" if scope == "org" else "As organisation"), ("agent", "Agent chooses"), ("on", "On, locked"), ("off", "Off, locked")] %}<label{{ ' class="inh"' if v == "inherit" }}><input type="radio" name="mode" value="{{ v }}" {{ "checked" if mode == v }}><span>{{ label }}</span></label>{% endfor %}</div>
+  <div><b>Fill the call insights</b><span>Agent chooses: the agent's own switch in the app. On / Off: locked.</span></div>
+  <div class="segr" role="radiogroup" aria-label="Fill the call insights">{% for v, label in [("inherit", "Default" if scope == "org" else "As organisation"), ("agent", "Agent chooses"), ("on", "On, locked"), ("off", "Off, locked")] %}<label{{ ' class="inh"' if v == "inherit" }}><input type="radio" name="mode" value="{{ v }}" {{ "checked" if mode == v }}><span>{{ label }}</span></label>{% endfor %}</div>
  </div>
- <div class="qhead"><span></span><span>Question (what the agent sees)</span><span>Answer type</span><span>Answers to pick from (comma separated)</span><span>What to look for (helps the model)</span><span></span></div>
+ <div class="qhead"><span></span><span>Question (what the agent sees)</span><span>Answer type</span><span>Answers to pick from (comma-separated)</span><span>What to look for (helps the model)</span><span></span></div>
  <div id="rows">
  {% for f in fields %}
  <div class="qrow">
@@ -70,6 +100,7 @@
   <input name="description" value="" maxlength="300" aria-label="What to look for" placeholder="The number the customer wants a callback on">
   <button type="button" class="alt sm rm" title="Remove this question">Remove</button></div></template>
  <p style="margin:14px 0 0"><button type="button" class="alt" id="add">Add question</button> <button type="button" class="alt" id="crm" title="Replace the questions with a sales CRM's form; nothing is saved until you press Save form">Start from the CRM form</button> <span class="muted small">Up to {{ max }} questions. Phone, email, ZIP and US state are also found live during the call.</span></p>
+</div>
 </div>
 <div class="savebar" role="region" aria-label="Save"><span class="grow"><b>Saving reaches {{ affected }} {{ "person" if affected == 1 else "people" }}</b> · PCs pick it up within about 15 seconds; calls already filled keep the questions they had</span>
  {% if own %}<button type="submit" class="alt" name="action" value="inherit" formnovalidate onclick="return confirm('{{ "Use the organisation form for this team?" if scope == "team" else "Go back to the built-in form?" }}')">{{ "Use the organisation's form" if scope == "team" else "Back to the built-in form" }}</button>{% endif %}

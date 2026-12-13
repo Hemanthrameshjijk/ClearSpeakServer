@@ -82,9 +82,9 @@ SETTING_LABELS = {
     "speaker_studio": "Caller studio voice",
     "shock_guard": "Loud-sound protection",
     "exposure_meter": "Listening exposure meter",
-    "call_form": "Fill the call form",
-    "form_upload": "Send call forms to this server",
-    "call_form_fields": "Call form questions",
+    "call_form": "Fill the call insights",
+    "form_upload": "Send call insights to this server",
+    "call_form_fields": "Call insights questions",
 }
 _LOCKED = {"agent": "Agent chooses", "on": "On, locked", "off": "Off, locked"}
 # Words shown for the str choices (the stored value stays the short word the app reads).

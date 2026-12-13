@@ -141,7 +141,17 @@ def test_call_detail_player_transcript_and_facts(srv, tmp_path):
     assert f'src="/recordings/{p["rec"]}/audio"' in page and f"/recordings/{p['rec']}/audio?download=1" in page
     assert f"/recordings/{p['rec']}/hold" in page and f"/recordings/{p['rec']}/delete" in page
     assert "I was charged twice" in page and '<span class="mk">masked</span>' in page and "[masked]" not in page
-    assert "94% of the call" in page and "American · Male 1" in page and "512 ms" in page and "Jabra Evolve 20" in page
+    # Page 2 of the client feedback: the technical "About this call" panel and the Call form are not on the call page; one Download Call button.
+    for gone in ("About this call", "Added delay", "Audio dropouts", "512 ms", "Jabra Evolve 20", "American · Male 1", 'class="card cform"', "Ask about this call", "agent left, caller right"):
+        assert gone not in page, gone
+    assert page.count("Download Call") >= 1 and "Protect this call recording from deletion" in page
+    # The WAV download is the mixed-down call (both sides, as a phone would play it): the link must carry a real &mix=1
+    # (once escaped in the HTML), not a double-escaped &amp;amp;mix=1 that the server would ignore.
+    assert f"/recordings/{p['rec']}/audio?download=1&amp;mix=1" in page and "&amp;amp;" not in page
+    # ...and the same details are in Logs, under System quality, for this call.
+    quality = owner.get("/logs?tab=quality").text
+    assert "System quality" in quality and "512 ms" in quality and "Jabra Evolve 20" in quality and "94%" in quality and "American · Male 1" in quality
+    assert f"/calls/{key(p['priya'], 'call-1')}" in quality, "each row links to its call"
     assert owner.get(f"/recordings/{p['rec']}/audio").content == BLOB, "the player uses the existing audio route"
     with SessionLocal() as db:
         assert db.query(AuditLog).filter(AuditLog.action == "recording_play").count() == 1
@@ -160,7 +170,7 @@ def test_missing_recording_and_transcript_are_explained(srv, tmp_path):
     page = owner.get(f"/calls/{key(p['priya'], 'call-2')}").text
     assert "policy sends recordings, but none arrived" in page and "policy sends transcripts, but none arrived" in page
     page = owner.get(f"/calls/{key(p['ravi'], 'call-3')}").text
-    assert "The duplicate charge was reversed" in page and "has not sent this call's summary" in page
+    assert 'class="card cform"' not in page, "the Call form is held back for the next version"
     page = owner.get(f"/calls/{key(p['ravi'], 'call-4')}").text
     assert "still arriving" in page and "1 of 3 parts" in page
     assert owner.get(f"/calls/{key(p['ravi'], 'nope')}").status_code == 403
@@ -232,7 +242,7 @@ def test_reports_page_kpis_chart_team_filter_and_csv(srv, tmp_path):
         db.commit()
     owner = web(srv, "a@example.com")
     page = owner.get("/reports").text
-    assert "Calls per day" in page and "Per agent" in page and "Over 80% hearing dose" in page
+    assert "Calls per day" in page and "Per agent" in page and "Over 80% hearing dose" not in page
     assert "Missed 1" in page and "86%" in page and "Tech support" in page and "Billing inbound" in page
     assert "200%" in page, "3 calls against 1 the week before"
     team = owner.get(f"/reports?team={p['support']}").text
@@ -278,3 +288,36 @@ def test_list_reads_only_the_newest_calls_and_says_so(srv):
         calls, truncated = ui2_calls.gather(db, "org-cap", {"u-cap"}, base - 1, base + 3_600_000, cap=10)
         assert not truncated and len(calls) == 6
         assert ui2_calls.gather(db, "org-cap", {"someone-else"}, base - 1, base + 3_600_000)[0] == []
+
+
+def test_system_quality_is_in_logs_for_admins_only_and_the_call_form_can_come_back(srv, tmp_path, monkeypatch):
+    p = seed(srv, tmp_path)
+    owner = web(srv, "a@example.com")
+    page = owner.get("/logs?tab=quality").text
+    assert "No call quality data" not in page and "Open call" in page
+    # Nothing is deleted: switching the setting on shows the Call form again.
+    monkeypatch.setattr(settings, "show_call_form", True)
+    assert 'class="card cform"' in owner.get(f"/calls/{key(p['priya'], 'call-1')}").text
+
+
+def test_technical_lists_agents_and_shows_full_history_in_tabs(srv, tmp_path):
+    p = seed(srv, tmp_path)
+    owner = web(srv, "a@example.com")
+    page = owner.get("/technical").text
+    assert page.count('class="kpi kpi-link"') == 4 and "Agents affected" in page and "/technical/errors?days=7" in page, "dashboard cards open the list"
+    allp = owner.get("/technical/errors?days=366").text
+    assert "All agents" in allp and "Errors and warnings" in allp, "one list of every agent's problems"
+    assert "Priya S" in page and f"/technical/{p['priya']['uid']}" in page
+    one = owner.get(f"/technical/{p['priya']['uid']}?days=366").text
+    eu = f"/technical/{p['priya']['uid']}/errors"
+    assert eu in one and "Errors and warnings" in owner.get(eu).text, "the card opens the errors page"
+    assert 'class="kpi' not in one and "Errors and warnings" in one, "no cards on an agent's page; a button opens the list"
+    assert "Errors and problems" in one and "hk=calls" not in one and "Call, " not in one and "Checks and hearing" in one and "App and PC" in one
+    only = owner.get(f"/technical/{p['priya']['uid']}?days=366&hk=calls").text
+    assert "Call, " not in only
+    rep = owner.get(f"/reports/person/{p['priya']['uid']}?days=366").text
+    assert "Features during calls" in one and "Speaker side" in one and "Features during calls" not in rep, "moved to Technical"
+    assert 'id="errors"' not in one and 'id="errors"' not in rep and eu + "?" in one, "the table is gone: the card opens the list page"
+    hist = rep.split('id="history"')[1].split('<div class="card flush">')[0]
+    assert "dayfold" in hist and "Errors and problems" not in hist and "Checks and hearing" not in hist
+

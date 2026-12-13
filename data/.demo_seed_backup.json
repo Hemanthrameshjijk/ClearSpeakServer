@@ -1,0 +1,1 @@
+{"org_id": "bda1df33-46f4-4ec2-a636-445cd73a01cb", "features": [], "agent_message": "", "entitlement": {"org_id": "bda1df33-46f4-4ec2-a636-445cd73a01cb", "name": "Your Org Name", "status": "active", "seats": 10, "features": [], "paid_until": "2027-12-10T11:44:04.900452+00:00", "token_days": 90, "cert_days": 30, "grace_days": 3}, "created": false}
