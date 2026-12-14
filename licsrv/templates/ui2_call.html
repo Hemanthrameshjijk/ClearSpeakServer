@@ -61,7 +61,7 @@
 <a class="back" data-back-link href="/calls">&larr; Back</a>
 <div class="page-head"><div><h1>Call by <a href="/reports/person/{{ c.user_id }}" title="Open {{ person }}'s information" style="color:inherit;-webkit-text-fill-color:currentColor;text-decoration:none">{{ person }}</a></h1>
 <p>{% if c.ts %}<time class="when" data-ms="{{ c.ts }}">{{ c.ts | ms_local }}</time>{% else %}Time not known{% endif %}{% if c.secs %} &middot; {{ c.secs // 60 }} min {{ c.secs % 60 }} s{% endif %}{% if team %} &middot; {{ team }}{% endif %}{% if c.apps %} &middot; {{ c.apps }}{% endif %}</p>
-{% if admin.role != "supervisor" %}<p class="muted small" style="margin-top:4px"><a href="/logs?tab=quality&amp;user={{ c.user_id }}" title="Technical details of this and other calls">System quality</a></p>{% endif %}</div>
+</div>
 <div class="acts">
 {# Download Call: the complete conversation (both sides). WAV recordings use the existing "both sides mixed" file; other formats use the existing as-recorded file, which also holds both sides. The agent-left/caller-right option still exists in the backend and can be shown again with show_channel_download. #}
 {% if show_call_form and ((can_fill and pol_form_on) or (can_srv and srv_model)) %}<form method="post" action="/calls-form/fill" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}">{% if can_srv and srv_model %}<input type="hidden" name="where" value="server">{% endif %}<button class="alt" title="{{ 'Reads this call again on this server and refreshes the call insights.' if can_srv and srv_model else 'Asks the agent\'s PC to read this call again from its own copy (audio only calls too) and send the call insights here.' }}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>Read call again</button></form>{% endif %}
@@ -109,7 +109,7 @@
 </div>
 
 {# "About this call" sits beside the transcript; Call insights under it unless a deployment switches them off (LICSRV_SHOW_CALL_FORM=0, client feedback page 2). #}
-<div class="call-cols with-side">
+<div class="call-cols{{ ' with-side' if show_call_form }}">
 <div class="card">
  <div class="card-head"><h3 class="sec-title">Transcript</h3>
  {% if segs %}<label class="search" style="margin:0"><span class="sr">Find in this call</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="find" placeholder="Find in this call" value="{{ q }}" autocomplete="off"></label>{% endif %}</div>
@@ -128,26 +128,7 @@
   <span class="muted">{% if not pol_tr %}Sending transcripts to this server is off in this person's policy.{% elif c.t %}The PC sent an empty transcript (no speech was recognised).{% else %}This person's policy sends transcripts, but none arrived for this call. Transcription on the PC may have been off.{% endif %}</span></div></div>{% endif %}
 </div>
 
-<div class="side-col">
-<div class="card">
- <h3 class="sec-title" style="margin-bottom:10px">About this call</h3>
- <ul class="about">
-  <li><span class="pcell"><span class="avatar">{{ pinit }}</span><span><b>{{ person }}</b><span>{{ team or "No team" }}{% if pc %} &middot; PC {{ pc }}&hellip;{% endif %}</span></span></span><a class="v small" href="/reports/person/{{ c.user_id }}">Report</a></li>
-  {% if c.summary %}
-  <li><span><b>Noise removal</b></span><span class="v">{{ c.f.nc | round | int }}% of the call</span></li>
-  <li><span><b>Background voices</b></span><span class="v">{{ c.f.bvc | round | int }}% of the call</span></li>
-  <li><span><b>Accent</b>{% if c.voice %}<small>{{ c.voice }}</small>{% endif %}</span><span class="v">{{ c.f.accent | round | int }}% of the call</span></li>
-  {% endif %}
-  {% if quality.latency_p95_ms is defined %}<li><span><b>Added delay (95%)</b></span><span class="v">{{ quality.latency_p95_ms }} ms</span></li>{% endif %}
-  {% if quality.dropouts is defined %}<li><span><b>Audio dropouts</b></span><span class="v">{{ quality.dropouts }}</span></li>{% endif %}
-  {% if quality.clipping_pct is defined %}<li><span><b>Clipping</b></span><span class="v">{{ quality.clipping_pct }}%</span></li>{% endif %}
-  {% if c.mic %}<li><span><b>Microphone</b></span><span class="v small" style="white-space:normal">{{ c.mic }}</span></li>{% endif %}
-  {% if not c.summary %}<li><span class="muted">The PC has not sent this call's summary (features used, call app) yet.</span></li>{% endif %}
-  <li><span><b>Recording</b></span><span class="v">{% if c.audio %}<span class="chip feat">Audio</span>{% elif c.uploading %}<span class="tag warn">Arriving</span>{% else %}<span class="muted">None</span>{% endif %}{% if c.hold %} <span class="tag warn">Legal hold</span>{% endif %}</span></li>
-  <li><span><b>Transcript</b></span><span class="v">{% if c.has_t %}<span class="chip feat">{{ segs | length }} lines</span>{% else %}<span class="muted">None</span>{% endif %}</span></li>
- </ul>
-</div>
-{% if show_call_form %}
+{% if show_call_form %}<div class="side-col">
 <div class="card cform" id="insights">
  <div class="card-head"><h3 class="sec-title">Call insights</h3>
   <span class="aside">{% if form %}{% if form.reviewed %}<span class="tag ok">Checked by the agent</span>{% elif form.status == "done" %}<span class="tag">Read on {{ "this server" if form.source == "server" else "the PC" }}{% if form.model %} &middot; {{ form.model }}{% endif %}</span>{% elif form.status == "review" %}<span class="tag warn">Needs checking: part of the model's reply could not be read</span>{% elif form.status == "failed" and form.source == "server" %}<span class="tag warn">This server could not read it</span>{% else %}<span class="tag warn">Partial: phone, email, ZIP and state only</span>{% endif %}{% endif %}
@@ -174,8 +155,8 @@
  {% endif %}
  {% if can_srv and not srv_model %}<p class="muted small" style="margin:12px 0 0">This server can also read calls and answer questions itself: copy the form_model folder (llama-server.exe and the .gguf, about 1.5 GB) to {{ model_dir }} on this server. No restart needed.</p>{% endif %}
 </div>
-{% endif %}
 </div>
+{% endif %}
 </div>
 <script>
 (function () {

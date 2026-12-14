@@ -155,6 +155,14 @@ def register(app, h) -> None:
         needle = q.strip().lower()
         if needle:
             rows = [x for x in rows if needle in f"{x['name']} {x['email']} {x['employee_id']}".lower()]
+        since = int(common.midnight(common.local_now().date() - timedelta(days=6)).timestamp() * 1000)
+        per: dict[str, dict] = {}
+        for x in errors_for(db, admin.org_id, {r["id"] for r in rows}, since, None):
+            c = per.setdefault(x["uid"], {"bad": 0, "warn": 0, "open": 0})
+            c["bad" if x["level"] == "bad" else "warn"] += 1
+            c["open"] += 1 if x["now"] else 0
+        for r in rows:
+            r["errs"] = per.get(r["id"], {"bad": 0, "warn": 0, "open": 0})
         return h.page(request, "ui2_technical.html", {"_s": s, "rows": rows, "q": q, "ov": overview(db, admin.org_id, allowed)})
 
     @app.get("/technical/errors", response_class=HTMLResponse)

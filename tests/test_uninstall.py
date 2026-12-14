@@ -98,3 +98,20 @@ def test_the_admin_can_mark_a_pc_uninstalled(srv):  # noqa: F811
         assert db.get(Device, pc.dev).status == "uninstalled"
     assert "Meena S" in web.get("/agents?tab=deactivated").text
     assert Agent(srv["app"]).enrol(tok, person_name="Meena S").status_code == 200, "the installer brings them back"
+
+
+def test_technical_lists_errors_and_warnings_per_agent(srv):  # noqa: F811
+    """Errors and warnings moved from Reports to Technical: a column on the agents list, last 7 days."""
+    import re
+
+    pc = Agent(srv["app"])
+    assert pc.enrol(make_token(srv), person_name="Kiran P").status_code == 200
+    now = int(time.time() * 1000)
+    assert pc.call("POST", "/v2/agent/events", {"events": [{"id": "x1", "seq": 1, "type": "error", "ts": now - 2000,
+                                                            "body": {"kind": "crash", "message": "boom"}}]}).status_code == 200
+    with SessionLocal() as db:
+        uid = db.get(Device, pc.dev).user_id
+    web = owner(srv["app"])
+    page = web.get("/technical").text
+    assert "Errors / warnings</th>" in page and re.search(rf'/technical/{uid}/errors\?days=7"[^>]*><span class="tag bad">1 error<', page)
+    assert "Errors / warnings</th>" not in web.get("/reports").text

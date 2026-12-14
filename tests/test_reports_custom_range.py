@@ -50,12 +50,12 @@ def test_custom_range_errors_fall_back_to_the_default_period(setup):
     assert owner.get("/reports?days=30&export=1").status_code == 200
 
 
-def test_reports_table_keeps_hearing_and_errors_and_names_open_the_agent(setup):
+def test_reports_table_has_no_max_hearing_or_errors_and_names_open_the_agent(setup):
     world, agent, owner = setup
     _post_calls(agent, [0])
     page = owner.get("/reports").text
     assert "Voice check before shift" in page and "Pre-shift passed" not in page
-    assert "Max hearing dose" in page and "Errors / warnings</th>" in page and "/reports/person/" in page  # the name opens the agent's information
+    assert "Max hearing dose" not in page and "Errors / warnings</th>" not in page and "/reports/person/" in page  # the name opens the agent's information
     # nothing is deleted: the export keeps its columns and the detailed report is still there, reached from System quality
     head = owner.get("/reports?export=1").text.splitlines()[0]
     assert "max hearing dose %" in head and "errors" in head

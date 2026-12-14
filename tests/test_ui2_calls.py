@@ -142,8 +142,10 @@ def test_call_detail_player_transcript_and_facts(srv, tmp_path):
     assert f"/recordings/{p['rec']}/hold" in page and f"/recordings/{p['rec']}/delete" in page
     assert "I was charged twice" in page and '<span class="mk">masked</span>' in page and "[masked]" not in page
     # Page 2 of the client feedback: the technical "About this call" panel and the Call form are not on the call page; one Download Call button.
-    # Every earlier feature is back beside the new design: the "About this call" facts, Call insights and both downloads.
-    for kept in ("About this call", "Added delay", "Audio dropouts", "512 ms", "Jabra Evolve 20", "American · Male 1", 'class="card cform"', "Ask about this call", "agent left, caller right"):
+    # The technical "About this call" facts are on Technical / PC logs > System quality; the call page keeps Call insights and both downloads.
+    for gone in ("About this call", "Added delay", "Audio dropouts", "512 ms", "Jabra Evolve 20", "System quality"):
+        assert gone not in page, gone
+    for kept in ('class="card cform"', "Ask about this call", "agent left, caller right"):
         assert kept in page, kept
     assert page.count("Download Call") >= 1 and "Protect this call recording from deletion" in page
     # The WAV download is the mixed-down call (both sides, as a phone would play it): the link must carry a real &mix=1
@@ -284,7 +286,7 @@ def test_reports_page_kpis_chart_team_filter_and_csv(srv, tmp_path):
         db.commit()
     owner = web(srv, "a@example.com")
     page = owner.get("/reports").text
-    assert "Calls per day" in page and "Per agent" in page and "Over 80% hearing dose" in page
+    assert "Calls per day" in page and "Per agent" in page and "Over 80% hearing dose" not in page
     assert "Missed 1" in page and "86%" in page and "Tech support" in page and "Billing inbound" in page
     assert "200%" not in page and "too few calls in the 7 days before to compare" in page, "3 calls against 1: no % on so small a base"
     with SessionLocal() as db:
@@ -389,7 +391,7 @@ def test_technical_lists_agents_and_shows_full_history_in_tabs(srv, tmp_path):
     only = owner.get(f"/technical/{p['priya']['uid']}?days=366&hk=calls").text
     assert "Call, " not in only
     rep = owner.get(f"/reports/person/{p['priya']['uid']}?days=366").text
-    assert "Features during calls" in one and "Speaker side" in one and "Features during calls" in rep, "on Technical and still on the report"
+    assert "Features during calls" in one and "Speaker side" in one and "Features during calls" not in rep, "moved to Technical"
     assert 'id="errors"' not in one and 'id="errors"' not in rep and eu + "?" in one, "errors and warnings are on Technical, not the report"
     assert "Recording time" in rep and ">Technical" in rep and "<th>Warnings</th>" not in rep, "recording time tile, a Technical tab, no errors columns"
     assert "<th>Microphone</th>" not in rep, "no calls table under the day folds"

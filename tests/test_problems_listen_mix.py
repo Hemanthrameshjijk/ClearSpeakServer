@@ -54,7 +54,7 @@ def test_reports_count_only_real_errors_and_the_person_report_lists_them(setup):
     with SessionLocal() as db:
         uid = db.get(Device, agent.dev).user_id
     rep = owner.get("/reports").text
-    assert f"/reports/person/{uid}?days=7" in rep and "Max hearing dose" in rep, "Reports keeps the Errors / Max hearing columns; the name opens the agent's information"
+    assert f"/reports/person/{uid}?days=7" in rep and "Max hearing dose" not in rep, "Reports shows no Errors / Max hearing columns; the name opens the agent's information"
     page = owner.get(f"/reports/person/{uid}").text
     assert 'id="errors"' in page and "ClearSpeak crashed" in page and "panicked at audio.rs" in page
     assert "Recording: caller side silent" in page and "Call audio source" in page and 'class="tag warn"' in page

@@ -104,7 +104,7 @@ def test_no_data_shows_a_dash_not_zero_and_preshift_says_no_check_run(setup):
         "nc": 100, "call_audio": 100, "spk_nc": 100, "spk_bvc": 0, "spk_studio": 0, "echo": 0, "shock": 0}}))
     rep = owner.get("/reports").text
     row = rep.split('id="rep-rows"')[1].split("</tr>")[0]
-    assert "No check run" in row and 'data-l="Hearing dose"><span class="muted">-</span>' in row, "no exposure event: '-', not 0%"
+    assert "No check run" in row, "no pre-shift check: said so, not 0%"
     page = owner.get(f"/reports/person/{uid}").text  # the Cloud portal keeps the features card here (Technical is on-prem only)
     assert "<em>Pre-shift checks</em> no check run" in page and "<em>Highest hearing dose</em> none sent by the PC" in page
     assert "Pre-shift checks passed: -" not in page

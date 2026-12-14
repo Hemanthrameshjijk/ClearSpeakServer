@@ -10,9 +10,10 @@
 </div>
 <div class="card flush">
  <form class="tq" method="get" action="/technical"><label class="search" style="margin:0"><span class="sr">Find an agent</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input name="q" value="{{ q }}" placeholder="Search by name, email or ID" autocomplete="off"></label><button class="alt sm">Search</button></form>
-{% if rows %}<div class="tbl"><table class="stack"><thead><tr><th>Agent</th><th>Team</th><th>PCs</th><th>Status</th><th></th></tr></thead><tbody>
+{% if rows %}<div class="tbl"><table class="stack"><thead><tr><th>Agent</th><th>Team</th><th>PCs</th><th>Status</th><th title="Last 7 days">Errors / warnings</th><th></th></tr></thead><tbody>
 {% for p in rows %}<tr><td><div class="pcell"><span class="avatar">{{ p.initials }}</span><div><a href="/technical/{{ p.id }}"><b>{{ p.name }}</b></a><span>{{ p.email or (p.employee_id and "ID " ~ p.employee_id) or "No email" }}</span></div></div></td>
 <td data-l="Team">{{ p.team }}</td><td data-l="PCs">{{ p.pcs_label }}</td><td data-l="Status"><span class="tag {{ p.status_cls }}">{{ p.status_label }}</span></td>
+<td data-l="Errors / warnings">{% set e = p.errs %}{% if e.bad or e.warn %}<a href="/technical/{{ p.id }}/errors?days=7" title="See which, why and how to fix them" style="text-decoration:none">{% if e.bad %}<span class="tag bad">{{ e.bad }} error{{ "s" if e.bad != 1 }}</span>{% endif %}{% if e.warn %}{{ " " if e.bad }}<span class="tag warn">{{ e.warn }} warning{{ "s" if e.warn != 1 }}</span>{% endif %}</a>{% if e.open %} <span class="muted small">{{ e.open }} still now</span>{% endif %}{% else %}<span class="muted">0</span>{% endif %}</td>
 <td><a class="btn alt sm" href="/technical/{{ p.id }}">Open</a></td></tr>{% endfor %}</tbody></table></div>
 {% else %}<div class="empty"><b>No agents found</b>{% if q %}Try other words.{% else %}Agents show up here once they are added.{% endif %}</div>{% endif %}
 </div>{% endblock %}
