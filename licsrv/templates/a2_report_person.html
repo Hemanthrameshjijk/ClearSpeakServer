@@ -33,9 +33,9 @@
 <a class="kpi kpi-link" href="#periods"><span class="lbl"><i class="ok"></i>Talk time</span><b>{{ summary.hours }}</b><span class="n">h:mm &middot; see the daily table</span></a>
 <div class="kpi"><span class="lbl"><i class="call"></i>Calls</span><b>{{ summary.calls }}</b><span class="n"><a href="#history">{{ summary.avg }} each on average</a>{% if summary.shorts and not short %} &middot; <a href="?{{ qr }}{{ q_by }}&amp;short=1">{{ summary.shorts }} under {{ summary.short_s }} s left out</a>{% elif short %} &middot; <a href="?{{ qr }}{{ q_by }}">leave out calls under {{ summary.short_s }} s</a>{% endif %}</span></div>
 <a class="kpi kpi-link" href="#periods"><span class="lbl"><i class="call"></i>Talk per working day</span><b>{{ summary.per_day }}</b><span class="n">{{ summary.active_days }} day{{ "s" if summary.active_days != 1 }} &middot; see the daily table</span></a>
-<a class="kpi" href="{{ ('/technical/' ~ user.id ~ '/errors?' ~ qr) if tech else '#errors' }}" style="text-decoration:none;color:inherit"><span class="lbl"><i class="{{ 'bad' if summary.red else ('warn' if summary.yellow else 'off') }}"></i>Errors and warnings</span><b>{{ summary.errors }}</b><span class="n">{{ summary.red }} error{{ "s" if summary.red != 1 }}, {{ summary.yellow }} warning{{ "s" if summary.yellow != 1 }}{% if summary.errors %}{{ " - open in Technical" if tech else " - see below" }}{% endif %}</span></a></div>
+<a class="kpi" href="#errors" style="text-decoration:none;color:inherit"><span class="lbl"><i class="{{ 'bad' if summary.red else ('warn' if summary.yellow else 'off') }}"></i>Errors and warnings</span><b>{{ summary.errors }}</b><span class="n">{{ summary.red }} error{{ "s" if summary.red != 1 }}, {{ summary.yellow }} warning{{ "s" if summary.yellow != 1 }}{{ " - see below" if summary.errors }}</span></a></div>
 
-{% if not tech %}{% include "_features_card.html" %}{% endif %}
+{% include "_features_card.html" %}
 
 <div class="card flush" id="periods"><div class="card-head" style="padding:18px 22px;margin:0"><h3 class="sec-title">{{ {"day": "Daily", "week": "Weekly", "month": "Monthly"}[by] }} report</h3>
  <div class="acts"><nav class="seg" aria-label="Group by">{% for b, label, d in [("day", "Daily", days), ("week", "Weekly", days if days >= 30 else 90), ("month", "Monthly", days if days >= 90 else 365)] %}<a href="?{{ qr if custom else 'days=' ~ d }}{{ '&by=' ~ b if b != 'day' }}{{ '&short=1' if short }}#periods" class="{{ 'on' if by == b }}">{{ label }}</a>{% endfor %}</nav>
@@ -47,7 +47,7 @@
 <p class="muted small" style="padding:0 22px 12px;margin:0">Days in {{ zone }}. "-" = no data from the PC. {{ "Weeks start on Monday." if by == "week" }} Only {{ {"day": "days", "week": "weeks", "month": "months"}[by] }} with activity are listed.</p>
 {% else %}<p class="muted" style="padding:0 22px 18px;margin:0">Nothing from this person's PC in this period.</p>{% endif %}</div>
 
-{% if not tech %}{% include "_errors_card.html" %}{% endif %}
+{% include "_errors_card.html" %}
 
 {% if onprem %}<div class="card flush" id="history"><div class="card-head" style="padding:18px 22px;margin:0"><div><h3 class="sec-title">Calls</h3>
  <p class="muted small" style="margin:2px 0 0">Every call of {{ user.name }} in this period, newest first, one fold per day. Open a day to see its calls.{% if can_logs %} Errors, checks, app and PC events are on <a href="/technical/{{ user.id }}?{{ qr }}">Technical</a>.{% endif %}</p></div>

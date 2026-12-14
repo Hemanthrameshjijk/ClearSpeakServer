@@ -142,8 +142,9 @@ def test_call_detail_player_transcript_and_facts(srv, tmp_path):
     assert f"/recordings/{p['rec']}/hold" in page and f"/recordings/{p['rec']}/delete" in page
     assert "I was charged twice" in page and '<span class="mk">masked</span>' in page and "[masked]" not in page
     # Page 2 of the client feedback: the technical "About this call" panel and the Call form are not on the call page; one Download Call button.
-    for gone in ("About this call", "Added delay", "Audio dropouts", "512 ms", "Jabra Evolve 20", "American · Male 1", 'class="card cform"', "Ask about this call", "agent left, caller right"):
-        assert gone not in page, gone
+    # Every earlier feature is back beside the new design: the "About this call" facts, Call insights and both downloads.
+    for kept in ("About this call", "Added delay", "Audio dropouts", "512 ms", "Jabra Evolve 20", "American · Male 1", 'class="card cform"', "Ask about this call", "agent left, caller right"):
+        assert kept in page, kept
     assert page.count("Download Call") >= 1 and "Protect this call recording from deletion" in page
     # The WAV download is the mixed-down call (both sides, as a phone would play it): the link must carry a real &mix=1
     # (once escaped in the HTML), not a double-escaped &amp;amp;mix=1 that the server would ignore.
@@ -211,7 +212,7 @@ def test_missing_recording_and_transcript_are_explained(srv, tmp_path):
     page = owner.get(f"/calls/{key(p['priya'], 'call-2')}").text
     assert "policy sends recordings, but none arrived" in page and "policy sends transcripts, but none arrived" in page
     page = owner.get(f"/calls/{key(p['ravi'], 'call-3')}").text
-    assert 'class="card cform"' not in page, "the Call form is held back for the next version"
+    assert 'class="card cform"' in page, "Call insights are on unless a deployment switches them off"
     page = owner.get(f"/calls/{key(p['ravi'], 'call-4')}").text
     assert "still arriving" in page and "1 of 3 parts" in page
     assert owner.get(f"/calls/{key(p['ravi'], 'nope')}").status_code == 403
@@ -283,7 +284,7 @@ def test_reports_page_kpis_chart_team_filter_and_csv(srv, tmp_path):
         db.commit()
     owner = web(srv, "a@example.com")
     page = owner.get("/reports").text
-    assert "Calls per day" in page and "Per agent" in page and "Over 80% hearing dose" not in page
+    assert "Calls per day" in page and "Per agent" in page and "Over 80% hearing dose" in page
     assert "Missed 1" in page and "86%" in page and "Tech support" in page and "Billing inbound" in page
     assert "200%" not in page and "too few calls in the 7 days before to compare" in page, "3 calls against 1: no % on so small a base"
     with SessionLocal() as db:
@@ -388,8 +389,8 @@ def test_technical_lists_agents_and_shows_full_history_in_tabs(srv, tmp_path):
     only = owner.get(f"/technical/{p['priya']['uid']}?days=366&hk=calls").text
     assert "Call, " not in only
     rep = owner.get(f"/reports/person/{p['priya']['uid']}?days=366").text
-    assert "Features during calls" in one and "Speaker side" in one and "Features during calls" not in rep, "moved to Technical"
-    assert 'id="errors"' not in one and 'id="errors"' not in rep and eu + "?" in one, "the table is gone: the card opens the list page"
+    assert "Features during calls" in one and "Speaker side" in one and "Features during calls" in rep, "on Technical and still on the report"
+    assert 'id="errors"' not in one and 'id="errors"' in rep and eu + "?" in one, "Technical opens the list page; the report keeps its table"
     hist = rep.split('id="history"')[1].split('<div class="card flush">')[0]
     assert "dayfold" in hist and "Errors and problems" not in hist and "Checks and hearing" not in hist
 

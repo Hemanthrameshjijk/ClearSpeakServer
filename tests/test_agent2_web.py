@@ -312,7 +312,7 @@ def test_pc_problems_are_kept_with_when_they_were_fixed(setup):
     assert "PC is struggling" in page and ">Fixed<" in page and "after 0 s" in page and "Still now" not in page
     assert "Fixed just" not in page
     rep = owner.get("/reports").text
-    assert f"/reports/person/{uid}?days=7#errors" not in rep, "Reports has no Errors column any more (client feedback)"
+    assert re.search(rf'/reports/person/{uid}\?days=7#errors"[^>]*><span class="tag warn">1 warning<', rep), "counted on Reports, as a warning"
     assert "1 error" not in rep, "a yellow problem is not an error"
     csv = owner.get(f"/reports/person/{uid}?export=3").text.splitlines()
     assert csv[0].startswith("start (UTC+05:30),level,what") and "PC is struggling" in csv[1] and ",warning," in csv[1]

@@ -709,15 +709,16 @@ document.querySelectorAll('dialog.drawer[data-autoopen="1"]').forEach(function(d
       pill=root.querySelector('.drp-pill'),txt=root.querySelector('.drp-txt'),pop=root.querySelector('.drp-pop'),
       from=root.dataset.from||'',to=root.dataset.to||'',days=+root.dataset.days||0,minY=2020,
       view=new Date(),pending=null,hover=null;
-  if(!from&&days){from=ymd(add(new Date(),-days));to=today}
+  function start(n){return n<=1?today:ymd(add(new Date(),-(n-1)))}  /* last n days, today included (as the server counts) */
+  if(!from&&days){from=start(days);to=today}
   function submit(a,b){try{sessionStorage.setItem('drp-open',ri+'@'+location.pathname)}catch(_){}fi.value=a;ti.value=b;fi.disabled=ti.disabled=false;if(form.requestSubmit)form.requestSubmit();else form.submit()}
   function mark(){
    root.querySelectorAll('.seg button').forEach(function(b){
-    var n=+b.dataset.n,a=n===0?today:ymd(add(new Date(),-n)); b.classList.toggle('on',from===a&&to===today)});
+    var a=start(+b.dataset.n); b.classList.toggle('on',from===a&&to===today)});
    txt.textContent=from?show(from)+' - '+show(to):'Pick dates';
   }
   root.querySelectorAll('.seg button').forEach(function(b){b.addEventListener('click',function(){
-   var n=+b.dataset.n;submit(n===0?today:ymd(add(new Date(),-n)),today)})});
+   submit(start(+b.dataset.n),today)})});
   function month(y,m,first,last){
    var h='<div class="drp-m"><div class="drp-mh">';
    h+=first?'<button type="button" class="nav" data-go="-1" aria-label="Previous month">&#8249;</button>':'<span style="width:26px"></span>';

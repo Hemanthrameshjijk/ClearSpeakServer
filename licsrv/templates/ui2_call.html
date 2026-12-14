@@ -68,7 +68,7 @@
 {% if "download" in rights %}{% if c.audio %}<a class="btn alt" id="dl-call" href="/recordings/{{ c.rec.id }}/audio?download=1{{ '&mix=1' if c.rec.fmt == 'wav' }}" download title="Download the whole conversation: both the agent and the caller"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span>Download Call</span></a>
 {% elif c.uploading %}<button type="button" class="alt" disabled title="The recording is still arriving from the agent's PC. Try again in a minute."><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download Call</button>
 {% else %}<button type="button" class="alt" disabled title="There is no recording for this call, so there is nothing to download."><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download Call</button>{% endif %}{% endif %}
-{% set show_channel_download = false %}{% if show_channel_download and c.audio and "download" in rights %}<a class="btn alt" href="/recordings/{{ c.rec.id }}/audio?download=1" title="As recorded: agent on the left, caller on the right">Download (agent left, caller right)</a>{% endif %}
+{% set show_channel_download = true %}{% if show_channel_download and c.audio and "download" in rights %}<a class="btn alt" href="/recordings/{{ c.rec.id }}/audio?download=1" title="As recorded: agent on the left, caller on the right">Download (agent left, caller right)</a>{% endif %}
 {% if c.rec and can_manage %}<form method="post" action="/recordings/{{ c.rec.id }}/hold" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt" title="{{ 'Legal hold is on: this recording is kept and cannot be deleted. Press to remove the hold.' if c.hold else 'Protect this call recording from deletion. While it is on hold it is kept past the normal retention period and cannot be deleted. You can remove the hold at any time.' }}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>{{ "Remove legal hold" if c.hold else "Legal hold" }}</button></form>
 {% elif c.hold %}<span class="tag warn" title="This recording is protected from deletion.">Legal hold</span>{% endif %}
 {% if c.rec and can_delete and not c.hold %}<form method="post" action="/recordings/{{ c.rec.id }}/delete" class="inline" onsubmit="return confirm('Delete this recording for good? The summary and transcript stay.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt" style="color:var(--bad);border-color:var(--bad-bg)">Delete</button></form>{% endif %}
@@ -108,8 +108,8 @@
 {% endif %}
 </div>
 
-{# Call form is deferred to the next release (client feedback, page 2). Nothing is deleted: set LICSRV_SHOW_CALL_FORM=1 (settings.show_call_form) to show it again. #}
-<div class="call-cols{{ ' with-side' if show_call_form }}">
+{# "About this call" sits beside the transcript; Call insights under it unless a deployment switches them off (LICSRV_SHOW_CALL_FORM=0, client feedback page 2). #}
+<div class="call-cols with-side">
 <div class="card">
  <div class="card-head"><h3 class="sec-title">Transcript</h3>
  {% if segs %}<label class="search" style="margin:0"><span class="sr">Find in this call</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="find" placeholder="Find in this call" value="{{ q }}" autocomplete="off"></label>{% endif %}</div>
@@ -128,7 +128,26 @@
   <span class="muted">{% if not pol_tr %}Sending transcripts to this server is off in this person's policy.{% elif c.t %}The PC sent an empty transcript (no speech was recognised).{% else %}This person's policy sends transcripts, but none arrived for this call. Transcription on the PC may have been off.{% endif %}</span></div></div>{% endif %}
 </div>
 
-{% if show_call_form %}<div class="side-col">
+<div class="side-col">
+<div class="card">
+ <h3 class="sec-title" style="margin-bottom:10px">About this call</h3>
+ <ul class="about">
+  <li><span class="pcell"><span class="avatar">{{ pinit }}</span><span><b>{{ person }}</b><span>{{ team or "No team" }}{% if pc %} &middot; PC {{ pc }}&hellip;{% endif %}</span></span></span><a class="v small" href="/reports/person/{{ c.user_id }}">Report</a></li>
+  {% if c.summary %}
+  <li><span><b>Noise removal</b></span><span class="v">{{ c.f.nc | round | int }}% of the call</span></li>
+  <li><span><b>Background voices</b></span><span class="v">{{ c.f.bvc | round | int }}% of the call</span></li>
+  <li><span><b>Accent</b>{% if c.voice %}<small>{{ c.voice }}</small>{% endif %}</span><span class="v">{{ c.f.accent | round | int }}% of the call</span></li>
+  {% endif %}
+  {% if quality.latency_p95_ms is defined %}<li><span><b>Added delay (95%)</b></span><span class="v">{{ quality.latency_p95_ms }} ms</span></li>{% endif %}
+  {% if quality.dropouts is defined %}<li><span><b>Audio dropouts</b></span><span class="v">{{ quality.dropouts }}</span></li>{% endif %}
+  {% if quality.clipping_pct is defined %}<li><span><b>Clipping</b></span><span class="v">{{ quality.clipping_pct }}%</span></li>{% endif %}
+  {% if c.mic %}<li><span><b>Microphone</b></span><span class="v small" style="white-space:normal">{{ c.mic }}</span></li>{% endif %}
+  {% if not c.summary %}<li><span class="muted">The PC has not sent this call's summary (features used, call app) yet.</span></li>{% endif %}
+  <li><span><b>Recording</b></span><span class="v">{% if c.audio %}<span class="chip feat">Audio</span>{% elif c.uploading %}<span class="tag warn">Arriving</span>{% else %}<span class="muted">None</span>{% endif %}{% if c.hold %} <span class="tag warn">Legal hold</span>{% endif %}</span></li>
+  <li><span><b>Transcript</b></span><span class="v">{% if c.has_t %}<span class="chip feat">{{ segs | length }} lines</span>{% else %}<span class="muted">None</span>{% endif %}</span></li>
+ </ul>
+</div>
+{% if show_call_form %}
 <div class="card cform" id="insights">
  <div class="card-head"><h3 class="sec-title">Call insights</h3>
   <span class="aside">{% if form %}{% if form.reviewed %}<span class="tag ok">Checked by the agent</span>{% elif form.status == "done" %}<span class="tag">Read on {{ "this server" if form.source == "server" else "the PC" }}{% if form.model %} &middot; {{ form.model }}{% endif %}</span>{% elif form.status == "review" %}<span class="tag warn">Needs checking: part of the model's reply could not be read</span>{% elif form.status == "failed" and form.source == "server" %}<span class="tag warn">This server could not read it</span>{% else %}<span class="tag warn">Partial: phone, email, ZIP and state only</span>{% endif %}{% endif %}
@@ -155,8 +174,8 @@
  {% endif %}
  {% if can_srv and not srv_model %}<p class="muted small" style="margin:12px 0 0">This server can also read calls and answer questions itself: copy the form_model folder (llama-server.exe and the .gguf, about 1.5 GB) to {{ model_dir }} on this server. No restart needed.</p>{% endif %}
 </div>
-</div>
 {% endif %}
+</div>
 </div>
 <script>
 (function () {

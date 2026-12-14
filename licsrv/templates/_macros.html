@@ -47,7 +47,7 @@
 
 {% macro daterange(from_name="since", to_name="until", from_val="", to_val="", days=0) -%}
 <div class="drp" data-drp data-from="{{ from_val }}" data-to="{{ to_val }}" data-days="{{ days }}">
- <nav class="seg" aria-label="Period"><button type="button" data-n="0">Today</button><button type="button" data-n="7">Last 7 days</button><button type="button" data-n="30">Last 30 days</button></nav>
+ <nav class="seg" aria-label="Period"><button type="button" data-n="1">Today</button><button type="button" data-n="7">7 days</button><button type="button" data-n="30">30 days</button><button type="button" data-n="90">90 days</button><button type="button" data-n="365">1 year</button></nav>
  <button type="button" class="drp-pill alt" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg><span class="drp-txt"></span>{% if from_val %}<span class="x" role="button" aria-label="Clear the dates" title="Back to the default period">&times;</span>{% endif %}</button>
  <input type="hidden" data-f name="{{ from_name }}" value="{{ from_val }}"{% if not from_val %} disabled{% endif %}><input type="hidden" data-t name="{{ to_name }}" value="{{ to_val }}"{% if not from_val %} disabled{% endif %}>
  <div class="drp-pop" hidden role="dialog" aria-label="Choose dates"><div class="drp-head"><span class="drp-title">Select From Date</span><button type="button" class="drp-x" aria-label="Close">&times;</button></div>
