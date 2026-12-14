@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-KEEP = ("licsrv/", "migrations/", "alembic.ini", "requirements.txt", "scripts/clearspeak_admin.py", "deploy/onprem-windows/", "README.md")
+KEEP = ("licsrv/", "migrations/", "alembic.ini", "requirements.txt", "requirements-asr.txt", "scripts/clearspeak_admin.py", "deploy/onprem-windows/", "README.md")
 DROP = ("licsrv/cloud/",)
 
 
