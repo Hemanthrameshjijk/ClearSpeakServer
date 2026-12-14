@@ -26,6 +26,7 @@
 .dayfolds>.dayfold>summary{position:sticky;top:0;background:var(--surface);z-index:1}
 @media (max-width:640px){.hist li{grid-template-columns:52px 10px minmax(0,1fr)}.hist .chip{display:none}}
 </style>{% set q_by = "&by=" ~ by if by != "day" else "" %}
+{% if tech %}<nav class="seg" aria-label="{{ user.name }}" style="margin-bottom:14px"><a href="/reports/person/{{ user.id }}?{{ qr }}" class="on" aria-current="page">Report</a><a href="/technical/{{ user.id }}?{{ qr }}" title="Errors and warnings, checks, app and PC history">Technical{% if summary.errors %}<b>{{ summary.errors }}</b>{% endif %}</a></nav>{% endif %}
 <div class="card"><div class="card-head"><h3 class="sec-title">Now</h3><span class="aside">Updates itself every 10 seconds</span></div>
 <div id="now-box" data-live="10" data-live-src="?part=now">{% include "a2_report_person_now.html" %}</div></div>
 
@@ -33,24 +34,25 @@
 <a class="kpi kpi-link" href="#periods"><span class="lbl"><i class="ok"></i>Talk time</span><b>{{ summary.hours }}</b><span class="n">h:mm &middot; see the daily table</span></a>
 <div class="kpi"><span class="lbl"><i class="call"></i>Calls</span><b>{{ summary.calls }}</b><span class="n"><a href="#history">{{ summary.avg }} each on average</a>{% if summary.shorts and not short %} &middot; <a href="?{{ qr }}{{ q_by }}&amp;short=1">{{ summary.shorts }} under {{ summary.short_s }} s left out</a>{% elif short %} &middot; <a href="?{{ qr }}{{ q_by }}">leave out calls under {{ summary.short_s }} s</a>{% endif %}</span></div>
 <a class="kpi kpi-link" href="#periods"><span class="lbl"><i class="call"></i>Talk per working day</span><b>{{ summary.per_day }}</b><span class="n">{{ summary.active_days }} day{{ "s" if summary.active_days != 1 }} &middot; see the daily table</span></a>
-<a class="kpi" href="#errors" style="text-decoration:none;color:inherit"><span class="lbl"><i class="{{ 'bad' if summary.red else ('warn' if summary.yellow else 'off') }}"></i>Errors and warnings</span><b>{{ summary.errors }}</b><span class="n">{{ summary.red }} error{{ "s" if summary.red != 1 }}, {{ summary.yellow }} warning{{ "s" if summary.yellow != 1 }}{{ " - see below" if summary.errors }}</span></a></div>
+{% if tech %}<a class="kpi kpi-link" href="#periods"><span class="lbl"><i class="ok"></i>Recording time</span><b>{{ summary.rec_hours }}</b><span class="n">{{ summary.recs }} recording{{ "s" if summary.recs != 1 }} &middot; see the daily report</span></a>
+{% else %}<a class="kpi" href="#errors" style="text-decoration:none;color:inherit"><span class="lbl"><i class="{{ 'bad' if summary.red else ('warn' if summary.yellow else 'off') }}"></i>Errors and warnings</span><b>{{ summary.errors }}</b><span class="n">{{ summary.red }} error{{ "s" if summary.red != 1 }}, {{ summary.yellow }} warning{{ "s" if summary.yellow != 1 }}{{ " - see below" if summary.errors }}</span></a>{% endif %}</div>
 
 {% include "_features_card.html" %}
 
 <div class="card flush" id="periods"><div class="card-head" style="padding:18px 22px;margin:0"><h3 class="sec-title">{{ {"day": "Daily", "week": "Weekly", "month": "Monthly"}[by] }} report</h3>
  <div class="acts"><nav class="seg" aria-label="Group by">{% for b, label, d in [("day", "Daily", days), ("week", "Weekly", days if days >= 30 else 90), ("month", "Monthly", days if days >= 90 else 365)] %}<a href="?{{ qr if custom else 'days=' ~ d }}{{ '&by=' ~ b if b != 'day' }}{{ '&short=1' if short }}#periods" class="{{ 'on' if by == b }}">{{ label }}</a>{% endfor %}</nav>
  {% if periods %}<a class="btn alt sm" href="?{{ qr }}{{ q_by }}&amp;export=2">Export (CSV)</a>{% endif %}</div></div>
-{% if periods %}<div class="tbl"><table class="stack"><tr><th>{{ {"day": "Day", "week": "Week", "month": "Month"}[by] }}</th><th>Calls</th><th>Talk (h:mm)</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Pre-shift passed</th><th>Hearing dose</th><th>Errors</th><th>Warnings</th></tr>
+{% if periods %}<div class="tbl"><table class="stack"><tr><th>{{ {"day": "Day", "week": "Week", "month": "Month"}[by] }}</th><th>Calls</th><th>Talk (h:mm)</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Pre-shift passed</th><th>Hearing dose</th>{% if not tech %}<th>Errors</th><th>Warnings</th>{% endif %}</tr>
 {% for d in periods %}<tr><td><b>{{ d.label }}</b></td><td data-l="Calls">{{ d.calls }}</td><td data-l="Talk">{{ d.hours }}</td>{% for k, l in [("nc", "Noise"), ("bvc", "Background voices"), ("accent", "Accent")] %}<td data-l="{{ l }}">{{ "-" if d[k] is none else d[k] ~ "%" }}</td>{% endfor %}
 <td data-l="Pre-shift passed">{% if d.pre_all %}{{ d.preshift }}{% else %}<span class="muted">{{ d.preshift }}</span>{% endif %}</td><td data-l="Hearing dose">{{ "-" if d.dose is none else d.dose ~ "%" }}</td>
-<td data-l="Errors">{% if d.errors %}<span class="tag bad">{{ d.errors }}</span>{% else %}0{% endif %}</td><td data-l="Warnings">{% if d.warnings %}<span class="tag warn">{{ d.warnings }}</span>{% else %}0{% endif %}</td></tr>{% endfor %}</table></div>
+{% if not tech %}<td data-l="Errors">{% if d.errors %}<span class="tag bad">{{ d.errors }}</span>{% else %}0{% endif %}</td><td data-l="Warnings">{% if d.warnings %}<span class="tag warn">{{ d.warnings }}</span>{% else %}0{% endif %}</td>{% endif %}</tr>{% endfor %}</table></div>
 <p class="muted small" style="padding:0 22px 12px;margin:0">Days in {{ zone }}. "-" = no data from the PC. {{ "Weeks start on Monday." if by == "week" }} Only {{ {"day": "days", "week": "weeks", "month": "months"}[by] }} with activity are listed.</p>
 {% else %}<p class="muted" style="padding:0 22px 18px;margin:0">Nothing from this person's PC in this period.</p>{% endif %}</div>
 
-{% include "_errors_card.html" %}
+{% if not tech %}{% include "_errors_card.html" %}{% endif %}
 
 {% if onprem %}<div class="card flush" id="history"><div class="card-head" style="padding:18px 22px;margin:0"><div><h3 class="sec-title">Calls</h3>
- <p class="muted small" style="margin:2px 0 0">Every call of {{ user.name }} in this period, newest first, one fold per day. Open a day to see its calls.{% if can_logs %} Errors, checks, app and PC events are on <a href="/technical/{{ user.id }}?{{ qr }}">Technical</a>.{% endif %}</p></div>
+ <p class="muted small" style="margin:2px 0 0">Every call of {{ user.name }} in this period, newest first, one fold per day. Open a day, then a call to see its page.{% if can_logs %} Errors, checks, app and PC events are on <a href="/technical/{{ user.id }}?{{ qr }}">Technical</a>.{% endif %}</p></div>
  <div class="acts"><form method="get" action="#history" style="margin:0">{% if by != "day" %}<input type="hidden" name="by" value="{{ by }}">{% endif %}{{ m.daterange("from", "to", custom["from"] if custom else "", custom["to"] if custom else "", days) }}</form>{% if call_days %}<div class="foldbtns" role="group" aria-label="Days"><button type="button" data-fold="open" title="Open every day"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 8 5 5 5-5M7 14l5 5 5-5"/></svg>Open all</button><button type="button" data-fold="close" title="Close every day"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5-5 5 5M7 18l5-5 5 5"/></svg>Close all</button></div>{% endif %}</div></div>
 {% if call_days %}<div class="dayfolds">{% for g in call_days %}<details class="dayfold"{% if loop.first %} open{% endif %}><summary><b>{{ g.day }}</b><span class="n">{{ g.total }} call{{ "s" if g.total != 1 }}</span></summary>
  <ol class="hist">{% for x in g.calls %}<li><time data-ms="{{ x.ts }}">{{ x.ts | ms_local_hm }}</time><span class="dot {{ x.level }}" aria-hidden="true"></span>
@@ -73,7 +75,7 @@
 {% else %}<p class="muted" style="padding:0 22px 18px;margin:0">Nothing {{ "of this kind " if hk }}in this period.</p>{% endif %}</div>
 {% endif %}
 
-<div class="card flush">{% if calls %}<div class="tbl"><table class="stack"><tr><th>Call</th><th>Length</th><th>App</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Caller side</th><th>Microphone</th><th></th></tr>
+{% if not onprem %}<div class="card flush">{% if calls %}<div class="tbl"><table class="stack"><tr><th>Call</th><th>Length</th><th>App</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Caller side</th><th>Microphone</th><th></th></tr>
 {% for c in calls %}<tr><td><time>{{ c.ts | ms_local }}</time></td><td data-l="Length">{{ c.secs | mmss }}</td><td data-l="App">{{ c.apps or "-" }}</td>
 <td data-l="Noise">{{ c.f.nc | round | int }}%</td><td data-l="Background voices">{{ c.f.bvc | round | int }}%</td>
 <td data-l="Accent">{{ c.f.accent | round | int }}%{% if c.voice and c.f.accent > 0 %}<div class="muted small">{{ c.voice }}</div>{% endif %}</td>
@@ -81,7 +83,7 @@
 <td data-l="Microphone" class="small">{{ c.mic or "-" }}</td>
 <td>{% if recs.get(c.id) %}<a href="/recordings/{{ recs[c.id] }}">Recording</a>{% endif %}</td></tr>{% endfor %}</table></div>
 {% if more %}<p class="muted small" style="padding:0 16px 12px">{{ more }} older calls are in the CSV export.</p>{% endif %}
-{% else %}<div class="empty"><b>No calls in this period</b>Calls show up here once this person's ClearSpeak sends its call summaries.</div>{% endif %}</div>
+{% else %}<div class="empty"><b>No calls in this period</b>Calls show up here once this person's ClearSpeak sends its call summaries.</div>{% endif %}</div>{% endif %}
 <script>
 function localTimes() {
   document.querySelectorAll('time.local').forEach(function (t) {

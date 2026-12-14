@@ -1007,7 +1007,7 @@ def register(app: FastAPI, h) -> None:
         return h.page(request, "a2_reports.html", {"_s": s, "rows": rows, "days": days, "total": total, "team": team, "teams": team_choices,
                                                    "chart": chart, "weekly": weekly, "short": short, "zone": common.tz_label(),
                                                    "custom": custom, "range_error": range_error, "from_date": from_date, "to_date": to_date,
-                                                   "daily": sorted(((k, v["calls"], round(v["seconds"] / 60)) for k, v in daily.items()))})
+                                                   "daily": sorted(((k, v["calls"], round(v["seconds"] / 60)) for k, v in daily.items()), reverse=True)})
 
     @app.get("/reports/person/{user_id}", response_class=HTMLResponse)
     def report_person(user_id: str, request: Request, days: int = 30, export: int = 0, by: str = "day", part: str = "", hk: str = "",
@@ -1200,7 +1200,14 @@ def register(app: FastAPI, h) -> None:
             for f in db.scalars(select(AgentFile).where(AgentFile.org_id == admin.org_id, AgentFile.kind == "recording",
                                                          AgentFile.complete.is_(True), AgentFile.call_id.in_(ids[:500]))):
                 recs[f.call_id] = f.id
+        # Recording time: every complete recording of this person in the period (the tile that opens the daily report).
+        rq = select(AgentFile.duration_s).where(AgentFile.org_id == admin.org_id, AgentFile.user_id == user_id, AgentFile.kind == "recording",
+                                                AgentFile.complete.is_(True), AgentFile.start_ms >= since)
+        if until_ms is not None:
+            rq = rq.where(AgentFile.start_ms < until_ms)
+        rec_list = [float(x or 0) for x in db.scalars(rq)]
         summary = {"calls": tot["calls"], "hours": hm(tot["seconds"]), "avg": hm(tot["seconds"] / tot["calls"]) if tot["calls"] else "0:00",
+                   "rec_hours": hm(sum(rec_list)), "recs": len(rec_list),
                    "nc": share(tot, "nc"), "bvc": share(tot, "bvc"), "accent": share(tot, "accent"),
                    "preshift": f"{tot['pre_ok']} of {tot['pre_all']}" if tot["pre_all"] else "no check run", "dose": dose(tot),
                    "errors": tot["errors"] + tot["warnings"], "red": tot["errors"], "yellow": tot["warnings"],

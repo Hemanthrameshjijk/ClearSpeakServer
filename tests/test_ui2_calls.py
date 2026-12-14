@@ -390,7 +390,10 @@ def test_technical_lists_agents_and_shows_full_history_in_tabs(srv, tmp_path):
     assert "Call, " not in only
     rep = owner.get(f"/reports/person/{p['priya']['uid']}?days=366").text
     assert "Features during calls" in one and "Speaker side" in one and "Features during calls" in rep, "on Technical and still on the report"
-    assert 'id="errors"' not in one and 'id="errors"' in rep and eu + "?" in one, "Technical opens the list page; the report keeps its table"
+    assert 'id="errors"' not in one and 'id="errors"' not in rep and eu + "?" in one, "errors and warnings are on Technical, not the report"
+    assert "Recording time" in rep and ">Technical" in rep and "<th>Warnings</th>" not in rep, "recording time tile, a Technical tab, no errors columns"
+    assert "<th>Microphone</th>" not in rep, "no calls table under the day folds"
+    assert f"/calls/{key(p['priya'], 'call-1')}" in rep, "each call opens its page"
     hist = rep.split('id="history"')[1].split('<div class="card flush">')[0]
     assert "dayfold" in hist and "Errors and problems" not in hist and "Checks and hearing" not in hist
 

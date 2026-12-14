@@ -14,6 +14,7 @@
 .hist .s{display:block;font-size:13.5px;color:var(--muted);word-break:break-word}
 .hist .chip{font-size:12px;white-space:nowrap}
 </style>
+<nav class="seg" aria-label="{{ user.name }}" style="margin-bottom:14px"><a href="/reports/person/{{ user.id }}?{{ qr }}">Report</a><a href="/technical/{{ user.id }}?{{ qr }}" class="on" aria-current="page">Technical{% if errors_total %}<b>{{ errors_total }}</b>{% endif %}</a></nav>
 {% include "_features_card.html" %}
 <div class="card flush" id="history">
  <nav class="seg" aria-label="Show" style="margin:16px 22px 12px;flex-wrap:wrap"><a href="?{{ qr }}" class="{{ 'on' if not hk }}">All<b>{{ hist_all }}</b></a>{% for k, n in hist_counts.items() %}<a href="?{{ qr }}&amp;hk={{ k }}" class="{{ 'on' if hk == k }}">{{ hist_kinds[k] }}<b>{{ n }}</b></a>{% endfor %}</nav>

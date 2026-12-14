@@ -76,8 +76,10 @@ def build(db, admin, user_id: str, since_ms: int, owner: bool, with_cap: bool = 
             if side:
                 bits.append("caller side: " + ", ".join(side))
             rec = recs.get(str(b.get("call_id") or ""))
+            from ..ui2.calls import call_key  # the call page: transcript, recording, insights
+
             add(e.ts, "calls", "info", f"Call, {_mmss(float(b.get('duration_s') or 0))}" + (" (recorded)" if rec else ""),
-                " · ".join(x for x in bits if x), f"/recordings/{rec}" if rec else "")
+                " · ".join(x for x in bits if x), f"/calls/{call_key(e.device_id, str(b.get('call_id') or ''), event_id=e.id)}")
         elif e.type == "preshift":
             v = str(b.get("verdict") or "").lower()
             level = "ok" if v in ("good", "ok", "pass", "ready") else ("bad" if v in ("fail", "failed", "bad") else "warn")
