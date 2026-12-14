@@ -11,21 +11,37 @@
 .kv{list-style:none;margin:0;padding:0} .kv li{display:flex;justify-content:space-between;gap:14px;padding:12px 0;border-top:1px solid var(--line)} .kv li:first-child{border-top:0}
 .kv li span{color:var(--muted)} .kv li b{font-weight:600}
 .kpi .pbar{margin-top:12px}
+.utabs{display:inline-flex;flex-wrap:wrap;background:var(--soft);border:1px solid var(--line);border-radius:99px;padding:4px;gap:2px;margin:0 0 14px}
+.utabs a{padding:7px 18px;border-radius:99px;border:0;margin:0;font-size:14px}
+.utabs a.on{background:var(--btn);color:#fff;box-shadow:0 2px 8px -2px color-mix(in srgb,var(--btn) 60%,transparent)}
+.page-head{margin-bottom:14px}
+.svc li{padding:11px 0}
+.svc{width:100%;min-width:0;max-width:100%;box-sizing:border-box;flex:none}
+.svc li>div{min-width:0}
+.svc li>.tag{justify-self:end;white-space:nowrap}
+.kv li{padding:9px 0}
+.cols.wide-side{align-items:stretch;gap:16px;grid-template-rows:minmax(0,1fr);max-height:max(460px,calc(100vh - 330px))}
+.cols.wide-side>.card{display:flex;flex-direction:column;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
+.cols.wide-side>div{min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent;padding-right:2px}
+@media (max-width:1100px){.cols.wide-side{max-height:none;grid-template-rows:none}}
+.cols.wide-side>.card,.cols.wide-side>div>.card{margin-bottom:16px;border-radius:16px}
+.cols.wide-side>div>.card:last-child{margin-bottom:0}
+.kpi .pbar{margin-top:8px}
 </style>
 <div class="page-head"><div><h1>Server</h1><p>{{ host }} · {{ os }} · ClearSpeak Admin Server {{ version }}</p></div></div>
 <nav class="utabs" aria-label="Server"><a href="/server" class="on" aria-current="page">Health</a>{% if admin.role != "supervisor" %}<a href="/logs?tab=files">PC logs</a><a href="/logs">Events</a>{% endif %}{% if is_owner %}<a href="/audit">Audit log</a>{% endif %}</nav>
 {% endblock %}
 {% block body %}
-<div class="kpis">
- <div class="kpi"><div class="lbl">Recordings drive</div>
+<div class="kpis g4">
+ <div class="kpi k2"><span class="ic call"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span><div class="lbl">Recordings drive</div>
   {% if disk %}<b>{{ human(disk.used) }} <small>/ {{ human(disk.total) }}</small></b>
   <span class="n">{{ disk.pct }}% used{% if months_left is not none %} · about {{ months_left }} month{{ "s" if months_left != 1 }} left at the last 30 days' rate{% else %} · {{ human(disk.free) }} free{% endif %}</span>
   <span class="pbar {{ 'warn' if disk.pct >= 80 else 'ok' }}"><i style="width:{{ disk.pct }}%"></i></span>
   {% else %}<b>-</b><span class="n">Cannot read the disk of the data folder</span>{% endif %}</div>
- <div class="kpi"><div class="lbl">Stored by ClearSpeak</div><b>{{ human(files.recording.size + files.log.size + releases.size) }}</b>
+ <div class="kpi k2"><span class="ic ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg></span><div class="lbl">Stored by ClearSpeak</div><b>{{ human(files.recording.size + files.log.size + releases.size) }}</b>
   <span class="n">{{ human(month) }} arrived in the last 30 days</span></div>
- <div class="kpi"><div class="lbl">Database</div><b>{{ human(db.size) if db.size is not none else "-" }}</b><span class="n">{{ db.kind }}</span></div>
- <div class="kpi"><div class="lbl">Uptime</div><b>{{ uptime }}</b><span class="n">started {{ started | local_time }}</span></div>
+ <div class="kpi k2"><span class="ic time"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span><div class="lbl">Database</div><b>{{ human(db.size) if db.size is not none else "-" }}</b><span class="n">{{ db.kind }}</span></div>
+ <div class="kpi k2"><span class="ic warn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><div class="lbl">Uptime</div><b>{{ uptime }}</b><span class="n">started {{ started | local_time }}</span></div>
 </div>
 
 <div class="cols wide-side">

@@ -100,14 +100,15 @@ def history(rows, live_now: set[str] | frozenset = frozenset()) -> list[dict]:
         if typ == "error":
             w = event(b)
             if w["level"] != INFO:
-                out.append({**w, "ts": ts, "until": None, "now": False, "lasting": False, "device_id": dev, "uid": uid})
+                out.append({**w, "ts": ts, "until": None, "now": False, "lasting": False, "device_id": dev, "uid": uid,
+                            "extra": {str(k)[:40]: str(v)[:160] for k, v in list(b.items())[:12] if k not in ("message", "kind") and v not in (None, "")}})
         elif typ in ("status.problem", "status.cleared"):
             prev = open_.pop(dev, None)
             if prev is not None:
                 prev["until"] = ts
             if typ == "status.problem":
                 w = status(str(b.get("problem") or "")[:600], str(b.get("state") or ""))
-                row = {**w, "kind": "status", "ts": ts, "until": None, "now": False, "lasting": True, "device_id": dev, "uid": uid}
+                row = {**w, "kind": "status", "ts": ts, "until": None, "now": False, "lasting": True, "device_id": dev, "uid": uid, "extra": {}}
                 out.append(row)
                 open_[dev] = row
     for dev, row in open_.items():

@@ -1,35 +1,100 @@
 {% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Add agents - ClearSpeak{% endblock %}
 {% block head %}<style>
-.method .card-head h3{font-size:18px}
 .inst td.num,.inst th.num{text-align:right}
-.inst td.actions{display:flex;gap:8px;justify-content:flex-end;align-items:center}
-.cmd-wrap{padding:16px 22px 20px;border-top:1px solid var(--line)}
-.cmd-wrap .lbl{color:var(--muted);font-size:14px;margin-bottom:8px}
+.inst td.actions{white-space:normal;text-align:right;min-width:250px} .inst td.actions>*{vertical-align:middle;margin:3px 0 3px 8px}
+/* ---- compact, Overview-style ---- */
+.page-head{margin-bottom:14px}
+.methods{gap:12px;margin-bottom:16px;align-items:stretch} .method{padding:16px 18px;gap:8px;border-radius:14px}
+.method .card-head{gap:10px;margin:0} .method .card-head h3{font-size:16px} .method ol{font-size:13.5px;line-height:1.45;padding-left:18px} .method ol li{margin-bottom:3px}
+.method .m-ic{display:flex;align-items:center;gap:10px}
+.card.flush th,.card.flush td{padding:8px 10px} .card.flush th:first-child,.card.flush td:first-child{padding-left:18px} .card.flush th:last-child,.card.flush td:last-child{padding-right:18px}
+.cmd-wrap{padding:12px 18px 14px}
+/* ---- three simple methods, each with Step 1 / 2 / 3 ---- */
+.methods3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:16px;align-items:stretch}
+.m3{display:flex;flex-direction:column;gap:10px;padding:18px 20px;border-radius:16px;margin:0}
+.m3.best{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary) inset}
+.m3 .card-head{margin:0;gap:8px;flex-direction:column;align-items:flex-start}
+.m3 .m-ic{display:flex;flex-direction:row;align-items:center;gap:10px}
+.m3 .card-head .tag{align-self:flex-start}
+.m3 .card-head h3{font-size:17px;margin:0}
+.m3 .when{margin:0;font-size:13.5px;color:var(--muted-strong);line-height:1.45}
+.m3 .when b{color:var(--text)}
+.steps{list-style:none;margin:2px 0 0;padding:0;display:flex;flex-direction:column;gap:10px;flex:1}
+.steps li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;align-items:start}
+.steps .n{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--brand-a),var(--brand-b));color:#fff;font-weight:700;font-size:13px}
+.steps .t{font-size:14px;line-height:1.4}
+.steps .t small{display:block;font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:1px}
+.steps .t .you{color:var(--primary)}
+.m3 .go{margin-top:auto;padding-top:4px}
+.m3 .go .btn,.m3 .go button{width:100%;justify-content:center}
+/* installer settings table + advanced options */
+.inst td.num,.inst th.num{text-align:right}
+.inst td.actions{white-space:normal;text-align:right;min-width:250px} .inst td.actions>*{vertical-align:middle;margin:3px 0 3px 8px}
+.inst td,.inst th{padding:9px 10px;white-space:nowrap} .inst td:first-child,.inst th:first-child{padding-left:18px;white-space:normal;min-width:190px} .inst td:last-child{padding-right:18px}
+.inst .chip{padding:2px 8px;font-size:12px} .inst .feats{flex-wrap:nowrap}
+.inst td.actions .sm{min-height:30px;padding:3px 12px;font-size:13.5px}
+.tbl-help{margin:0;padding:10px 18px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.card.flush{overflow:hidden;margin-bottom:16px}
+.adv{padding:0;border-radius:16px;margin-bottom:16px}
+.adv>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;padding:14px 18px}
+.adv>summary::-webkit-details-marker{display:none}
+.adv>summary b{font-size:15px}
+.adv>summary span.s{color:var(--muted);font-size:13px}
+.adv>summary::after{content:"";margin-left:auto;width:9px;height:9px;border-right:2px solid var(--muted-strong);border-bottom:2px solid var(--muted-strong);transform:rotate(45deg);transition:transform .15s}
+.adv[open]>summary::after{transform:rotate(-135deg)}
+.adv-body{padding:4px 18px 18px;border-top:1px solid var(--line)}
+.adv-body h4{margin:14px 0 4px;font-size:15px}
+.adv-body p{margin:0 0 10px;font-size:13.5px;color:var(--muted-strong);line-height:1.5}
+.cmd-note{margin:8px 0 0!important;font-size:12.5px!important;color:var(--muted)!important}
+.page-head{margin-bottom:14px}
+@media (max-width:1100px){.methods3{grid-template-columns:1fr}}
 </style>
 <div class="page-head"><div><h1>Add agents</h1>
 <p>{% if st %}{% if st.unlimited %}Unlimited seats{% else %}{{ [st.seats - st.used, 0] | max }} seat{{ "s" if st.seats - st.used != 1 }} free{% endif %}{% endif %}</p></div></div>{% endblock %}
 {% block body %}
 {% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
-<div class="methods">
- <section class="method best" aria-labelledby="mt-inst">
-  <div class="card-head"><h3 id="mt-inst">Installer</h3><span class="tag call">Best for many PCs</span></div>
-  <ol><li>Make an installer setting below.</li><li>Push the MSI with GPO, Intune or SCCM.</li><li>Each PC enrols by itself and joins its team.</li></ol>
-  <button type="button" data-open="#new-installer">New installer setting</button>
+{% set enrolled = rows | sum(attribute="t.uses") if rows else 0 %}
+<div class="kpis g3">
+ <div class="kpi k2"><span class="ic ok"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><div class="lbl">Seats free</div>{% if st %}{% if st.unlimited %}<b>Unlimited</b><span class="n">no seat limit</span>{% else %}<b>{{ [st.seats - st.used, 0] | max }} <small>/ {{ st.seats }}</small></b><span class="n">{{ st.used }} in use</span>{% endif %}{% else %}<b>-</b><span class="n">no plan loaded</span>{% endif %}</div>
+ <div class="kpi k2"><span class="ic call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></span><div class="lbl">Installer settings</div><b>{{ rows | length }}</b><span class="n">for setting up many PCs</span></div>
+ <div class="kpi k2"><span class="ic time"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span><div class="lbl">PCs added</div><b>{{ enrolled }}</b><span class="n">through installer settings</span></div>
+</div>
+<h2 class="ov-sec"><span>Choose how to add agents</span></h2>
+<div class="methods3">
+ <section class="card m3 best" aria-labelledby="mt-code">
+  <div class="card-head"><span class="m-ic"><span class="ic-sm ok"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg></span><h3 id="mt-code">Activation code</h3></span><span class="tag ok">Recommended for small teams</span></div>
+  <p class="when"><b>Use this when</b> you are adding a few people, one PC at a time.</p>
+  <ol class="steps">
+   <li><span class="n">1</span><div class="t"><small class="you">You</small>Make a one-time code for the person.</div></li>
+   <li><span class="n">2</span><div class="t"><small>Employee</small>Installs ClearSpeak on their PC (the installer is on the <a href="/downloads">Downloads</a> page) and opens it.</div></li>
+   <li><span class="n">3</span><div class="t"><small>Employee</small>Types the code in ClearSpeak. The PC activates by itself.</div></li>
+  </ol>
+  <div class="go"><a class="btn" href="/activate">Make a code</a></div>
  </section>
- <section class="method" aria-labelledby="mt-code">
-  <div class="card-head"><h3 id="mt-code">Activation code</h3><span class="tag">One PC</span></div>
-  <ol><li>Make a one-time code for a person.</li><li>They type it in ClearSpeak on their PC.</li><li>The PC activates and checks in.</li></ol>
-  <a class="btn alt" href="/activate">Make a code</a>
+ <section class="card m3" aria-labelledby="mt-inst">
+  <div class="card-head"><span class="m-ic"><span class="ic-sm call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></span><h3 id="mt-inst">Installer</h3></span><span class="tag call">Best for many PCs</span></div>
+  <p class="when"><b>Use this when</b> you want to set up many PCs without visiting each one.</p>
+  <ol class="steps">
+   <li><span class="n">1</span><div class="t"><small class="you">You</small>Make an installer setting: pick the team, features and how long licenses last.</div></li>
+   <li><span class="n">2</span><div class="t"><small class="you">You or your IT person</small>Run the installation command on each PC (see the table below).</div></li>
+   <li><span class="n">3</span><div class="t"><small>Automatic</small>Each PC adds itself, gets its license and joins the team.</div></li>
+  </ol>
+  <div class="go"><button type="button" data-open="#new-installer">New installer setting</button></div>
  </section>
- <section class="method" aria-labelledby="mt-off">
-  <div class="card-head"><h3 id="mt-off">Offline license</h3><span class="tag">No network</span></div>
-  <ol><li>Copy the PC's Device Code from ClearSpeak.</li><li>Paste it here to make a license file.</li><li>Give the file to the agent to import.</li></ol>
-  <a class="btn alt" href="/licenses/new">Issue license</a>
+ <section class="card m3" aria-labelledby="mt-off">
+  <div class="card-head"><span class="m-ic"><span class="ic-sm warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 14h6M9 17h4"/></svg></span><h3 id="mt-off">Offline license</h3></span><span class="tag">No internet on the PC</span></div>
+  <p class="when"><b>Use this when</b> the PC cannot reach the internet or this server.</p>
+  <ol class="steps">
+   <li><span class="n">1</span><div class="t"><small>Employee</small>Copies the PC's Device Code from ClearSpeak and sends it to you.</div></li>
+   <li><span class="n">2</span><div class="t"><small class="you">You</small>Paste the Device Code here to make a license file.</div></li>
+   <li><span class="n">3</span><div class="t"><small>Employee</small>Imports the license file in ClearSpeak.</div></li>
+  </ol>
+  <div class="go"><a class="btn alt" href="/licenses/new">Issue license</a></div>
  </section>
 </div>
 
-<div class="card flush">
- <div class="card-head"><h2 class="sec-title">Installer settings</h2><span class="aside">The enrol token is shown once when you make one</span></div>
+<div class="card flush" id="installer-settings">
+ <div class="card-head"><h2 class="sec-title">Installer settings</h2><span class="aside">The installation token is shown once, when you make a setting</span></div>
 {% if rows %}
  <div class="tbl"><table class="stack inst"><thead><tr><th>Name</th><th>Team for new people</th><th>Features</th><th class="num">PCs</th><th>Status</th><th class="actions"><span class="sr">Actions</span></th></tr></thead><tbody>
  {% for r in rows %}{% set t = r.t %}<tr>
@@ -38,27 +103,37 @@
   <td data-l="Features"><div class="feats">{% for f in features %}<span class="chip feat{{ '' if f in t.features else ' off' }}" title="{{ f | feature }}">{{ short.get(f, f) }}</span>{% endfor %}</div></td>
   <td data-l="PCs" class="num">{{ t.uses }}{{ " / " ~ t.max_uses if t.max_uses }}</td>
   <td data-l="Status"><span class="tag {{ r.status[1] }}">{{ r.status[0] }}</span></td>
-  <td class="actions"><button type="button" class="alt sm" data-copy="#install-cmd" title="The silent install command. Put this setting's enrol token in place of [TOKEN].">Copy command</button>
-   {% if not t.revoked %}<form class="inline" method="post" action="/downloads/{{ t.id }}/revoke" onsubmit="return confirm('Revoke? New installs with it are refused; PCs already set up keep working.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger-alt sm">Revoke</button></form>{% endif %}</td>
+  <td class="actions"><button type="button" class="alt sm" data-copy="#install-cmd" title="Copies the command that installs ClearSpeak on a PC automatically. Put this setting's installation token in place of [TOKEN].">Copy Installation Command</button>
+   {% if not t.revoked %}<form class="inline" method="post" action="/downloads/{{ t.id }}/revoke" data-disable-form data-confirm="{{ ('Disable installation access for “' ~ t.name ~ '”?\n\nNew installs that use this setting will be refused. PCs that are already set up with it keep working.') | forceescape }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger-alt sm" title="Stops new installs from using this setting. PCs already set up keep working." data-busy-text="Disabling...">Disable Installation Access</button></form>{% endif %}</td>
  </tr>{% endfor %}
  </tbody></table></div>
+ <p class="tbl-help"><b>Copy Installation Command</b> copies the command that installs ClearSpeak on a PC without anyone clicking through the steps. <b>Disable Installation Access</b> stops new installs from using a setting; PCs already set up keep working.</p>
 {% else %}
- <div class="empty"><b>No installer settings yet</b><p>Make one to push ClearSpeak to many PCs at once.</p><button type="button" data-open="#new-installer">New installer setting</button></div>
+ <div class="empty"><b>No installer settings yet</b><p>Make one to set up many PCs at once.</p><button type="button" data-open="#new-installer">New installer setting</button></div>
 {% endif %}
- <div class="cmd-wrap"><div class="lbl">Silent install command</div>
-  <div class="cmd"><code id="install-cmd">{{ command }}</code><button type="button" class="alt" data-copy="#install-cmd">Copy</button></div>
-  <p class="muted small" style="margin:8px 0 0">[TOKEN] is the enrol token shown once when the installer setting is made. The .exe installer and agent.json are on <a href="/downloads">Downloads</a>.</p></div>
 </div>
 
-{% call m.drawer("new-installer", "New installer setting", "PCs installed with it find this server and get their license by themselves.", "/downloads", "Make installer setting", busy="Making...") %}
+<details class="card adv" id="advanced">
+ <summary><b>Advanced Installation Options</b><span class="s">For IT administrators: automatic installation on many PCs</span></summary>
+ <div class="adv-body">
+  <h4>Automatic Installation</h4>
+  <p>Install ClearSpeak without completing the installation steps by hand on each PC. Run this command on a PC, or give it to the person who manages your PCs.</p>
+  <div class="cmd"><code id="install-cmd">{{ command }}</code><button type="button" class="alt" data-copy="#install-cmd" title="Copies the installation command to your clipboard">Copy Installation Command</button></div>
+  <p class="cmd-note">Replace <b>[TOKEN]</b> with the installation token that was shown once when you made the installer setting. The installer file (.exe) and agent.json are on <a href="/downloads">Downloads</a>.</p>
+  <h4>Installing on many PCs</h4>
+  <p>The same command can be used with software deployment tools such as Group Policy (GPO), Intune or SCCM. It installs the ClearSpeak MSI package silently, so no one has to click through the installer.</p>
+ </div>
+</details>
+
+{% call m.drawer("new-installer", "New installer setting", "PCs installed with it find this server and get their license on their own.", "/downloads", "Make installer setting", busy="Making...") %}
  <div class="field"><label for="nm">Name<span class="req">*</span></label><input id="nm" name="name" required maxlength="120" placeholder="e.g. Floor 2 PCs" autocomplete="off"><div class="err">Enter a name.</div></div>
  <div class="field"><label for="tm">Put new people in team</label><select id="tm" name="team_id"><option value="">No team</option>{% for t in team_list %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></div>
  <div class="field"><label>Features</label>{{ m.feature_options(features, features) }}</div>
  <div class="two">
   <div class="field"><label for="dy">License length (days)</label><input id="dy" name="days" type="number" required min="1" max="400" value="90" style="width:110px"></div>
-  <div class="field"><label for="mu">Most PCs (0 = up to your seats)</label><input id="mu" name="max_uses" type="number" min="0" value="0" style="width:110px"></div>
+  <div class="field"><label for="mu">Most PCs that may use this (0 = as many as your seats allow)</label><input id="mu" name="max_uses" type="number" min="0" value="0" style="width:110px"></div>
  </div>
- <div class="field"><label for="vd">Stops working after (days, 0 = never)</label><input id="vd" name="valid_days" type="number" min="0" max="3650" value="0" style="width:110px"></div>
- <div class="note"><span>The enrol token, agent.json and the install commands are shown once, on the next page. Save them before leaving it.</span></div>
+ <div class="field"><label for="vd">This setting stops working after (days, 0 = never)</label><input id="vd" name="valid_days" type="number" min="0" max="3650" value="0" style="width:110px"></div>
+ <div class="note"><span>The installation token, agent.json and the install commands are shown once, on the next page. Save them before leaving it.</span></div>
 {% endcall %}
 {% endblock %}

@@ -4,7 +4,7 @@ Registered on an Admin Server only, so the Cloud portal is unchanged."""
 
 
 def register(app, h) -> None:
-    from . import agents, calls, control, org, overview
+    from . import agents, calls, control, org, overview, technical
 
-    for m in (overview, agents, calls, control, org):
+    for m in (overview, agents, calls, control, org, technical):
         m.register(app, h)

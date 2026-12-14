@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}PC specs - ClearSpeak{% endblock %}
 {#- Every agent PC: what it is (CPU, memory, Windows; licsrv/agent2/problems.spec_now), whether it meets ClearSpeak's
     minimum, and how busy it is now (health_now). Refreshes every 15 s. -#}
-{% block head %}<div class="page-head"><div><h1>PC specs</h1><p>Each agent's PC as ClearSpeak reports it: hardware, Windows, and how busy it is right now. Minimum: {{ mins.threads }} CPU threads, {{ mins.ram }} GB memory, {{ mins.ghz }} GHz, Intel Core 6th generation or newer (or a similar AMD Ryzen), and other programs leaving the CPU under about 60% busy.</p></div>
+{% block head %}<a class="back" data-back-link href="/live" style="display:inline-block;margin-bottom:8px;text-decoration:none">&larr; Back</a><div class="page-head"><div><h1>PC specs</h1><p>Each agent's PC as ClearSpeak reports it: hardware, Windows, and how busy it is right now. Minimum: {{ mins.threads }} CPU threads, {{ mins.ram }} GB memory, {{ mins.ghz }} GHz, Intel Core 6th generation or newer (or a similar AMD Ryzen), and other programs leaving the CPU under about 60% busy.</p></div>
 <div class="acts"><a class="btn alt" href="/live">Live agents</a><a class="btn alt" href="/pcs?export=1">Export CSV</a></div></div>{% endblock %}
 {% block body %}
 <div class="card"><div class="row" style="gap:18px;flex-wrap:wrap">

@@ -17,11 +17,20 @@
 .hand .mono{color:var(--muted-strong)}
 tr:target td{background:var(--primary-soft)}
 @media (max-width:900px){.rel{grid-template-columns:1fr}}
+/* ---- Overview-style ---- */
+.page-head{margin-bottom:14px}
+.rel{padding:12px 0}
+.vbar{margin:10px 0 10px}
+.cols.wide-side{align-items:stretch;gap:16px;grid-template-rows:minmax(0,1fr);max-height:max(420px,calc(100vh - 430px))}
+.cols.wide-side>.card{display:flex;flex-direction:column;min-height:0;margin-bottom:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+.card{margin-bottom:16px}
+@media (max-width:1100px){.cols.wide-side{max-height:none;grid-template-rows:none}}
 </style>
 <div class="page-head"><div><h1>Updates</h1><p>{{ pcs | length }} PC{{ "s" if pcs | length != 1 }} · MSI installs update when the agent is not on a call; others ask the agent</p></div>
 <div class="acts"><button type="button" data-open="#upload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Upload version</button></div></div>{% endblock %}
 {% block body %}
 {% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+<div class="kpis g4"><div class="kpi k2"><span class="ic call"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span><div class="lbl">PCs</div><b>{{ pcs | length }}</b><span class="n">reporting to this server</span></div><div class="kpi k2"><span class="ic ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg></span><div class="lbl">Newest version</div><b>{{ newest or "–" }}</b><span class="n">{% if newest %}{{ newest_pct }}% of PCs run it{% else %}none uploaded{% endif %}</span></div><div class="kpi k2"><span class="ic time"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></span><div class="lbl">Releases</div><b>{{ rels | length }}</b><span class="n">uploaded</span></div><div class="kpi k2"><span class="ic warn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17v.01"/></svg></span><div class="lbl">Need a hand</div><b>{{ hands | length }}</b><span class="n">PC{{ "s" if hands | length != 1 }} stuck or offline</span></div></div>
 
 <div class="card">
  <div class="card-head" style="margin:0"><h3 class="sec-title">Versions running now</h3>{% if newest %}<span class="aside">{{ newest_pct }}% on the newest</span>{% endif %}</div>

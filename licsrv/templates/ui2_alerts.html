@@ -9,10 +9,22 @@
 .feed li i{width:9px;height:9px;border-radius:50%;background:var(--bad);margin-top:7px} .feed li b{display:block;font-weight:600}
 .feed li span.s{display:block;font-size:13.5px;color:var(--muted)} .feed li small{color:var(--muted);white-space:nowrap}
 .watch li{grid-template-columns:minmax(0,1fr) auto}
+/* ---- Overview-style: compact, equal-height columns, scroll inside ---- */
+.page-head{margin-bottom:14px}
+#al-body{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:16px;align-items:stretch;max-height:max(480px,calc(100vh - 330px))}
+#al-body>.card{display:flex;flex-direction:column;min-height:0;margin-bottom:0;overflow:hidden}
+#al-body>.card>.al-list,#al-body>.card>.empty{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+#al-body>div{display:flex;flex-direction:column;gap:16px;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+#al-body>div>.card{margin-bottom:0;flex:none}
+.al-list li{padding:10px 0}
+#al-body>.card>.card-head{flex:none;margin:0 0 8px}
+.feed li{padding:10px 0}
+@media (max-width:1100px){ #al-body{max-height:none;grid-template-columns:1fr;grid-template-rows:none} #al-body>div{overflow:visible}}
 </style>
-<div class="page-head"><div><h1>Alerts</h1><p>What needs a look now, worked out from what the PCs report and from this server's own state. Updates by itself every 10 seconds: a problem fixed on the PC leaves this list.{% if admin.role == "supervisor" %} Only your teams' PCs.{% endif %}</p></div>
+<div class="page-head"><div><h1>Alerts</h1><p>What needs a look now, worked out from what the PCs report and from this server's own state. Updates itself every 10 seconds: a problem fixed on the PC leaves this list.{% if admin.role == "supervisor" %} Only your teams' PCs.{% endif %}</p></div>
 <div class="acts"><a class="btn alt" href="/alerts{{ '?tab=' ~ tab if tab != 'all' }}">Check again</a></div></div>{% endblock %}
 {% block body %}
+<div class="kpis g4"><div class="kpi k2"><span class="ic warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></span><div class="lbl">Needs a look</div><b>{{ counts["all"] }}</b><span class="n">right now</span></div><div class="kpi k2"><span class="ic off"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg></span><div class="lbl">Errors</div><b>{{ counts["bad"] }}</b><span class="n">fix first</span></div><div class="kpi k2"><span class="ic warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/></svg></span><div class="lbl">Checks</div><b>{{ counts["warn"] }}</b><span class="n">worth a look</span></div><div class="kpi k2"><span class="ic time"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><div class="lbl">Past 24 hours</div><b>{{ today | length }}</b><span class="n">errors reported</span></div></div>
 <div class="cols" id="al-body" data-live="10">
 <div class="card">
  <div class="card-head"><h3 class="sec-title">Now</h3>

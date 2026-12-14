@@ -12,14 +12,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import quote
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 
 from . import agent_api, billing, security, service, tokens
-from .config import settings
+from .config import call_form_enabled, settings
 from .db import SessionLocal
 from .models import AdminUser, AuditLog, CloudLink, Deployment, Device, License, Org, Payment, User
 
@@ -61,7 +61,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             org = db.get(Org, admin.org_id) if admin.org_id else None
             onprem = app.state.mode == "onprem"
             base = {"admin": admin, "csrf": csrf, "is_super": admin.org_id is None, "is_owner": admin.org_id is not None and admin.role == "owner",
-                    "my_org": org, "st": service.org_state(db, org) if org else None, "onprem": onprem,
+                    "my_org": org, "call_form_on": call_form_enabled(admin.org_id), "st": service.org_state(db, org) if org else None, "onprem": onprem,
                     "cloud": db.get(CloudLink, 1) if onprem else None}
             return templates.TemplateResponse(request, name, {**base, **ctx}, status_code=status)
         finally:
@@ -932,8 +932,10 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
 
     # ---- audit --------------------------------------------------------------------------------------------
     @app.get("/audit", response_class=HTMLResponse)
-    def audit_page(request: Request, q: str = "", by: str = "", kind: str = "", days: int = 7, p: int = 1, export: int = 0):
-        """Filters: q = person, agent or action; by = who did it; kind = a group of actions; days (0 = all); p = page of 100."""
+    def audit_page(request: Request, q: str = "", by: str = "", kind: str = "", days: int = 7, p: int = 1, export: int = 0,
+                   from_date: str = Query("", alias="from"), to_date: str = Query("", alias="to")):
+        """Filters: q = person, agent or action; by = who did it; kind = a group of actions; days (0 = all) or a from/to date range
+        (whole days in the site's time zone, both ends included) from the date picker; p = page of 100."""
         from .ui2 import auditlog
 
         s = need(request)
@@ -949,7 +951,15 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
             flt.append(AuditLog.admin_id == by)
         if kind in auditlog.KINDS:
             flt.append(auditlog.kind_filter(kind))
-        if days > 0:
+        custom = None
+        if from_date or to_date:  # whole days in the site's time zone, both ends included
+            from .ui2 import common
+
+            d0, d1, _, custom, _ = common.period(366, from_date, to_date)
+            if custom:
+                flt += [AuditLog.ts >= common.midnight(d0).astimezone(timezone.utc),
+                        AuditLog.ts < common.midnight(d1 + timedelta(days=1)).astimezone(timezone.utc)]
+        if custom is None and days > 0:
             flt.append(AuditLog.ts >= datetime.now(timezone.utc) - timedelta(days=days))
         if q.strip():
             flt.append(auditlog.search_filter(db, q[:100], admin.org_id))
@@ -977,7 +987,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         who = {a.id: a.email for a in db.scalars(select(AdminUser).where(AdminUser.id.in_(ids)))} if ids else {}
         staff = select(AdminUser) if admin.org_id is None else select(AdminUser).where(AdminUser.org_id == admin.org_id)
         people = db.scalars(staff.order_by(AdminUser.name, AdminUser.email).limit(500)).all()
-        f = {"q": q, "by": by, "kind": kind if kind in auditlog.KINDS else "", "days": days}
+        f = {"q": q, "by": by, "kind": kind if kind in auditlog.KINDS else "", "days": days, "custom": custom}
         return page(request, "audit.html", {"_s": s, "rows": rows, "who": who, "items": auditlog.describe(db, rows), "people": people,
                                             "kinds": {k: v[0] for k, v in auditlog.KINDS.items()}, "f": f, "pg": p, "more": more})
 

@@ -9,3 +9,8 @@ signing.key
 
 # old local test copies
 *.old-test-key-unused
+
+# local Admin Server runs and the demo seed (scripts/seed_demo.py)
+/data/
+/onprem.log
+/server.key

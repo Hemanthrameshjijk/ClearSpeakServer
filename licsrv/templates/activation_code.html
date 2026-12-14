@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Activation code - ClearSpeak{% endblock %}
-{% block body %}
+{% block body %}<a class="back" data-back-link href="/agents/add" style="display:inline-block;margin-bottom:8px;text-decoration:none">&larr; Back</a>
 <div class="card" style="max-width:720px">
 <div class="note ok"><span><b>Activation code for {{ user.name }}</b>. It is shown only now: copy it before leaving this page.</span></div>
 {% if same_name %}<div class="note warn"><span>{{ same_name }}</span></div>{% endif %}

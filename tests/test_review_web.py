@@ -37,7 +37,7 @@ def test_days_are_cut_at_midnight_in_the_site_time_zone(setup):
     uid = add_events(agent.dev, ("c1", "call.summary", ts, {"call_id": "after-midnight-call", "duration_s": 600}),
                      ("c0", "call.summary", ist_ms(today, 0, 0) - 60_000, {"call_id": "before-midnight-call", "duration_s": 600}))
     rep = owner.get("/reports?days=1").text
-    assert f"<td>{today.isoformat()}</td><td>1</td>" in rep, "today (IST) holds the 00:30 call only"
+    assert f'<td>{today.isoformat()}</td><td class="num">1</td>' in rep, "today (IST) holds the 00:30 call only"
     assert "days in UTC+05:30" in rep and ">Today<" in rep
     page = owner.get(f"/reports/person/{uid}?days=1").text
     assert "Days in UTC+05:30" in page and datetime(today.year, today.month, today.day).strftime("%a %d %b %Y") in page
@@ -104,9 +104,9 @@ def test_no_data_shows_a_dash_not_zero_and_preshift_says_no_check_run(setup):
         "nc": 100, "call_audio": 100, "spk_nc": 100, "spk_bvc": 0, "spk_studio": 0, "echo": 0, "shock": 0}}))
     rep = owner.get("/reports").text
     row = rep.split('id="rep-rows"')[1].split("</tr>")[0]
-    assert "No check run" in row and 'data-l="Hearing dose"><span class="muted">-</span>' in row, "no exposure event: '-', not 0%"
-    page = owner.get(f"/reports/person/{uid}").text
-    assert "Pre-shift checks: no check run." in page and "Hearing dose: none sent by the PC." in page
+    assert "No check run" in row, "no pre-shift check: said so, not 0%"
+    page = owner.get(f"/reports/person/{uid}").text  # the Cloud portal keeps the features card here (Technical is on-prem only)
+    assert "<em>Pre-shift checks</em> no check run" in page and "<em>Highest hearing dose</em> none sent by the PC" in page
     assert "Pre-shift checks passed: -" not in page
     feats = page.split("Speaker side (what")[1].split('id="periods"')[0]
     assert "Caller studio voice" not in feats.split("Not used")[0] and "Not used in this period: Caller background voices, Caller studio voice" in feats
@@ -132,8 +132,8 @@ def test_reports_count_errors_and_warnings_apart(setup):
     uid = add_events(agent.dev, ("e1", "error", now - 3000, {"kind": "crash", "message": "boom"}),
                      ("e2", "status.problem", now - 2000, {"state": "attention", "problem": "pre-shift check not done"}),
                      ("e3", "status.problem", now - 1000, {"state": "attention", "problem": "running, saving CPU"}))
-    rep = owner.get("/reports").text
-    assert '<span class="tag bad">1 error</span> <span class="tag warn">2 warnings</span>' in rep
+    page = owner.get(f"/reports/person/{uid}").text  # the Reports table has no Errors column (client feedback): counted here
+    assert "1 error, 2 warnings" in page
     head, row = owner.get("/reports?export=1").text.splitlines()[:2]
     assert head.split(",")[8:10] == ["errors", "warnings"] and row.split(",")[8:10] == ["1", "2"]
 

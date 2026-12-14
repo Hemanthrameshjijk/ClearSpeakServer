@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}{{ user.name }} - Technical - ClearSpeak{% endblock %}
+{% block head %}<a href="/technical" class="back" data-back-link style="display:inline-block;margin-bottom:8px;text-decoration:none">&larr; Back</a>
+<div class="page-head"><div><h1>{{ user.name }}</h1><p>Everything that happened on this person's PC, newest first.</p></div>
+<div class="acts"><form method="get" style="margin:0">{% if hk %}<input type="hidden" name="hk" value="{{ hk }}">{% endif %}{{ m.daterange("from", "to", custom["from"] if custom else "", custom["to"] if custom else "", days) }}</form>
+<a class="btn alt" href="/technical/{{ user.id }}/errors?{{ qr }}">Errors and warnings</a><a class="btn alt" href="/reports/person/{{ user.id }}?{{ qr }}">Calls report</a></div></div>{% endblock %}
+{% block body %}<style>
+.kpi-link{transition:border-color .15s,transform .15s}.kpi-link:hover{border-color:var(--primary);transform:translateY(-1px)}
+.hist{list-style:none;margin:0;padding:0 22px 8px}
+.hist li{display:grid;grid-template-columns:62px 12px minmax(0,1fr) auto;gap:10px;align-items:start;padding:9px 0;border-top:1px solid var(--line)}
+.hist li.hday{display:block;border-top:0;padding:16px 0 4px;font-weight:600;color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.03em}
+.hist time{color:var(--muted);font-size:13px;white-space:nowrap;padding-top:1px}
+.hist .dot{width:9px;height:9px;border-radius:50%;background:var(--line);margin-top:6px}
+.hist .dot.ok{background:var(--ok)} .hist .dot.bad{background:var(--bad)} .hist .dot.warn{background:var(--warn)}
+.hist .s{display:block;font-size:13.5px;color:var(--muted);word-break:break-word}
+.hist .chip{font-size:12px;white-space:nowrap}
+</style>
+{% include "_features_card.html" %}
+<div class="card flush" id="history">
+ <nav class="seg" aria-label="Show" style="margin:16px 22px 12px;flex-wrap:wrap"><a href="?{{ qr }}" class="{{ 'on' if not hk }}">All<b>{{ hist_all }}</b></a>{% for k, n in hist_counts.items() %}<a href="?{{ qr }}&amp;hk={{ k }}" class="{{ 'on' if hk == k }}">{{ hist_kinds[k] }}<b>{{ n }}</b></a>{% endfor %}</nav>
+{% if hist %}<ol class="hist">{% for x in hist %}{% if loop.first or x.day != loop.previtem.day %}<li class="hday">{{ x.day }}</li>{% endif %}
+ <li><time data-ms="{{ x.ts }}">{{ x.ts | ms_local_hm }}</time><span class="dot {{ x.level }}" aria-hidden="true"></span>
+ <div><b>{% if x.href %}<a href="{{ x.href }}">{{ x.title }}</a>{% else %}{{ x.title }}{% endif %}</b>{% if x.level in ("bad", "warn") %} <span class="tag {{ x.level }}">{{ "Error" if x.level == "bad" else "Warning" }}</span>{% elif x.level == "ok" and x.title.startswith("Fixed") %} <span class="tag ok">Fixed</span>{% endif %}{% if x.detail %}<span class="s">{{ x.detail }}</span>{% endif %}</div>
+ <span class="chip">{{ hist_kinds[x.kind] }}</span></li>{% endfor %}</ol>
+ {% if hist_total > hist | length %}<p style="padding:0 22px 16px;margin:0"><a class="btn alt sm" href="?{{ qr }}{{ '&hk=' ~ hk if hk }}&amp;hn={{ hn * 2 }}">Show more ({{ hist_total - hist | length }} older)</a></p>{% endif %}
+ <p class="muted small" style="padding:0 22px 14px;margin:0">Days and times in {{ zone }}.</p>
+{% else %}<p class="muted" style="padding:0 22px 18px;margin:0">Nothing {{ "of this kind " if hk }}in this period.</p>{% endif %}</div><script>document.querySelectorAll('time.local-t').forEach(function(t){var d=new Date(Number(t.dataset.ms));if(!isNaN(d))t.textContent=d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})})</script>{% endblock %}

@@ -1,53 +1,99 @@
-{% extends "base.html" %}{% block title %}Reports - ClearSpeak{% endblock %}
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block title %}Reports - ClearSpeak{% endblock %}
 {% block head %}<style>
 .kpi .up{color:var(--ok)} .kpi .down{color:var(--bad)}
 .bars .b span.v{font-size:13px;font-weight:600}
 .bars.many{gap:4px} .bars.many .b small{font-size:11px}
 .share{display:flex;align-items:center;gap:10px;min-width:150px} .share .pbar{width:100px;flex:none} .share span{font-size:14px;min-width:40px}
-.rep-tbl td{padding-top:14px;padding-bottom:14px}
-.bars .b.part i{opacity:.55}
+.bars .b.part .col i{opacity:.55}
 .rep-tbl .num{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:14px}
+.rep-tbl td{padding:9px 10px}
+/* ---- Overview-style: compact, two columns with equal height, scrolling inside cards ---- */
+.page-head{margin-bottom:14px}
+.rep-cols{grid-template-rows:minmax(0,1fr);max-height:420px;align-items:stretch;gap:16px;margin-bottom:16px}
+.rep-cols>div{min-height:0;display:flex;flex-direction:column}
+.rep-cols>div>.card{flex:1;margin-bottom:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.rep-cols .bars{flex:1;height:auto;min-height:170px}
+.rep-cols .perday>.tbl{flex:1;min-height:0;max-height:none}
+.card.flush th,.card.flush td{padding:8px 10px} .card.flush th:first-child,.card.flush td:first-child{padding-left:18px} .card.flush th:last-child,.card.flush td:last-child{padding-right:18px}
+td.num,th.num{text-align:right}
+@media (max-width:1200px){.rep-cols{max-height:none;grid-template-rows:none}}
+/* ---- bar chart: value on top, soft track + gridlines, gradient bars, today highlighted ---- */
+.rep-cols .bars,.bars{gap:14px;align-items:stretch;padding:6px 4px 0;position:relative}
+.bars .b{height:auto;gap:6px;justify-content:flex-start;align-items:stretch;text-align:center}
+.bars .b span.v{order:0;font-size:12.5px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
+.bars .b .col{order:1;flex:1;min-height:90px;display:flex;align-items:flex-end;justify-content:center;border-radius:10px;background:linear-gradient(180deg,transparent 0,transparent 24%,var(--line) 24%,var(--line) calc(24% + 1px),transparent calc(24% + 1px),transparent 49%,var(--line) 49%,var(--line) calc(49% + 1px),transparent calc(49% + 1px),transparent 74%,var(--line) 74%,var(--line) calc(74% + 1px),transparent calc(74% + 1px)),var(--soft)}
+.bars .b .col i{width:62%;max-width:44px;border-radius:8px 8px 2px 2px;min-height:3px;box-shadow:0 0 14px -2px color-mix(in srgb,var(--brand-a) 45%,transparent)}
+.bars .b:last-child .col i{background:linear-gradient(180deg,var(--brand-a),var(--brand-b))}
+.bars .b:not(:last-child) .col i{opacity:.8}
+.bars .b small{order:2;font-size:12px;font-weight:600;color:var(--muted)}
+.bars .b:last-child small{color:var(--primary)}
+.bars.many{gap:4px} .bars.many .b .col i{width:80%}
+/* custom range */
+.seg button{min-height:0;padding:7px 16px;border:0;border-radius:99px;background:none;color:var(--muted-strong);font-weight:500;font-size:14px;box-shadow:none}
+.seg button.on{background:var(--btn);color:#fff}
+.range-form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.range-form[hidden]{display:none}
+.range-form label{margin:0;font-size:13px;color:var(--muted-strong)}
+.range-form input[type=date]{min-height:38px}
+.rf-msg{font-size:13px;color:var(--muted)} .rf-msg.bad{color:var(--bad)}
+.range-form button[disabled]{opacity:.5;cursor:not-allowed}
+.rep-tbl th .help{display:inline-grid;place-items:center;width:16px;height:16px;margin-left:5px;border-radius:50%;border:1px solid var(--line-strong);font-size:11px;font-weight:700;color:var(--muted-strong);cursor:help;vertical-align:middle}
+.rep-tbl td.pre .muted{white-space:nowrap}
 </style>
 {% set qteam = (("&team=" ~ team) if team else "") ~ ("&short=1" if short else "") %}
-<div class="page-head"><div><h1>Reports</h1><p>From call summaries the PCs sent &middot; no call content</p></div>
+{% set qrange = ("from=" ~ custom["from"] ~ "&to=" ~ custom["to"]) if custom else ("days=" ~ days) %}
+<div class="page-head"><div><h1>Reports</h1><p>From call summaries the PCs sent &middot; no call content{% if custom %} &middot; <b id="range-now">{{ custom.start | day }} &ndash; {{ custom.end | day }}</b>{% endif %}</p></div>
 <div class="acts">
- <nav class="seg" aria-label="Period">{% for d, label in [(1, "Today"), (7, "7 days"), (30, "30 days"), (90, "90 days")] %}<a href="/reports?days={{ d }}{{ qteam }}" class="{{ 'on' if days == d }}">{{ label }}</a>{% endfor %}</nav>
- {% if teams %}<form method="get" action="/reports" style="margin:0"><input type="hidden" name="days" value="{{ days }}">{% if short %}<input type="hidden" name="short" value="1">{% endif %}<label style="margin:0"><span class="sr">Team</span>
+ {% if range_error %}<span class="rf-msg bad" role="alert">{{ range_error }}</span>{% endif %}
+ <form method="get" action="/reports" style="margin:0">{% if team %}<input type="hidden" name="team" value="{{ team }}">{% endif %}{% if short %}<input type="hidden" name="short" value="1">{% endif %}{{ m.daterange("from", "to", custom["from"] if custom else "", custom["to"] if custom else "", days) }}</form>
+ {% if teams %}<form method="get" action="/reports" style="margin:0">{% if custom %}<input type="hidden" name="from" value="{{ custom['from'] }}"><input type="hidden" name="to" value="{{ custom['to'] }}">{% else %}<input type="hidden" name="days" value="{{ days }}">{% endif %}{% if short %}<input type="hidden" name="short" value="1">{% endif %}<label style="margin:0"><span class="sr">Team</span>
   <select name="team" onchange="this.form.submit()"><option value="">All teams</option>{% for tid, n in teams.items() %}<option value="{{ tid }}" {{ "selected" if team == tid }}>{{ n }}</option>{% endfor %}</select></label><noscript><button class="alt">Show</button></noscript></form>{% endif %}
- <a class="btn alt" href="/reports?days={{ days }}{{ qteam }}&amp;export=1"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Export CSV</a>
-</div></div>{% endblock %}
-{% block body %}
+ <a class="btn alt" href="/reports?{{ qrange }}{{ qteam }}&amp;export=1"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Export CSV</a>
+</div></div>
+{% endblock %}
+{% block body %}{% set qrange = ("from=" ~ custom["from"] ~ "&to=" ~ custom["to"]) if custom else ("days=" ~ days) %}
 <div class="kpis">
- <div class="kpi"><span class="lbl"><i class="call"></i>Calls</span><b>{{ "{:,}".format(total.calls) }}</b>
+ <div class="kpi k2"><span class="ic call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></span><div class="lbl">Calls</div><b>{{ "{:,}".format(total.calls) }}</b>
   <span class="n">{% if total.change is not none %}<span class="{{ 'up' if total.change >= 0 else 'down' }}">{{ "&#9650;" | safe if total.change >= 0 else "&#9660;" | safe }} {{ total.change | abs }}%</span> on the {{ days }} day{{ "s" if days != 1 }} before{% elif total.before %}&ndash; too few calls in the {{ days }} day{{ "s" if days != 1 }} before to compare{% else %}{{ total.agents }} agent{{ "s" if total.agents != 1 }} with calls{% endif %}</span></div>
- <div class="kpi"><span class="lbl"><i class="ok"></i>Talk time</span>{% if total.minutes < 600 %}<b>{{ total.minutes }}<small> min</small></b>{% else %}<b>{{ "{:,}".format(total.talk_h) }}<small> h</small></b>{% endif %}<span class="n">avg {{ total.avg }} a call</span></div>
- <div class="kpi"><span class="lbl"><i class="call"></i>Accent on</span><b>{{ (total.accent ~ "%") if total.accent is not none else "-" }}</b><span class="n">of talk time</span></div>
- <div class="kpi"><span class="lbl"><i class="{{ 'ok' if total.preshift is none or total.preshift >= 90 else 'warn' }}"></i>Pre-shift passed</span><b>{{ (total.preshift ~ "%") if total.preshift is not none else "-" }}</b><span class="n">{{ ("of " ~ total.pre_all ~ " checks") if total.pre_all else "no checks sent" }}</span></div>
- <div class="kpi"><span class="lbl"><i class="{{ 'warn' if total.dose80 else 'off' }}"></i>Over 80% hearing dose</span><b>{{ total.dose80 }}</b><span class="n">agent{{ "s" if total.dose80 != 1 }} in this period</span></div>
+ <div class="kpi k2"><span class="ic ok"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><div class="lbl">Talk time</div>{% if total.minutes < 600 %}<b>{{ total.minutes }}<small> min</small></b>{% else %}<b>{{ "{:,}".format(total.talk_h) }}<small> h</small></b>{% endif %}<span class="n">avg {{ total.avg }} a call</span></div>
+ <div class="kpi k2"><span class="ic call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4M21 12h0"/></svg></span><div class="lbl">Accent on</div><b>{{ (total.accent ~ "%") if total.accent is not none else "-" }}</b><span class="n">of talk time</span></div>
+ <div class="kpi k2"><span class="ic {{ 'ok' if total.preshift is none or total.preshift >= 90 else 'warn' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span><div class="lbl" title="Quick microphone and sound checks agents run in ClearSpeak before starting work">Voice checks passed</div><b>{{ (total.preshift ~ "%") if total.preshift is not none else "-" }}</b><span class="n">{{ ("of " ~ total.pre_all ~ " checks") if total.pre_all else "no checks sent" }}</span></div>
 </div>
 
+{% if daily %}<div class="cols wide-side rep-cols">
+<div>
 <div class="card">
- <div class="card-head"><h3 class="sec-title">Calls per {{ "week" if weekly else "day" }}</h3><span class="muted small">{{ total.calls }} calls &middot; {{ total.hours }} h:mm talk time &middot; days in {{ zone }}{% if not weekly %} &middot; today so far{% endif %}</span></div>
- {% if total.calls %}<div class="bars{{ ' many' if chart | length > 16 }}">{% for d in chart %}<div class="b{{ ' part' if d.partial }}" title="{{ d.day }}: {{ d.calls }} calls{{ ' (so far)' if d.partial and not weekly }}{{ ' (part of the week)' if d.partial and weekly }}">{% if chart | length <= 16 %}<span class="v">{{ "{:,}".format(d.calls) }}</span>{% endif %}<i style="height:{{ d.h }}%"></i>{% if chart | length <= 16 or loop.first or loop.last or loop.index % 5 == 0 %}<small>{{ d.label }}</small>{% else %}<small>&nbsp;</small>{% endif %}</div>{% endfor %}</div>
+ <div class="card-head"><h3 class="sec-title">Calls per {{ "week" if weekly else "day" }}</h3><span class="muted small">{{ total.calls }} calls &middot; {{ total.hours }} h:mm talk time &middot; days in {{ zone }}{% if not weekly and not custom %} &middot; today so far{% endif %}</span></div>
+ {% if total.calls %}<div class="bars{{ ' many' if chart | length > 16 }}">{% for d in chart %}<div class="b{{ ' part' if d.partial }}" title="{{ d.day }}: {{ d.calls }} calls{{ ' (so far)' if d.partial and not weekly }}{{ ' (part of the week)' if d.partial and weekly }}">{% if chart | length <= 16 %}<span class="v">{{ "{:,}".format(d.calls) }}</span>{% endif %}<div class="col"><i style="height:{{ d.h }}%"></i></div>{% if chart | length <= 16 or loop.first or loop.last or loop.index % 5 == 0 %}<small>{{ d.label }}</small>{% else %}<small>&nbsp;</small>{% endif %}</div>{% endfor %}</div>
  {% else %}<p class="muted" style="margin:0">No calls in this period.</p>{% endif %}
 </div>
+</div>
+<div>
+<div class="card flush perday"><div class="card-head" style="padding:16px 18px 0;margin:0"><h3 class="sec-title">Per day</h3><span class="muted small">calls and talk minutes</span></div>
+ <div class="tbl"><table><thead><tr><th>Day</th><th class="num">Calls</th><th class="num">Talk minutes</th></tr></thead><tbody>
+ {% for d, c, mins in daily %}<tr><td>{{ d }}</td><td class="num">{{ c }}</td><td class="num">{{ mins }}</td></tr>{% endfor %}</tbody></table></div></div>
+</div>
+</div>{% else %}
+<div class="card">
+ <div class="card-head"><h3 class="sec-title">Calls per {{ "week" if weekly else "day" }}</h3><span class="muted small">{{ total.calls }} calls &middot; {{ total.hours }} h:mm talk time</span></div>
+ {% if total.calls %}<div class="bars{{ ' many' if chart | length > 16 }}">{% for d in chart %}<div class="b" title="{{ d.day }}: {{ d.calls }} calls">{% if chart | length <= 16 %}<span class="v">{{ "{:,}".format(d.calls) }}</span>{% endif %}<div class="col"><i style="height:{{ d.h }}%"></i></div>{% if chart | length <= 16 or loop.first or loop.last or loop.index % 5 == 0 %}<small>{{ d.label }}</small>{% else %}<small>&nbsp;</small>{% endif %}</div>{% endfor %}</div>
+ {% else %}<p class="muted" style="margin:0">No calls in this period.</p>{% endif %}
+</div>
+{% endif %}
 
 <div class="card flush">
  <div class="card-head" style="padding:18px 22px;margin:0"><h3 class="sec-title">Per agent</h3>
   {% if rows %}<label class="search" style="margin:0"><span class="sr">Find an agent</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input data-filter="#rep-rows" placeholder="Find an agent" autocomplete="off"></label>{% endif %}</div>
- {% if rows %}<div class="tbl"><table class="rep-tbl stack"><thead><tr><th>Agent</th><th>Calls</th><th>Talk (h:mm)</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Pre-shift passed</th><th>Max hearing dose</th><th>Errors / warnings</th></tr></thead>
+ {% if rows %}<div class="tbl"><table class="rep-tbl stack"><thead><tr><th>Agent</th><th>Calls</th><th>Talk (h:mm)</th><th>Noise</th><th>Background voices</th><th>Accent</th><th>Voice check before shift<span class="help" tabindex="0" role="img" aria-label="What is this?" title="A quick microphone and sound check the agent runs in ClearSpeak before starting work. It shows how many of those checks passed, for example Passed 5/5 means all five checks passed. A dash means no check was done in this period.">?</span></th></tr></thead>
  <tbody id="rep-rows">{% for r in rows %}<tr data-q="{{ (r.person ~ ' ' ~ r.team) | lower }}">
-  <td><div class="pcell"><span><a href="/reports/person/{{ r.uid }}?days={{ days }}"><b style="color:var(--primary)">{{ r.person }}</b></a><span>{{ r.team or "No team" }}</span></span></div></td>
+  <td><div class="pcell"><span><a href="/reports/person/{{ r.uid }}?{{ qrange }}{{ '&short=1' if short }}" title="Open {{ r.person }}'s information"><b>{{ r.person }}</b></a><span>{{ r.team or "No team" }}</span></span></div></td>
   <td data-l="Calls" class="num">{{ r.calls }}</td><td data-l="Talk" class="num">{{ r.hours }}</td>
   {% for k in ("nc", "bvc", "accent") %}<td data-l="{{ k | feature_short }}">{% if r[k] is none %}<span class="muted">-</span>{% else %}<div class="share"><span class="pbar{{ ' warn' if 0 < r[k] < 80 }}"><i style="width:{{ r[k] }}%"></i></span><span>{{ r[k] }}%</span></div>{% endif %}</td>{% endfor %}
-  <td data-l="Pre-shift">{% if r.pre_all %}{% if r.pre_ok == r.pre_all %}Passed {{ r.preshift }}{% else %}Missed {{ r.pre_all - r.pre_ok }} <span class="muted small">({{ r.preshift }})</span>{% endif %}{% else %}<span class="muted">No check run</span>{% endif %}</td>
-  <td data-l="Hearing dose">{% if r.dose is none %}<span class="muted">-</span>{% elif r.dose >= 100 %}<span class="tag bad">{{ r.dose }}%</span>{% elif r.dose >= 80 %}<span class="tag warn">{{ r.dose }}%</span>{% else %}{{ r.dose }}%{% endif %}</td>
-  <td data-l="Errors / warnings">{% if r.errors or r.warnings %}<a href="/reports/person/{{ r.uid }}?days={{ days }}#errors" title="See which errors and warnings, why, and how to fix them" style="text-decoration:none">{% if r.errors %}<span class="tag bad">{{ r.errors }} error{{ "s" if r.errors != 1 }}</span>{% endif %}{% if r.warnings %}{{ " " if r.errors }}<span class="tag warn">{{ r.warnings }} warning{{ "s" if r.warnings != 1 }}</span>{% endif %}</a>{% else %}0{% endif %}</td></tr>{% endfor %}</tbody></table></div>
-  <p class="muted small" style="padding:0 22px 12px;margin:0">"-" = no data from the PC for this. {% if short %}Calls under {{ total.short_s }} s are counted. <a href="/reports?days={{ days }}{{ ('&team=' ~ team) if team }}">Leave them out</a>{% elif total.shorts %}{{ total.shorts }} call{{ "s" if total.shorts != 1 }} under {{ total.short_s }} s (misdials) left out. <a href="/reports?days={{ days }}{{ ('&team=' ~ team) if team }}&amp;short=1">Show short calls</a>{% endif %}</p>
+  <td data-l="Voice check before shift" class="pre">{% if r.pre_all %}{% if r.pre_ok == r.pre_all %}Passed {{ r.preshift }}{% else %}Missed {{ r.pre_all - r.pre_ok }} <span class="muted small">({{ r.preshift }})</span>{% endif %}{% else %}<span class="muted">No check run</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  <p class="muted small" style="padding:0 22px 12px;margin:0">"-" = no data from the PC for this. {% if short %}Calls under {{ total.short_s }} s are counted. <a href="/reports?{{ qrange }}{{ ('&team=' ~ team) if team }}">Leave them out</a>{% elif total.shorts %}{{ total.shorts }} call{{ "s" if total.shorts != 1 }} under {{ total.short_s }} s (misdials) left out. <a href="/reports?{{ qrange }}{{ ('&team=' ~ team) if team }}&amp;short=1">Show short calls</a>{% endif %}</p>
   <p class="muted small" id="rep-rows-none" hidden style="padding:12px 22px">No agent with that name.</p>
- {% else %}<div class="empty"><b>No calls in this period</b>Reports fill in once ClearSpeak on agents' PCs sends its call summaries to this server.</div>{% endif %}
+ {% else %}<div class="empty"><b>No calls in this period{% if custom %} ({{ custom.start | day }} &ndash; {{ custom.end | day }}){% endif %}</b>Reports fill in once ClearSpeak on agents' PCs sends its call summaries to this server.</div>{% endif %}
 </div>
 
-{% if daily %}<details class="card"><summary style="cursor:pointer;font-weight:600">Per day (table)</summary><div class="tbl" style="margin-top:12px"><table><tr><th>Day</th><th>Calls</th><th>Talk minutes</th></tr>
-{% for d, c, mins in daily %}<tr><td>{{ d }}</td><td>{{ c }}</td><td>{{ mins }}</td></tr>{% endfor %}</table></div></details>{% endif %}
+
 {% endblock %}

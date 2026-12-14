@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     # Agent API v2: where uploaded logs, recordings and releases are kept, and how long data stays (days).
     data_dir: Path = Path("data")
     keep_events_days: int = 365
+    # Call form: off for every organisation unless a deployment switches it on (client feedback, page 5). LICSRV_CALL_FORM_ORGS is a
+    # comma-separated list of organisation ids that have it; LICSRV_SHOW_CALL_FORM=1 gives it to all (e.g. an Admin Server for one team).
+    show_call_form: bool = False
+    call_form_orgs: str = ""
     keep_perf_days: int = 30
     keep_logs_days: int = 30
     keep_recordings_days: int = 30
@@ -68,3 +72,11 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def call_form_enabled(org_id: str | None) -> bool:
+    """The one check for whether an organisation has the Call form (menu, pages, call page and the fill request). Fails closed:
+    no organisation, or one that is not listed, does not have it. Enabling it is configuration only; nothing is deleted."""
+    if not org_id:
+        return False
+    return settings.show_call_form or org_id in {x.strip() for x in settings.call_form_orgs.split(",") if x.strip()}

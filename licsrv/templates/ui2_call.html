@@ -29,19 +29,53 @@
 .missing{display:flex;gap:12px;align-items:flex-start;padding:4px 0}
 .missing svg{width:22px;height:22px;flex:none;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;margin-top:2px}
 .missing b{display:block}
+.chat{margin-top:16px;border:1px solid var(--line);border-radius:14px;background:var(--soft);display:flex;flex-direction:column;overflow:hidden}
+.chat-h{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--surface);flex-wrap:wrap}.chat-h .muted{margin-left:auto}
+.chat-log{display:flex;flex-direction:column;gap:8px;padding:14px;max-height:300px;overflow:auto;scrollbar-width:thin}
+.msg{display:flex;max-width:88%}.msg span{padding:9px 13px;border-radius:16px;font-size:14px;line-height:1.4;word-break:break-word}
+.msg.bot{align-self:flex-start}.msg.bot span{background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:4px}
+.msg.me{align-self:flex-end}.msg.me span{background:var(--primary);color:#fff;border-bottom-right-radius:4px}
+.msg.typing span{display:inline-flex;gap:4px;align-items:center}.msg.typing i{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:blink 1.2s infinite}.msg.typing i:nth-child(2){animation-delay:.2s}.msg.typing i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.chat-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 10px}.chip-q{all:unset;cursor:pointer;font-size:12.5px;padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--muted-strong)}.chip-q:hover{border-color:var(--primary);color:var(--primary)}
+.chat-in{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line);background:var(--surface)}.chat-in input[name=ask_label]{flex:1;border-radius:999px;padding:10px 16px}
+.chat-in .chat-where{flex:none;width:auto;border-radius:999px;padding:8px 12px;font-size:13px}
+.chat-in .send{width:42px;height:42px;border-radius:50%;padding:0;display:grid;place-items:center;flex:none}
+.acts button:disabled{opacity:.5;cursor:not-allowed}
+/* ---- Overview-style: compact; transcript (left) and about + form (right) share one height ---- */
+.page-head{margin-bottom:14px}
+.card.player-card,.page-head+.note+.card,.page-head~.card:first-of-type{padding:14px 18px}
+.play{width:46px;height:46px} .wave{height:52px}
+.pctl{margin-top:10px}
+.call-cols{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);max-height:max(520px,calc(100vh - 300px));align-items:stretch;gap:16px}
+.call-cols.with-side{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+.call-cols>.card{display:flex;flex-direction:column;margin-bottom:0;min-height:0;overflow:hidden}
+.call-cols .trx{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+.side-col{display:flex;flex-direction:column;gap:16px;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+.side-col>.card{margin-bottom:0;flex:none}
+.side-col .askrow{grid-template-columns:1fr}
+.trx li{padding:8px 12px}
+.about li{padding:10px 0}
+@media (max-width:1200px){.call-cols,.call-cols.with-side{max-height:none;grid-template-rows:none;grid-template-columns:1fr}.side-col{overflow:visible}}
 </style>
-<a class="back" href="/calls">&larr; Calls</a>
-<div class="page-head"><div><h1>Call by {{ person }}</h1>
-<p>{% if c.ts %}<time class="when" data-ms="{{ c.ts }}">{{ c.ts | ms_local }}</time>{% else %}Time not known{% endif %}{% if c.secs %} &middot; {{ c.secs // 60 }} min {{ c.secs % 60 }} s{% endif %}{% if team %} &middot; {{ team }}{% endif %}{% if c.apps %} &middot; {{ c.apps }}{% endif %}</p></div>
+<a class="back" data-back-link href="/calls">&larr; Back</a>
+<div class="page-head"><div><h1>Call by <a href="/reports/person/{{ c.user_id }}" title="Open {{ person }}'s information" style="color:inherit;-webkit-text-fill-color:currentColor;text-decoration:none">{{ person }}</a></h1>
+<p>{% if c.ts %}<time class="when" data-ms="{{ c.ts }}">{{ c.ts | ms_local }}</time>{% else %}Time not known{% endif %}{% if c.secs %} &middot; {{ c.secs // 60 }} min {{ c.secs % 60 }} s{% endif %}{% if team %} &middot; {{ team }}{% endif %}{% if c.apps %} &middot; {{ c.apps }}{% endif %}</p>
+{% if admin.role != "supervisor" %}<p class="muted small" style="margin-top:4px"><a href="/logs?tab=quality&amp;user={{ c.user_id }}" title="Technical details of this and other calls">System quality</a></p>{% endif %}</div>
 <div class="acts">
-{% if c.audio and "download" in rights and c.rec.fmt == "wav" %}<a class="btn alt" href="/recordings/{{ c.rec.id }}/audio?download=1&amp;mix=1" title="Both sides in both ears: for any player, one earbud or a phone"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download (both ears)</a>{% endif %}
-{% if c.audio and "download" in rights %}<a class="btn alt" href="/recordings/{{ c.rec.id }}/audio?download=1" title="As recorded: agent on the left, caller on the right"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download (agent left, caller right)</a>{% endif %}
-{% if c.rec and can_manage %}<form method="post" action="/recordings/{{ c.rec.id }}/hold" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>{{ "Remove legal hold" if c.hold else "Legal hold" }}</button></form>
-{% elif c.hold %}<span class="tag warn">Legal hold</span>{% endif %}
+{# Download Call: the complete conversation (both sides). WAV recordings use the existing "both sides mixed" file; other formats use the existing as-recorded file, which also holds both sides. The agent-left/caller-right option still exists in the backend and can be shown again with show_channel_download. #}
+{% if show_call_form and ((can_fill and pol_form_on) or (can_srv and srv_model)) %}<form method="post" action="/calls-form/fill" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}">{% if can_srv and srv_model %}<input type="hidden" name="where" value="server">{% endif %}<button class="alt" title="{{ 'Reads this call again on this server and refreshes the call insights.' if can_srv and srv_model else 'Asks the agent\'s PC to read this call again from its own copy (audio only calls too) and send the call insights here.' }}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>Read call again</button></form>{% endif %}
+{% if "download" in rights %}{% if c.audio %}<a class="btn alt" id="dl-call" href="/recordings/{{ c.rec.id }}/audio?download=1{{ '&mix=1' if c.rec.fmt == 'wav' }}" download title="Download the whole conversation: both the agent and the caller"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span>Download Call</span></a>
+{% elif c.uploading %}<button type="button" class="alt" disabled title="The recording is still arriving from the agent's PC. Try again in a minute."><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download Call</button>
+{% else %}<button type="button" class="alt" disabled title="There is no recording for this call, so there is nothing to download."><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download Call</button>{% endif %}{% endif %}
+{% set show_channel_download = false %}{% if show_channel_download and c.audio and "download" in rights %}<a class="btn alt" href="/recordings/{{ c.rec.id }}/audio?download=1" title="As recorded: agent on the left, caller on the right">Download (agent left, caller right)</a>{% endif %}
+{% if c.rec and can_manage %}<form method="post" action="/recordings/{{ c.rec.id }}/hold" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt" title="{{ 'Legal hold is on: this recording is kept and cannot be deleted. Press to remove the hold.' if c.hold else 'Protect this call recording from deletion. While it is on hold it is kept past the normal retention period and cannot be deleted. You can remove the hold at any time.' }}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>{{ "Remove legal hold" if c.hold else "Legal hold" }}</button></form>
+{% elif c.hold %}<span class="tag warn" title="This recording is protected from deletion.">Legal hold</span>{% endif %}
 {% if c.rec and can_delete and not c.hold %}<form method="post" action="/recordings/{{ c.rec.id }}/delete" class="inline" onsubmit="return confirm('Delete this recording for good? The summary and transcript stay.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt" style="color:var(--bad);border-color:var(--bad-bg)">Delete</button></form>{% endif %}
 </div></div>{% endblock %}
 {% block body %}
 {% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad">{{ error }}</div>{% endif %}
+{% if c.hold %}<div class="note warn" role="status"><span><b>Legal hold is on.</b> This recording is protected: it is kept past the normal retention period and cannot be deleted until the hold is removed.</span></div>{% endif %}
 
 <div class="card">
 {% if c.audio and "listen" in rights %}
@@ -74,34 +108,8 @@
 {% endif %}
 </div>
 
-<div class="card cform">
- <div class="card-head"><h3 class="sec-title">Call form</h3>
-  <span class="aside">{% if form %}{% if form.reviewed %}<span class="tag ok">Checked by the agent</span>{% elif form.status == "done" %}<span class="tag">Filled on {{ "this server" if form.source == "server" else "the PC" }}{% if form.model %} &middot; {{ form.model }}{% endif %}</span>{% elif form.status == "review" %}<span class="tag warn">Needs checking: part of the model's reply could not be read</span>{% elif form.status == "failed" and form.source == "server" %}<span class="tag warn">This server could not read it</span>{% else %}<span class="tag warn">Partial: phone, email, ZIP and state only</span>{% endif %}{% endif %}
-  {% if running %}<span class="tag">Reading on this server&hellip; {{ running.secs }} s</span><script>setTimeout(function(){location.replace(location.pathname)},5000)</script>{% elif can_srv and srv_model %}<form method="post" action="/calls-form/fill" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="where" value="server"><button class="alt sm" title="This server's own model reads the transcript stored here (masked numbers stay masked) and fills the form now. Nothing leaves the server.">Fill on this server</button></form>{% endif %}
-  {% if can_fill and pol_form_on %}<form method="post" action="/calls-form/fill" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}"><button class="{{ 'alt ' if form }}sm" title="The agent's PC fills it with its own model, on the full transcript, between calls, and sends it here. With the newest questions of the Call form page.">{{ "Fill again on the PC" if form else "Fill the form on the agent's PC" }}</button></form>{% endif %}</span></div>
- {% if (can_fill and pol_form_on) or (can_srv and srv_model) %}
- <details class="ask"{{ " open" if not form }}><summary>Ask about this call</summary>
-  <form method="post" action="/calls-form/fill"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}">
-  <p class="muted small" style="margin:6px 0 10px">Ask anything about this recording: the answers come with the form. For example "Was the claim number given?" as One of a list with yes, no, or "Why was the caller upset?" as Text.{% if can_srv and srv_model %} <b>On this server</b>: answered now from the transcript stored here (card and phone numbers are masked there).{% endif %}{% if can_fill and pol_form_on %} <b>On the agent's PC</b>: from the full call, between calls, in a few minutes.{% endif %}</p>
-  {% for i in range(3) %}<div class="askrow">
-   <input name="ask_label" maxlength="80" placeholder="{{ ['Was the claim number given?', 'What was the reference number?', 'Another question'][i] }}" aria-label="Question {{ i + 1 }}">
-   <select name="ask_type" aria-label="Answer type {{ i + 1 }}">{% for t, tl in types.items() %}<option value="{{ t }}" {{ "selected" if (i == 0 and t == "choice") or (i > 0 and t == "text") }}>{{ tl }}</option>{% endfor %}</select>
-   <input name="ask_options" placeholder="{{ 'yes, no' if i == 0 else 'Answers to pick from (list types)' }}" value="{{ 'yes, no' if i == 0 else '' }}" aria-label="Answers to pick from {{ i + 1 }}">
-   <input name="ask_description" maxlength="300" placeholder="What to look for (optional)" aria-label="What to look for {{ i + 1 }}">
-  </div>{% endfor %}
-  {% if can_srv and srv_model %}<button class="sm" name="where" value="server" style="margin-top:8px"{{ " disabled" if running }}>Ask on this server</button>{% endif %}
-  {% if can_fill and pol_form_on %}<button class="{{ 'alt ' if can_srv and srv_model }}sm" name="where" value="pc" style="margin-top:8px">Ask on the agent's PC</button>{% endif %}
-  </form>
- </details>
- {% endif %}
- {% if can_srv and not srv_model %}<p class="muted small" style="margin:0 0 10px">This server can also read calls and answer questions itself: copy the form_model folder (llama-server.exe and the .gguf, about 1.5 GB) to {{ model_dir }} on this server. No restart needed.</p>{% endif %}
- {% if form %}
- <dl class="formrows">{% for r in form.rows %}<dt>{{ r.label }}</dt><dd>{% if r.value %}{{ r.value }}{% else %}<span class="muted">Not said</span>{% endif %}</dd>{% endfor %}</dl>
- {% if form.error and not form.reviewed %}<p class="muted small" style="margin:8px 0 0">{{ form.error }}</p>{% endif %}{% if form.note %}<p class="small" style="margin:8px 0 0;color:var(--warn,#b26b00)">{{ form.note }}</p>{% endif %}
- {% else %}<p class="muted" style="margin:0">{% if not pol_form_on %}The call form is switched off in this person's policy.{% elif running %}Reading this call on this server. The answers appear here when done.{% elif not pol_form and not (can_srv and srv_model) %}No form here yet: "Send call forms to this server" is off in this person's policy (Policies &gt; Recording). The agent still sees the form on the PC.{% elif can_srv and srv_model %}No form for this call yet. Click "Fill on this server" to fill it now from the transcript stored here{% if can_fill %}, or "Fill the form on the agent's PC" for the full call (in a few minutes){% endif %}.{% elif can_fill %}No form for this call yet. Click "Fill the form on the agent's PC": the PC fills it from its own copy of the call and sends it here, in a few minutes.{% else %}No form for this call yet.{% endif %}</p>{% endif %}
-</div>
-
-<div class="cols wide-side">
+{# Call form is deferred to the next release (client feedback, page 2). Nothing is deleted: set LICSRV_SHOW_CALL_FORM=1 (settings.show_call_form) to show it again. #}
+<div class="call-cols{{ ' with-side' if show_call_form }}">
 <div class="card">
  <div class="card-head"><h3 class="sec-title">Transcript</h3>
  {% if segs %}<label class="search" style="margin:0"><span class="sr">Find in this call</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="find" placeholder="Find in this call" value="{{ q }}" autocomplete="off"></label>{% endif %}</div>
@@ -114,30 +122,41 @@
  </div>{% endif %}
  {% if segs %}<ol class="trx" id="trx">{% for g in segs %}<li{% if g.play is not none %} data-t="{{ g.play }}"{% else %} class="other-part" style="opacity:.65;cursor:default" title="From another recording file of this call"{% endif %}><span class="at">{{ g.at | mmss }}</span><span class="tag who-tag {{ 'call' if g.speaker == 'agent' else 'caller' }}">{{ "Agent" if g.speaker == "agent" else "Caller" }}</span>
   <span class="tx">{% for p in g.parts %}{{ p }}{% if not loop.last %}<span class="mk">masked</span>{% endif %}{% endfor %}</span></li>{% endfor %}</ol>
-  <p class="muted small" id="nofind" hidden style="padding:8px 12px">No line has those words.</p>
+  <p class="muted small" id="nofind" hidden style="padding:8px 12px">No lines contain those words.</p>
   <p class="muted small" style="margin:12px 12px 0">Card numbers, phone numbers and similar are masked on this server before the transcript is stored.</p>
  {% else %}<div class="missing"><svg viewBox="0 0 24 24"><path d="M5 5h14v10H9l-4 4z"/><path d="M3 3l18 18"/></svg><div><b>No transcript for this call</b>
   <span class="muted">{% if not pol_tr %}Sending transcripts to this server is off in this person's policy.{% elif c.t %}The PC sent an empty transcript (no speech was recognised).{% else %}This person's policy sends transcripts, but none arrived for this call. Transcription on the PC may have been off.{% endif %}</span></div></div>{% endif %}
 </div>
 
-<div class="card">
- <h3 class="sec-title" style="margin-bottom:10px">About this call</h3>
- <ul class="about">
-  <li><span class="pcell"><span class="avatar">{{ pinit }}</span><span><b>{{ person }}</b><span>{{ team or "No team" }}{% if pc %} &middot; PC {{ pc }}&hellip;{% endif %}</span></span></span><a class="v small" href="/reports/person/{{ c.user_id }}">Report</a></li>
-  {% if c.summary %}
-  <li><span><b>Noise removal</b></span><span class="v">{{ c.f.nc | round | int }}% of the call</span></li>
-  <li><span><b>Background voices</b></span><span class="v">{{ c.f.bvc | round | int }}% of the call</span></li>
-  <li><span><b>Accent</b>{% if c.voice %}<small>{{ c.voice }}</small>{% endif %}</span><span class="v">{{ c.f.accent | round | int }}% of the call</span></li>
-  {% endif %}
-  {% if quality.latency_p95_ms is defined %}<li><span><b>Added delay (95%)</b></span><span class="v">{{ quality.latency_p95_ms }} ms</span></li>{% endif %}
-  {% if quality.dropouts is defined %}<li><span><b>Audio dropouts</b></span><span class="v">{{ quality.dropouts }}</span></li>{% endif %}
-  {% if quality.clipping_pct is defined %}<li><span><b>Clipping</b></span><span class="v">{{ quality.clipping_pct }}%</span></li>{% endif %}
-  {% if c.mic %}<li><span><b>Microphone</b></span><span class="v small" style="white-space:normal">{{ c.mic }}</span></li>{% endif %}
-  {% if not c.summary %}<li><span class="muted">The PC has not sent this call's summary (features used, call app) yet.</span></li>{% endif %}
-  <li><span><b>Recording</b></span><span class="v">{% if c.audio %}<span class="chip feat">Audio</span>{% elif c.uploading %}<span class="tag warn">Arriving</span>{% else %}<span class="muted">None</span>{% endif %}{% if c.hold %} <span class="tag warn">Legal hold</span>{% endif %}</span></li>
-  <li><span><b>Transcript</b></span><span class="v">{% if c.has_t %}<span class="chip feat">{{ segs | length }} lines</span>{% else %}<span class="muted">None</span>{% endif %}</span></li>
- </ul>
+{% if show_call_form %}<div class="side-col">
+<div class="card cform" id="insights">
+ <div class="card-head"><h3 class="sec-title">Call insights</h3>
+  <span class="aside">{% if form %}{% if form.reviewed %}<span class="tag ok">Checked by the agent</span>{% elif form.status == "done" %}<span class="tag">Read on {{ "this server" if form.source == "server" else "the PC" }}{% if form.model %} &middot; {{ form.model }}{% endif %}</span>{% elif form.status == "review" %}<span class="tag warn">Needs checking: part of the model's reply could not be read</span>{% elif form.status == "failed" and form.source == "server" %}<span class="tag warn">This server could not read it</span>{% else %}<span class="tag warn">Partial: phone, email, ZIP and state only</span>{% endif %}{% endif %}
+  {% if running %}<span class="tag" data-running="1">Reading on this server&hellip; {{ running.secs }} s</span>{% elif can_srv and srv_model %}<form method="post" action="/calls-form/fill" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="where" value="server"><button class="alt sm" title="This server's own model reads the transcript stored here (masked numbers stay masked) and refreshes the insights now. Nothing leaves the server.">{{ "Read again on this server" if form else "Read on this server" }}</button></form>{% endif %}
+  {% if can_fill and pol_form_on %}<form method="post" action="/calls-form/fill" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}"><button class="alt sm" title="The agent's PC reads the full call again, between calls, and sends the result here.">{{ "Read again on the PC" if form else "Read on the agent's PC" }}</button></form>{% endif %}</span></div>
+ {% if form %}{% set plain = form.rows | rejectattr("asked") | list %}
+ {% if plain %}<dl class="formrows">{% for r in plain %}<dt>{{ r.label }}</dt><dd>{% if r.value %}{{ r.value }}{% else %}<span class="muted">Not said</span>{% endif %}</dd>{% endfor %}</dl>{% endif %}
+ {% if form.error and not form.reviewed %}<p class="muted small" style="margin:8px 0 0">{{ form.error }}</p>{% endif %}{% if form.note %}<p class="small" style="margin:8px 0 0;color:var(--warn,#b26b00)">{{ form.note }}</p>{% endif %}
+ {% else %}<p class="muted" style="margin:0 0 4px">{% if not pol_form_on %}Call insights are switched off in this person's policy.{% elif running %}Reading this call on this server. The answers appear here when done.{% elif not pol_form and not (can_srv and srv_model) %}Nothing here yet: "Send call insights to this server" is off in this person's policy (Policies &gt; Recording). The agent still sees it on the PC.{% elif can_srv and srv_model %}Nothing here yet. Press "Read on this server" to read the call now{% if can_fill %}, or "Read on the agent's PC" for the full call (in a few minutes){% endif %}.{% elif can_fill %}Nothing here yet. Press "Read on the agent's PC": it reads its own copy of the call and sends the result here, in a few minutes.{% else %}Nothing here yet.{% endif %}</p>{% endif %}
+
+ {% if (can_fill and pol_form_on) or (can_srv and srv_model) %}
+ <div class="chat" id="chat" data-where="{{ 'server' if can_srv and srv_model else 'pc' }}">
+  <div class="chat-h"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14v10H9l-4 4z"/></svg><b>Ask about this call</b><span class="muted small">{% if can_srv and srv_model and can_fill and pol_form_on %}on this server now, or by the agent's PC in a few minutes{% elif can_srv and srv_model %}answered on this server from the stored transcript{% else %}answered by the agent's PC, in a few minutes{% endif %}</span></div>
+  <div class="chat-log" id="chat-log" aria-live="polite">
+   {% set asked = form.rows | selectattr("asked") | list if form else [] %}
+   <div class="msg bot"><span>Hi! Ask me anything about this call, for example &ldquo;Was the claim number given?&rdquo; or &ldquo;Why was the caller upset?&rdquo;.</span></div>
+   {% for r in asked %}<div class="msg me"><span>{{ r.label }}</span></div><div class="msg bot"><span>{% if r.value %}{{ r.value }}{% else %}I could not find that in this call.{% endif %}</span></div>{% endfor %}
+   {% if running %}<div class="msg bot typing" data-running="1"><span><i></i><i></i><i></i></span></div>{% endif %}
+  </div>
+  <div class="chat-chips">{% for t in ["Why did the caller call?", "Was the caller upset?", "Was anything promised?"] %}<button type="button" class="chip-q">{{ t }}</button>{% endfor %}</div>
+  <form method="post" action="/calls-form/fill" class="chat-in" id="chat-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}">{% if can_srv and srv_model and can_fill and pol_form_on %}<select name="where" class="chat-where" aria-label="Who answers" title="This server answers now from the transcript stored here; the agent's PC answers from the full call, in a few minutes"><option value="server">This server</option><option value="pc">Agent's PC</option></select>{% else %}<input type="hidden" name="where" value="{{ 'server' if can_srv and srv_model else 'pc' }}">{% endif %}<input type="hidden" name="ask_type" value="text"><input type="hidden" name="ask_options" value=""><input type="hidden" name="ask_description" value="">
+   <input name="ask_label" id="chat-q" maxlength="80" placeholder="Ask a question about this call&hellip;" autocomplete="off" aria-label="Your question" required><button class="send" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></form>
+ </div>
+ {% endif %}
+ {% if can_srv and not srv_model %}<p class="muted small" style="margin:12px 0 0">This server can also read calls and answer questions itself: copy the form_model folder (llama-server.exe and the .gguf, about 1.5 GB) to {{ model_dir }} on this server. No restart needed.</p>{% endif %}
 </div>
+</div>
+{% endif %}
 </div>
 <script>
 (function () {
@@ -224,4 +243,44 @@
     };
   });
 })();
-</script>{% endblock %}
+</script>
+{% if show_call_form %}<script>
+/* Ask about this call: chat-style. Sends the question without leaving the page, shows it at once with typing dots, and swaps in the answer when it arrives. */
+(function () {
+  var f = document.getElementById('chat-form'); if (!f) return;
+  var log = document.getElementById('chat-log'), q = document.getElementById('chat-q'), server = f.where.value === 'server';
+  function bubble(cls, text) { var d = document.createElement('div'); d.className = 'msg ' + cls; var s = document.createElement('span'); if (text === null) { s.innerHTML = '<i></i><i></i><i></i>'; d.classList.add('typing'); } else s.textContent = text; d.appendChild(s); log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
+  log.scrollTop = log.scrollHeight;
+  document.querySelectorAll('.chip-q').forEach(function (b) { b.addEventListener('click', function () { q.value = b.textContent; q.focus(); }); });
+  function poll(before, tries) {
+    fetch(location.pathname, { credentials: 'same-origin' }).then(function (r) { return r.text(); }).then(function (t) {
+      var doc = new DOMParser().parseFromString(t, 'text/html'), nl = doc.getElementById('chat-log'), ni = doc.getElementById('insights');
+      var done = nl && nl.querySelectorAll('.msg.bot:not(.typing)').length > before && !doc.querySelector('[data-running]');
+      if (done) { log.innerHTML = nl.innerHTML; var cur = document.getElementById('insights'); if (cur && ni) cur.querySelector('.card-head').innerHTML = ni.querySelector('.card-head').innerHTML; log.scrollTop = log.scrollHeight; f.querySelector('.send').disabled = false; return; }
+      if (tries > 0) setTimeout(function () { poll(before, tries - 1); }, server ? 2500 : 10000);
+      else { var ty = log.querySelector('.typing'); if (ty) ty.remove(); bubble('bot', 'Still working on it. Refresh this page in a minute.'); f.querySelector('.send').disabled = false; }
+    }).catch(function () { setTimeout(function () { poll(before, tries - 1); }, 5000); });
+  }
+  f.addEventListener('submit', function (e) {
+    e.preventDefault(); var text = q.value.trim(); if (!text) return; server = f.where.value === 'server';
+    var before = log.querySelectorAll('.msg.bot:not(.typing)').length, body = new URLSearchParams(new FormData(f));
+    bubble('me', text); q.value = ''; f.querySelector('.send').disabled = true;
+    var ty = bubble('bot', null);
+    if (!server) { ty.remove(); bubble('bot', "Sent to the agent's PC. The answer shows up here in a few minutes."); ty = bubble('bot', null); }
+    fetch(f.action, { method: 'POST', body: body, credentials: 'same-origin' }).then(function () { poll(before, server ? 120 : 90); });
+  });
+})();
+</script>
+{% endif %}
+{% if c.audio and "download" in rights %}<script>
+/* Download Call: say it is working, and ignore a second click while the first is still starting. */
+(function () {
+  var d = document.getElementById('dl-call'); if (!d) return;
+  var label = d.querySelector('span'), busy = false;
+  d.addEventListener('click', function (e) {
+    if (busy) { e.preventDefault(); return; }
+    busy = true; d.setAttribute('aria-busy', 'true'); if (label) label.textContent = 'Preparing download...';
+    setTimeout(function () { busy = false; d.removeAttribute('aria-busy'); if (label) label.textContent = 'Download Call'; }, 4000);
+  });
+})();
+</script>{% endif %}{% endblock %}

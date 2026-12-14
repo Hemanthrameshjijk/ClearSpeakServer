@@ -13,6 +13,7 @@ that id and every token must carry it."""
 from __future__ import annotations
 
 import json
+import logging
 import platform
 import socket
 import threading
@@ -286,7 +287,10 @@ def _post(url: str, body: bytes, headers: dict | None = None) -> dict:
             detail = ""
         raise LinkError(detail or f"ClearSpeak Cloud answered {e.code}.") from None
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise LinkError(f"Cannot reach ClearSpeak Cloud at {url}: {getattr(e, 'reason', e)}") from None
+        # The technical reason goes to the server log; the person reading the portal gets a sentence they can act on.
+        logging.getLogger("licsrv.link").warning("Cannot reach ClearSpeak Cloud at %s: %s", url, getattr(e, "reason", e))
+        raise LinkError("ClearSpeak Cloud could not be reached. Check that this server is connected to the internet "
+                        "and that the Cloud address is correct. The server keeps working with its current certificate.") from None
 
 
 def _cloud(link: CloudLink) -> str:

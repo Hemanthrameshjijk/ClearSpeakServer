@@ -20,6 +20,15 @@
 .manage-sec{padding:16px 0;border-top:1px solid var(--line)} .manage-sec:first-child{border-top:0;padding-top:0}
 .manage-sec h3{margin:0 0 8px}
 .ptbl td{vertical-align:middle}
+.page-head{margin-bottom:14px}
+.tcards{gap:14px;margin-bottom:14px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.tcard{padding:14px 16px;gap:10px;border-radius:16px}
+.tcard .top b{font-size:16px}
+.tcard .sups{min-height:32px} .tcard .sups .avatar{width:32px;height:32px;font-size:12px}
+.card{border-radius:16px;margin-bottom:14px}
+.signins>li{padding:9px 0;gap:14px}
+.signins .pcell .avatar{width:34px;height:34px;font-size:12px}
+.signins-card .signins{max-height:max(260px,calc(100vh - 560px));overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent;padding-right:6px}
 </style>
 {%- set signin = staff | selectattr("active") | list -%}
 <div class="page-head"><div><h1>Admins and teams</h1><p>{{ teams | length }} team{{ "s" if teams | length != 1 }} · {{ signin | length }} {{ "person" if signin | length == 1 else "people" }} can sign in here</p></div>
@@ -27,6 +36,7 @@
 <button type="button" data-open="#invite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>{{ "Invite admin" if is_owner else "Invite supervisor or auditor" }}</button></div></div>{% endblock %}
 {% block body %}
 {% if msg %}<div class="note ok" role="status">{{ msg }}</div>{% endif %}{% if error and not invite %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+{%- set signin_n = staff | selectattr("active") | list | length -%}<div class="kpis g4"><div class="kpi k2"><span class="ic call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></span><div class="lbl">Teams</div><b>{{ teams | length }}</b><span class="n">with their own rules or the organisation's</span></div><div class="kpi k2"><span class="ic ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span><div class="lbl">Can sign in</div><b>{{ signin_n }}</b><span class="n">admins, supervisors, auditors</span></div><div class="kpi k2"><span class="ic time"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span><div class="lbl">Agents</div><b>{{ people | length }}</b><span class="n">in this organisation</span></div><div class="kpi k2"><span class="ic warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/></svg></span><div class="lbl">Without a team</div><b>{{ no_team or 0 }}</b><span class="n">get the organisation's rules</span></div></div>
 
 {% if teams %}<div class="tcards">
 {% for t in teams %}{% set sups = staff | selectattr("role", "equalto", "supervisor") | list %}
@@ -40,7 +50,7 @@
 {% endfor %}</div>
 {% else %}<div class="card"><div class="empty"><b>No teams yet</b>Put agents in teams so policies, supervisors and reports can follow them.<p style="margin-top:12px"><button type="button" data-open="#new-team">New team</button></p></div></div>{% endif %}
 
-<div class="card"><div class="card-head"><h3 class="sec-title">Who can sign in</h3><span class="aside">Supervisors see only their teams</span></div>
+<div class="card signins-card"><div class="card-head"><h3 class="sec-title">Who can sign in</h3><span class="aside">Supervisors see only their teams</span></div>
 <ul class="signins">
 {% for a in staff %}{% set sc = scopes[a.id] %}
  <li class="{{ 'off' if not a.active }}"><div class="pcell"><span class="avatar">{{ ini(a.name or a.email) }}</span><div><b>{{ a.name or a.email }}{% if a.id == admin.id %} <span class="chip">You</span>{% endif %}</b><span>{{ a.email }}</span></div></div>
@@ -97,7 +107,7 @@
   {% if is_owner and a.id != admin.id %}
   <div class="manage-sec"><h3 class="sec-title">Password</h3><p class="muted small">Makes a new temporary password to send them. Their old password stops working.</p>
    <form method="post" action="/team/{{ a.id }}/reset" onsubmit="return confirm({{ ('Make a new temporary password for ' ~ a.email ~ '? Their old password stops working.') | tojson | forceescape }})"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt">Reset password</button></form></div>
-  {% if a.role != "owner" %}<div class="manage-sec"><h3 class="sec-title">Sign-in</h3><p class="muted small">{{ "A switched-off sign-in cannot sign in; they are signed out at once." if a.active else "Switched off. Switch on to let them sign in again." }}</p>
+  {% if a.role != "owner" %}<div class="manage-sec"><h3 class="sec-title">Sign-in</h3><p class="muted small">{{ "A switched-off sign-in cannot be used, and the person is signed out at once." if a.active else "Switched off. Switch on to let them sign in again." }}</p>
    <form method="post" action="/team/{{ a.id }}/toggle"{% if a.active %} onsubmit="return confirm({{ ('Switch off ' ~ a.email ~ '? They can no longer sign in.') | tojson | forceescape }})"{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}"><button class="{{ 'danger-alt' if a.active else 'alt' }}">{{ "Switch off" if a.active else "Switch on" }}</button></form></div>{% endif %}
   {% elif not is_owner and a.id != admin.id %}<div class="manage-sec"><p class="muted small">Only the owner resets passwords and switches sign-ins off.</p></div>{% endif %}
  </div>

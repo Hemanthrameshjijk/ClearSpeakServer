@@ -1,7 +1,10 @@
 """The call form: questions the admin sets for the whole organisation or a team, checked, kept by the Policies page,
 and sent to the PCs inside the signed policy (a team's form beats the organisation's)."""
 
+import pytest
+
 from licsrv.agent2 import policy as pol
+from licsrv.config import settings
 from licsrv.agent2.models import Team, UserTeam
 from licsrv.db import SessionLocal
 from licsrv.models import Device
@@ -10,6 +13,12 @@ from test_policy_transcript_recording import level, signed
 from test_ui2_calls import key, seed, srv  # noqa: F401  (srv is a fixture)
 from test_agent2_web import web
 from licsrv.agent2.models import AgentCommand, AgentEvent, AgentFile
+
+
+@pytest.fixture(autouse=True)
+def _call_form_shown(monkeypatch):
+    """The Call form is held back on the call page by default (next version); these tests cover it for when it is switched on."""
+    monkeypatch.setattr(settings, "show_call_form", True)
 
 
 def test_clean_form_keeps_valid_questions_only():
@@ -42,7 +51,7 @@ def test_the_organisation_form_reaches_the_pc_signed(setup):
     world, agent, owner = setup
     org = world["org_a"]
     page = owner.get("/call-form").text
-    assert "Call form" in page and "Reason for the call" in page, "the built-in form is the starting point"
+    assert "Call insights" in page and "Reason for the call" in page, "the built-in form is the starting point"
     assert "Start from the CRM form" in page and "Sale disposition" in page, "the CRM preset is offered"
     r = owner.post("/call-form", data=_form(owner, mode="on"), follow_redirects=False)
     assert r.status_code == 303 and "Saved%202%20questions" in r.headers["location"]
@@ -97,12 +106,12 @@ def test_the_call_page_shows_the_pc_form_and_asks_the_pc_to_fill_it(srv, tmp_pat
     owner = web(srv, "a@example.com")
     k = key(priya, "call-1")
     page = owner.get(f"/calls/{k}").text
-    assert "Call form" in page and "Send call forms to this server" in page, "off by default: says where to switch it on"
+    assert "Call insights" in page and "Send call insights to this server" in page, "off by default: says where to switch it on"
     with SessionLocal() as db:
         pol.save(db, org, "org", org, {"settings": {"form_upload": True}}, None)
         db.commit()
     page = owner.get(f"/calls/{k}").text
-    assert "Fill the form on the agent" in page
+    assert "Read on the agent" in page
     r = owner.post("/calls-form/fill", data={"csrf": csrf(owner, f"/calls/{k}"), "key": k}, follow_redirects=False)
     assert "Asked%20the%20agent" in r.headers["location"]
     with SessionLocal() as db:
@@ -115,7 +124,7 @@ def test_the_call_page_shows_the_pc_form_and_asks_the_pc_to_fill_it(srv, tmp_pat
                                 "fields": {"cb": "5635134659", "svc": ["tv", "internet"]}}))
         db.commit()
     page = owner.get(f"/calls/{k}").text
-    assert "5635134659" in page and "tv, internet" in page and "Filled on the PC" in page and "Fill again on the PC" in page
+    assert "5635134659" in page and "tv, internet" in page and "Read on the PC" in page and ">Read call again<" in page
     with SessionLocal() as db:
         db.add(AgentEvent(id="f2", org_id=org, device_id=priya["dev"], user_id=priya["uid"], type="call.form", ts=rec.start_ms + 2000,
                           body={"call_id": "call-1", "status": "done", "reviewed": True, "form": form, "fields": {"cb": "5635134000", "svc": []}}))
@@ -137,7 +146,8 @@ def test_questions_asked_about_one_call_go_to_the_pc(srv, tmp_path):
         pol.save(db, org, "org", org, {"settings": {"form_upload": True}}, None)
         db.commit()
     page = owner.get(f"/calls/{k}").text
-    assert "Ask about this call" in page and "Ask on the agent" in page
+    assert "Ask about this call" in page and "Sent to the agent" in page
+    assert "id=\"chat-form\"" in page and "Call insights" in page, "chat-style ask box"
     data = {"csrf": csrf(owner, f"/calls/{k}"), "key": k, "ask_label": ["Was the claim number given?", "Reference number", ""],
             "ask_type": ["choice", "text", "text"], "ask_options": ["yes, no", "", ""], "ask_description": ["", "", ""]}
     r = owner.post("/calls-form/fill", data=data, follow_redirects=False)
@@ -161,7 +171,7 @@ def test_this_server_s_own_model_answers_from_the_stored_transcript(srv, tmp_pat
     owner = web(srv, "a@example.com")
     k = key(priya, "call-1")
     page = owner.get(f"/calls/{k}").text
-    assert "Fill on this server" not in page and "copy the form_model folder" in page, "no model: a hint, no button"
+    assert "Re-run transcript" not in page and "copy the form_model folder" in page, "no model: a hint, no button"
     r = owner.post("/calls-form/fill", data={"csrf": csrf(owner, f"/calls/{k}"), "key": k, "where": "server"}, follow_redirects=False)
     assert "error=" in r.headers["location"] and "not%20installed" in r.headers["location"]
 
@@ -182,7 +192,7 @@ def test_this_server_s_own_model_answers_from_the_stored_transcript(srv, tmp_pat
     monkeypatch.setattr(askmodel, "find_model", lambda: (tmp_path / "llama-server.exe", tmp_path / "Qwen3.5-2B-Q4_K_M.gguf"))
     monkeypatch.setattr(askmodel, "answer_call", spy)
     page = owner.get(f"/calls/{k}").text
-    assert "Fill on this server" in page and "Ask on this server" in page
+    assert "Read on this server" in page and "Ask about this call" in page
     data = {"csrf": csrf(owner, f"/calls/{k}"), "key": k, "where": "server",
             "ask_label": ["Was a refund raised?", "Why did they call?", ""], "ask_type": ["choice", "text", "text"],
             "ask_options": ["yes, no", "", ""], "ask_description": ["", "", ""]}
@@ -196,7 +206,7 @@ def test_this_server_s_own_model_answers_from_the_stored_transcript(srv, tmp_pat
         assert ev.body["source"] == "server" and ev.body["status"] == "done" and ev.body["call_id"] == "call-1"
         assert ev.body["fields"]["ask_was_a_refund_raised"] == "yes"
     page = owner.get(f"/calls/{k}").text
-    assert "Filled on this server" in page and "Charged twice in October" in page and "Was a refund raised?" in page
+    assert "Read on this server" in page and "Charged twice in October" in page and "Was a refund raised?" in page
     # The whole form, then a question again: every answer so far stays (questions asked earlier too).
     owner.post("/calls-form/fill", data={"csrf": csrf(owner, f"/calls/{k}"), "key": k, "where": "server"}, follow_redirects=False)
     assert len(seen["fields"]) == len(pol.FORM_EXAMPLE)
@@ -526,3 +536,23 @@ def test_a_failed_server_fill_keeps_the_good_form_and_a_checked_form_wins(srv, t
     assert bodies[0]["fields"]["ask_was_a_refund_raised"] == "yes", "the question asked now is answered again"
     form, rows = shown()
     assert rows == {"Why did they call?": "Billing question", "Was a refund raised?": "yes"}
+
+
+def test_call_form_is_only_for_listed_organisations_and_fails_closed(srv, monkeypatch):
+    """Page 5: the Call form belongs to the organisations a deployment lists (LICSRV_CALL_FORM_ORGS); everyone else gets no menu
+    item, a 403 on its pages and on the fill request, and no form data on the call page. Nothing is deleted."""
+    from licsrv.config import call_form_enabled
+    monkeypatch.setattr(settings, "show_call_form", False)
+    monkeypatch.setattr(settings, "call_form_orgs", "")
+    owner = web(srv, "a@example.com")
+    assert not call_form_enabled(srv["org_a"]) and not call_form_enabled(None) and not call_form_enabled("")
+    assert 'href="/call-form"' not in owner.get("/policies").text
+    assert owner.get("/call-form").status_code == 403
+    assert owner.post("/call-form", data={"scope": "org", "action": "inherit"}, follow_redirects=False).status_code in (403, 400)
+    assert owner.post("/calls-form/fill", data={"key": "c.x.y"}, follow_redirects=False).status_code == 403
+    monkeypatch.setattr(settings, "call_form_orgs", f"other, {srv['org_a']}")
+    assert call_form_enabled(srv["org_a"]) and not call_form_enabled("other-not-mine-2")
+    assert 'href="/call-form"' in owner.get("/policies").text
+    assert owner.get("/call-form").status_code == 200
+    monkeypatch.setattr(settings, "call_form_orgs", "someone-else")
+    assert owner.get("/call-form").status_code == 403
