@@ -18,7 +18,7 @@ from .models import AgentEvent, AgentFile
 
 # Filter tabs: key -> label. "admin" is shown to the owner only.
 KINDS = {"calls": "Calls", "problems": "Errors and problems", "checks": "Checks and hearing", "app": "App and PC", "admin": "Admin actions"}
-TYPES = ("call.summary", "preshift", "exposure", "inventory", "app.version", "update.failed", *problems.HISTORY_TYPES)
+TYPES = ("call.summary", "preshift", "exposure", "inventory", "app.version", "app.uninstalled", "update.failed", *problems.HISTORY_TYPES)
 MAX_ROWS = 5000
 
 
@@ -119,6 +119,8 @@ def build(db, admin, user_id: str, since_ms: int, owner: bool, with_cap: bool = 
                 " · ".join(x for x in bits if x))
         elif e.type == "app.version":
             add(e.ts, "app", "ok", f"ClearSpeak updated to {b.get('to') or '?'}", f"was {b.get('from') or '?'}")
+        elif e.type == "app.uninstalled":
+            add(e.ts, "app", "warn", "ClearSpeak was uninstalled from this PC", "The seat is free again; installing ClearSpeak again brings the PC back.")
         elif e.type == "update.failed":
             add(e.ts, "problems", "bad", f"Update to {b.get('version') or 'a new version'} failed", str(b.get("error") or "no reason sent"))
 

@@ -15,15 +15,16 @@ from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import func, select
 
 from .. import agent_api, service, tokens
-from ..agent2.models import EnrollToken, Team, UserTeam
+from ..agent2.models import AgentEvent, EnrollToken, Team, UserTeam
 from ..config import settings
 from ..db import SessionLocal
 from ..models import ActivationCode, Device, License, Org, User
-from .common import initials, org_session
+from .common import initials, local_ms, org_session
 
 PAGE_SIZE = 25
 ENDING_DAYS = 14
 STATUSES = (("active", "Active"), ("ending", "Ending soon"), ("waiting", "Waiting to enrol"), ("ended", "License ended"), ("off", "Switched off"))
+UNINSTALL_REASON = "ClearSpeak was uninstalled from the PC"  # as agent2.api.UNINSTALL_REASON
 FEATURE_SHORT = {"nc": "Noise", "bvc": "Voices", "accent": "Accent"}
 
 
@@ -31,12 +32,32 @@ def org_features(org: Org) -> list[str]:
     return [f for f in tokens.FEATURES if f in (org.features or [])]
 
 
+def uninstalled_people(db, org_id: str) -> dict[str, int]:
+    """People whose ClearSpeak was uninstalled from every PC they had (no license in force; the newest one ended by an
+    uninstall): user id -> when (ms). Their seat is free; they are listed under Deactivated with all their data."""
+    newest: dict[str, License] = {}
+    active: set[str] = set()
+    for lic in db.scalars(select(License).where(License.org_id == org_id).order_by(License.issued_at)):
+        newest[lic.user_id] = lic
+        if lic.status == "active":
+            active.add(lic.user_id)
+    gone = {u for u, lic in newest.items() if u not in active and lic.status == "revoked" and lic.revoked_reason == UNINSTALL_REASON}
+    when: dict[str, int] = {}
+    if gone:
+        for e in db.scalars(select(AgentEvent).where(AgentEvent.org_id == org_id, AgentEvent.type == "app.uninstalled",
+                                                     AgentEvent.user_id.in_(gone))):
+            when[e.user_id] = max(when.get(e.user_id, 0), e.ts)
+    return {u: when.get(u, 0) for u in gone}
+
+
 def tab_counts(db, org_id: str) -> dict:
-    """People / PCs / Licenses: everyone, PCs with a license in force (distinct Device Codes), licenses in force (= seats used)."""
-    people = db.scalar(select(func.count()).select_from(User).where(User.org_id == org_id)) or 0
+    """People / PCs / Licenses / Deactivated: people using ClearSpeak (not the deactivated ones), PCs with a license in
+    force (distinct Device Codes), licenses in force (= seats used), people whose ClearSpeak was uninstalled."""
+    everyone = db.scalar(select(func.count()).select_from(User).where(User.org_id == org_id)) or 0
+    gone = len(uninstalled_people(db, org_id))
     codes = select(License.device_code).where(License.org_id == org_id, License.status == "active").distinct().subquery()
     pcs = db.scalar(select(func.count()).select_from(codes)) or 0
-    return {"people": people, "pcs": pcs, "licenses": service.seats_used(db, org_id)}
+    return {"people": everyone - gone, "pcs": pcs, "licenses": service.seats_used(db, org_id), "deactivated": gone}
 
 
 def person_rows(db, org: Org) -> list[dict]:
@@ -54,6 +75,7 @@ def person_rows(db, org: Org) -> list[dict]:
     for c in db.scalars(select(ActivationCode).where(ActivationCode.org_id == org.id, ActivationCode.used_at.is_(None)).order_by(ActivationCode.created_at)):
         if aware(c.expires_at) > now:
             pending[c.user_id] = list(c.features or [])
+    gone = uninstalled_people(db, org.id)
     out = []
     for u in users:
         mine = lics.get(u.id, [])
@@ -67,6 +89,8 @@ def person_rows(db, org: Org) -> list[dict]:
         days = min(((aware(x.expires_at) - now).days for x in live), default=None)
         if not u.active:
             st, ends = ("off", "Switched off", "bad"), None
+        elif u.id in gone:
+            st = ("deactivated", "Uninstalled " + local_ms(gone[u.id]).strftime("%d %b %Y") if gone[u.id] else "Uninstalled", "")
         elif not mine:
             st = ("waiting", "Waiting to enrol", "")
         elif not live:
@@ -79,7 +103,7 @@ def person_rows(db, org: Org) -> list[dict]:
         tid = team_of.get(u.id)
         out.append({
             "id": u.id, "name": u.name, "email": u.email, "employee_id": u.employee_id, "active": u.active, "initials": initials(u.name),
-            "team_id": tid, "team": teams.get(tid, "No team"), "pcs": pcs, "pcs_label": f"{pcs} PC{'s' if pcs != 1 else ''}" if pcs else "No PC yet",
+            "team_id": tid, "team": teams.get(tid, "No team"), "pcs": pcs, "pcs_label": f"{pcs} PC{'s' if pcs != 1 else ''}" if pcs else ("No PC (uninstalled)" if u.id in gone else "No PC yet"),
             "feats": feats, "status": st[0], "status_label": st[1], "status_cls": st[2], "ends": ends, "pending_code": u.id in pending,
             "licenses": [{"lic": x, "dev": devs.get(x.id), "online": agent_api.online_status(devs[x.id]) if x.id in devs else None,
                           "left": (aware(x.expires_at) - now).days} for x in mine],
@@ -127,13 +151,16 @@ def register(app, h) -> None:
 
     @app.get("/agents", response_class=HTMLResponse)
     def agents_page(request: Request, q: str = "", team: str = "", status: str = "", page: int = 1, export: int = 0, msg: str = "", error: str = "",
-                    warn: str = "", add: str = "", name: str = "", email: str = "", employee_id: str = ""):
+                    warn: str = "", add: str = "", name: str = "", email: str = "", employee_id: str = "", tab: str = ""):
+        """People using ClearSpeak; tab=deactivated: people whose ClearSpeak was uninstalled (seat free, data kept)."""
         s, r = org_session(h, request, manage=True)
         if r:
             return r
         db, admin, _ = s
         org = db.get(Org, admin.org_id)
-        rows = filter_rows(person_rows(db, org), q, team, status)
+        tab = "deactivated" if tab == "deactivated" else ""
+        rows = [r for r in person_rows(db, org) if (r["status"] == "deactivated") == bool(tab)]
+        rows = filter_rows(rows, q, team, status)
         feats = org_features(org)
         if export:
             buf = io.StringIO()
@@ -149,7 +176,7 @@ def register(app, h) -> None:
         pages = max(1, -(-total // PAGE_SIZE))
         page = min(max(1, page), pages)
         shown = rows[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
-        keep = {k: v for k, v in (("q", q), ("team", team), ("status", status)) if v}
+        keep = {k: v for k, v in (("tab", tab), ("q", q), ("team", team), ("status", status)) if v}
 
         def link(**extra):
             qs = urlencode({**keep, **extra})
@@ -160,8 +187,34 @@ def register(app, h) -> None:
             "_s": s, "rows": shown, "total": total, "page": page, "pages": pages,
             "prev_url": link(page=page - 1) if page > 1 else "", "next_url": link(page=page + 1) if page < pages else "",
             "export_url": link(export=1), "q": q, "team": team, "status": status, "team_list": teams, "statuses": STATUSES,
-            "features": feats, "short": FEATURE_SHORT, "tab_counts": tab_counts(db, org.id), "msg": msg, "error": error, "warn": warn, "filtered": bool(keep),
+            "features": feats, "short": FEATURE_SHORT, "tab_counts": tab_counts(db, org.id), "msg": msg, "error": error, "warn": warn,
+            "filtered": bool({k: v for k, v in keep.items() if k != "tab"}), "view": tab,
             "add_open": add == "1", "fv": {"name": name, "email": email, "employee_id": employee_id}})
+
+    @app.post("/devices/{device_id}/uninstalled")
+    async def device_uninstalled(device_id: str, request: Request):
+        """The admin says ClearSpeak was removed from this PC (one removed before ClearSpeak 3.7.2, whose uninstaller does
+        not tell the server, or a PC that is gone): the same as the PC's own uninstaller saying so."""
+        from ..agent2.api import mark_uninstalled
+
+        form = await request.form()
+        s, r = org_session(h, request, str(form.get("csrf", "")), manage=True)
+        if r:
+            return r
+        db, admin, _ = s
+        try:
+            dev = db.get(Device, device_id)
+            if not dev or dev.org_id != admin.org_id:
+                h.deny(db, "No such PC.")
+            if dev.status != "active":
+                return h.go("/agents?tab=deactivated", "That PC is no longer active.")
+            name = (db.get(User, dev.user_id).name if db.get(User, dev.user_id) else "")
+            mark_uninstalled(db, dev, datetime.now(timezone.utc))
+            db.commit()
+            h.audit(db, request, admin, "device_uninstalled", "device", dev.id, org_id=dev.org_id)
+            return h.go("/agents?tab=deactivated", f"{name or 'The person'} moved to Deactivated: the seat is free and all their data is kept.")
+        finally:
+            db.close()
 
     @app.get("/agents/add", response_class=HTMLResponse)
     def add_agents_page(request: Request, msg: str = "", error: str = ""):

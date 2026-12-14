@@ -47,8 +47,8 @@
 </div>
 <div class="card flush">
  <div class="agents-bar">
-  {% set tab = "people" %}{% include "ui2_agents_tabs.html" %}
-  <form method="get" action="/agents" role="search">
+  {% set tab = "deactivated" if view == "deactivated" else "people" %}{% include "ui2_agents_tabs.html" %}
+  <form method="get" action="/agents" role="search">{% if view %}<input type="hidden" name="tab" value="{{ view }}">{% endif %}
    <label class="search"><span class="sr">Search people</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg>
     <input type="search" name="q" value="{{ q }}" placeholder="Name, email or employee ID" autocomplete="off"></label>
    <label class="sr" for="f-team">Team</label>
@@ -60,6 +60,7 @@
    <noscript><button class="alt sm">Filter</button></noscript>
   </form>
  </div>
+{% if view == "deactivated" %}<p class="muted small" style="margin:0;padding:10px 22px 0">ClearSpeak was uninstalled from these people's PCs, so their seats are free. Every call, report and log is kept. Installing ClearSpeak again with the installer's token (and the same name) brings the person back.</p>{% endif %}
 {% if rows %}
  <div class="tbl"><table class="stack"><thead><tr><th>Person</th><th>Team</th><th>PCs</th><th>Features</th><th>Status</th><th>License ends</th><th class="actions"><span class="sr">Manage</span></th></tr></thead>
  <tbody id="people">
@@ -74,7 +75,9 @@
  </tr>{% endfor %}
  </tbody></table></div>
 {% elif filtered %}
- <div class="empty"><b>No one matches</b><a href="/agents">Clear the filters</a> or try another name, email or ID.</div>
+ <div class="empty"><b>No one matches</b><a href="/agents{{ '?tab=deactivated' if view }}">Clear the filters</a> or try another name, email or ID.</div>
+{% elif view == "deactivated" %}
+ <div class="empty"><b>No one is deactivated</b><p>When ClearSpeak is uninstalled from a PC, its person moves here and the seat is free again.</p></div>
 {% else %}
  <div class="empty"><b>No people yet</b><p>Add agents with an installer setting, an activation code or an offline license.</p><a class="btn" href="/agents/add">Add agents</a></div>
 {% endif %}
@@ -122,6 +125,10 @@
      <form method="post" action="/licenses/{{ l.id }}/replace-device"><input type="hidden" name="csrf" value="{{ csrf }}">
       <p class="muted small" style="margin:0 0 8px">Paste the Device Code from the new PC. The old PC stops being licensed; the days left carry over.</p>
       <div class="row"><input name="device_code" required placeholder="XXXX-XXXX-XXXX-..." autocomplete="off" spellcheck="false" class="mono" style="flex:1;min-width:0" aria-label="New Device Code"><button class="alt sm">Move</button></div></form></details>
+    {% if x.dev %}<details><summary>ClearSpeak was uninstalled</summary>
+     <form method="post" action="/devices/{{ x.dev.id }}/uninstalled" onsubmit="return confirm('Move to Deactivated? The seat is freed now and all calls, reports and logs are kept. Installing ClearSpeak again with the installer brings them back.')"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <p class="muted small" style="margin:0 0 8px">For a PC ClearSpeak was removed from before version 3.7.2 (newer versions tell the server by themselves). Unlike Revoke, installing again with the installer's token brings the person back.</p>
+      <button class="alt sm">Move to Deactivated</button></form></details>{% endif %}
     <details><summary>Revoke</summary>
      {% if x.dev %}<form method="post" action="/devices/{{ x.dev.id }}/revoke" class="row" onsubmit="return confirm('Revoke this PC? ClearSpeak on it stops at its next check-in and the seat is freed now.')">
      {% else %}<form method="post" action="/licenses/{{ l.id }}/revoke" class="row" onsubmit="return confirm('Revoke this license? The seat is freed now.')">{% endif %}

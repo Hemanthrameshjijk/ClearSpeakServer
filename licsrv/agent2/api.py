@@ -261,7 +261,23 @@ def device_user_org(db: Session, dev: Device) -> tuple[User, Org]:
 
 
 REENROL_REASON = "enrolled again on the same PC"
+# ClearSpeak was removed from the PC (its uninstaller told the server): the seat is free, the person and every call,
+# report and log stay, and installing again with the installer's token brings them back.
+UNINSTALL_REASON = "ClearSpeak was uninstalled from the PC"
 UPDATE_PREFIX = "CLNUPD1."
+
+
+def mark_uninstalled(db: Session, dev: Device, when: datetime) -> None:
+    """ClearSpeak is gone from this PC: its license ends (the seat is free), the device key stops working, unsent
+    commands are closed, and the person moves to Deactivated on the Agents page. Calls, reports and logs stay."""
+    for lic in db.scalars(select(License).where(License.user_id == dev.user_id, License.device_code == dev.device_code,
+                                                License.status == "active")):
+        lic.status, lic.revoked_reason = "revoked", UNINSTALL_REASON
+    dev.status = "uninstalled"
+    close_problem(db, dev, when)
+    for c in db.scalars(select(AgentCommand).where(AgentCommand.device_id == dev.id, AgentCommand.done_at.is_(None))):
+        c.done_at, c.ok, c.detail = when, False, "ClearSpeak was uninstalled from the PC"
+    server_event(db, dev, "app.uninstalled", when, {"app_version": dev.app_version or ""})
 
 
 def server_event(db: Session, dev: Device, etype: str, when: datetime, body: dict, after_ms: int = 0) -> None:
@@ -436,7 +452,7 @@ def admin_blocked(db: Session, user: User, device_code: str) -> bool:
     the same installer must not quietly bring the PC back. A new activation code from the admin still does."""
     last = db.scalar(select(License).where(License.user_id == user.id, License.device_code == device_code)
                      .order_by(License.issued_at.desc()).limit(1))
-    return bool(last and last.status == "revoked" and last.revoked_reason != REENROL_REASON)
+    return bool(last and last.status == "revoked" and last.revoked_reason not in (REENROL_REASON, UNINSTALL_REASON))
 
 
 class ForAgents:
@@ -688,6 +704,19 @@ def register(app: FastAPI, issue) -> None:
                                  "kind": release_kind(best), "manifest": manifest}
         db.commit()
         return out
+
+    # ---- uninstall ---------------------------------------------------------------------------------------------------
+    @app.post("/v2/agent/uninstalled")
+    async def uninstalled(request: Request, db: Session = Depends(get_db)):
+        """ClearSpeak is being removed from this PC (its MSI runs `clearspeak.exe --uninstalled` as SYSTEM, which signs
+        with the PC's own device key). The PC's license ends, so its seat is free; the person moves to Deactivated on the
+        Agents page with all their calls, reports and logs; installing again with the installer's token brings them back.
+        Not on an upgrade (the MSI skips it then). Once done the device key no longer works, so a second try gets 401."""
+        dev, _ = await verify(request, db, 1024)
+        mark_uninstalled(db, dev, datetime.now(timezone.utc))
+        _log(db, request, dev.org_id, "agent_uninstall", dev.id, user_id=dev.user_id)
+        db.commit()
+        return {"ok": True}
 
     @app.post("/v2/agent/command-result")
     async def command_result(request: Request, db: Session = Depends(get_db)):

@@ -1,7 +1,8 @@
-{# People / PCs / Licenses tabs of the Agents page (Admin Server). Include with `tab` set to people, pcs or licenses. #}
+{# People / PCs / Licenses / Deactivated tabs of the Agents page (Admin Server). Include with `tab` set to people, pcs, licenses or deactivated. #}
 {%- set tc = tab_counts if tab_counts is defined and tab_counts else agents_tab_counts(admin.org_id) -%}
 <nav class="seg" aria-label="Agents">
  <a href="/agents" class="{{ 'on' if tab == 'people' }}"{% if tab == 'people' %} aria-current="page"{% endif %}>People<b>{{ tc.people }}</b></a>
  <a href="/devices" class="{{ 'on' if tab == 'pcs' }}"{% if tab == 'pcs' %} aria-current="page"{% endif %}>PCs<b>{{ tc.pcs }}</b></a>
  <a href="/licenses" class="{{ 'on' if tab == 'licenses' }}"{% if tab == 'licenses' %} aria-current="page"{% endif %}>Licenses<b>{{ tc.licenses }}</b></a>
+ <a href="/agents?tab=deactivated" class="{{ 'on' if tab == 'deactivated' }}"{% if tab == 'deactivated' %} aria-current="page"{% endif %} title="People whose ClearSpeak was uninstalled: their seat is free and all their calls, reports and logs are kept">Deactivated<b>{{ tc.deactivated if tc.deactivated is defined else 0 }}</b></a>
 </nav>

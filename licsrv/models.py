@@ -122,7 +122,7 @@ class Device(Base):
     license_id: Mapped[str] = mapped_column(ForeignKey("licenses.id"))
     device_code: Mapped[str] = mapped_column(String(64))
     pubkey: Mapped[str] = mapped_column(String(64))  # base64url, 32 bytes
-    status: Mapped[str] = mapped_column(String(20), default="active")  # active | revoked
+    status: Mapped[str] = mapped_column(String(20), default="active")  # active | revoked | uninstalled
     app_version: Mapped[str] = mapped_column(String(40), default="")
     activated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
