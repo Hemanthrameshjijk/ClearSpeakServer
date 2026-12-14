@@ -65,5 +65,5 @@ def test_reports_table_has_no_max_hearing_or_errors_and_names_open_the_agent(set
 
 def test_footer_wording(srv):
     page = web(srv, "a@example.com").get("/reports").text
-    assert "ClearSpeak by CitrusIQ &mdash; Admin Server. Runs on your network, where your call data remains." in page
+    assert "<b>ClearSpeak by CitrusIQ &mdash; Admin Server</b><br>Runs on your network, keeping your call data private and secure." in page
     assert "call data stays here" not in page

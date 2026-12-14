@@ -261,7 +261,7 @@ def test_parts_from_an_older_app_are_placed_by_the_call_recordings():
     assert [g["start_ms"] for g in nostart] == [0, 7000], "unknown starts: one part after the other"
 
 
-def test_transcripts_are_masked_again_on_the_server(world, agent):
+def test_transcripts_keep_numbers_unless_the_rules_hide_them(world, agent):
     segs = [{"speaker": "caller", "start_ms": 0, "end_ms": 900, "text": "my card is 4111 1111 1111 1111 and mail a@b.com"},
             {"speaker": "agent", "start_ms": 900, "end_ms": 1500, "text": "thank you"}]
     r = agent.call("POST", "/v2/agent/transcripts", {"call_id": "c9", "segments": segs})
@@ -272,7 +272,12 @@ def test_transcripts_are_masked_again_on_the_server(world, agent):
     assert agent.call("POST", "/v2/agent/transcripts", {"call_id": "c9", "segments": segs}).json() == {"stored": True}
     with SessionLocal() as db:
         t = db.query(Transcript).one()
-        assert "4111" not in t.text and "a@b.com" not in t.text and "[masked]" in t.text and "thank you" in t.text
+        assert "4111 1111 1111 1111" in t.text and "a@b.com" in t.text and "[masked]" not in t.text, "kept: hiding is off by default"
+    set_policy(agent.dev, "org", {"settings": {"transcript_upload": True, "transcript_mask": True}})
+    assert agent.call("POST", "/v2/agent/transcripts", {"call_id": "c10", "segments": segs}).json() == {"stored": True}
+    with SessionLocal() as db:
+        t = db.query(Transcript).filter(Transcript.call_id == "c10").one()
+        assert "4111" not in t.text and "a@b.com" not in t.text and "[masked]" in t.text and "thank you" in t.text, "hidden when the rules say so"
 
 
 def test_transcript_lines_are_kept_in_the_order_they_were_said(world, agent):

@@ -115,3 +115,22 @@ def test_technical_lists_errors_and_warnings_per_agent(srv):  # noqa: F811
     page = web.get("/technical").text
     assert "Errors / warnings</th>" in page and re.search(rf'/technical/{uid}/errors\?days=7"[^>]*><span class="tag bad">1 error<', page)
     assert "Errors / warnings</th>" not in web.get("/reports").text
+
+
+def test_keep_me_signed_in_lasts_longer_than_a_normal_sign_in(srv, monkeypatch):  # noqa: F811
+    """The sign-in page's "Keep me signed in on this device": 30 days instead of the usual hours."""
+    from licsrv import security
+    from licsrv.config import settings
+
+    c = TestClient(srv["app"])
+    page = c.get("/login").text
+    assert "Welcome back" in page and 'name="remember"' in page and "Forgot password?" in page
+    r1 = c.post("/login", data={"email": "a@example.com", "password": PASSWORD}, follow_redirects=False)
+    assert f"Max-Age={settings.session_hours * 3600}" in r1.headers["set-cookie"]
+    r2 = TestClient(srv["app"]).post("/login", data={"email": "a@example.com", "password": PASSWORD, "remember": "1"}, follow_redirects=False)
+    assert f"Max-Age={settings.remember_days * 86400}" in r2.headers["set-cookie"]
+    plain, kept = r1.cookies.get(security.COOKIE), r2.cookies.get(security.COOKIE)
+    assert security.read_session(kept).get("r") == 1 and "r" not in security.read_session(plain)
+    monkeypatch.setattr(settings, "session_hours", 0)  # every normal session is now too old
+    assert security.read_session(kept) is not None, "kept: still signed in"
+    assert security.read_session(plain) is None, "not kept: ended"

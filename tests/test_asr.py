@@ -51,11 +51,11 @@ def stereo(path, secs, agent_secs, caller_secs, rate=asr.RATE):
     return path
 
 
-def test_each_side_is_transcribed_on_its_own_and_numbers_are_masked(tmp_path):
+def test_each_side_is_transcribed_on_its_own(tmp_path):
     p = stereo(tmp_path / "a.wav", 4, {0, 1}, {2, 3})
     lines = asr.transcribe_file(str(p), FakeModel())
     assert [(g["speaker"], g["start_ms"]) for g in lines] == [("agent", 0), ("agent", 1000), ("caller", 2000), ("caller", 3000)]
-    assert all("4111" not in g["text"] and "[masked]" in g["text"] for g in lines)
+    assert all("[masked]" not in g["text"] for g in lines), "masked when stored, only if the rules hide numbers"
     assert not any("Thank you" in g["text"] for g in lines)
 
 
@@ -114,7 +114,7 @@ def test_the_call_page_transcribes_a_partial_call_on_this_server(srv, tmp_path, 
         pol.save(db, srv["org_a"], "org", srv["org_a"], {"settings": {"recording": "always", "transcript_upload": True}}, None)
         db.commit()
     page = owner.get(f"/calls/{k}").text
-    assert "/calls-transcribe" in page and "covers only about 22%" in page
+    assert "/calls-transcribe" not in page and "covers only about 22%" in page and "by itself" in page
     r = owner.post("/calls-transcribe", data={"csrf": csrf(owner, f"/calls/{k}"), "key": k}, follow_redirects=False)
     assert r.status_code == 303
     with SessionLocal() as db:
@@ -123,7 +123,7 @@ def test_the_call_page_transcribes_a_partial_call_on_this_server(srv, tmp_path, 
         assert "second 2" in t.text
         assert db.query(AuditLog).filter(AuditLog.action == "server_transcribe_call").count() == 1
     page = owner.get(f"/calls/{k}").text
-    assert "made on this server from the recording" in page and "Transcribe again on this server" in page
+    assert "made on this server from the recording" in page and "Transcribe again on this server" not in page
 
 
 def test_auditors_cannot_start_it(srv, tmp_path, ready):  # noqa: F811

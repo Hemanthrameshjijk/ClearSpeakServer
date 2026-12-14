@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     # Signs the admin session cookie. Must be long and random in production.
     session_secret: str = ""
     session_hours: int = 8
+    remember_days: int = 30  # "Keep me signed in on this device" on the sign-in page
     cookie_secure: bool = True  # set false only for local http testing
     max_failed_logins: int = 5
     # Per network address: this many wrong sign-ins within the window blocks that address for the window.

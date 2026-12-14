@@ -31,6 +31,9 @@ SETTINGS = {
     "preshift": ("optional", str, ("off", "optional", "required")),
     "recording": ("never", str, ("never", "always", "agent")),
     "transcript_upload": (False, bool, None),
+    # Hide card numbers, phone numbers, long ids and emails in transcripts ("[masked]"), on the PC and again here. Off:
+    # transcripts keep them, so call insights can read a phone number (the recordings hold them anyway).
+    "transcript_mask": (False, bool, None),
     "log_upload": (True, bool, None),
     "outbox_mb": (50, int, (5, 2000)),
     "recording_disk_mb": (2048, int, (100, 100000)),
@@ -65,6 +68,7 @@ SETTING_LABELS = {
     "preshift": "Pre-shift voice check",
     "recording": "Send call recordings to this server",
     "transcript_upload": "Send transcripts to this server",
+    "transcript_mask": "Hide card and phone numbers in transcripts",
     "log_upload": "Send app logs to this server",
     "outbox_mb": "Offline storage for events (MB)",
     "recording_disk_mb": "Offline storage for recordings (MB)",

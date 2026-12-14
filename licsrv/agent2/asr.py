@@ -127,9 +127,8 @@ def _segments_of(model, audio) -> list[dict]:
 
 
 def transcribe_file(path: str, model=None) -> list[dict]:
-    """Both sides of one recording, each line with its speaker, sorted as said. A mono file is the agent's side."""
-    from .api import mask
-
+    """Both sides of one recording, each line with its speaker, sorted as said. A mono file is the agent's side. Not masked
+    here: _store masks when the person's rules hide numbers."""
     model = model or _get_model()
     out = []
     sides = [(0, "agent"), (1, "caller")] if channels(path) >= 2 else [(0, "agent")]
@@ -138,7 +137,7 @@ def transcribe_file(path: str, model=None) -> list[dict]:
         if audio is None or not len(audio):
             continue
         for g in _segments_of(model, audio):
-            out.append({"speaker": who, **g, "text": mask(g["text"])[:2000]})
+            out.append({"speaker": who, **g, "text": g["text"][:2000]})
     out.sort(key=lambda g: (g["start_ms"], g["end_ms"]))
     return out
 
@@ -193,8 +192,14 @@ def _store(db, dev_org: str, dev_id: str, user_id: str, call_id: str, segs: list
     False when it kept the PC's."""
     from sqlalchemy.exc import IntegrityError
 
+    from ..models import Org
+    from . import policy as pol
+    from .api import mask
     from .models import Transcript
 
+    org = db.get(Org, dev_org)
+    if org is not None and pol.effective(db, org, user_id)[0]["settings"].get("transcript_mask", False):
+        segs = [{**g, "text": mask(g["text"])} for g in segs]
     for _ in range(2):
         row = db.scalar(select(Transcript).where(Transcript.device_id == dev_id, Transcript.call_id == call_id))
         if row is not None and not needs_it(row.segments, recs):

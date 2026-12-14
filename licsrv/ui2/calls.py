@@ -360,7 +360,7 @@ def register(app, h) -> None:
             buf = io.StringIO()
             w = csv.writer(buf)
             w.writerow([f"start ({tz_label()})", "agent", "team", "seconds", "call app", "noise %", "background voices %", "accent %", "accent voice",
-                        "microphone", "recording", "transcript", "legal hold"])
+                        "microphone", "recording", "transcript", "protected from deletion"])
             for c in rows:
                 w.writerow([local_ms(c["ts"]).strftime("%Y-%m-%d %H:%M:%S") if c["ts"] else "",
                             c["person"], c["team"], c["secs"], c["apps"], round(c["f"]["nc"]), round(c["f"]["bvc"]), round(c["f"]["accent"]),
@@ -461,7 +461,7 @@ def register(app, h) -> None:
             "team": teams.get(tmap.get(c["user_id"], ""), ""), "segs": segs, "bars": audio_wave(c["rec"]) or wave(c["t"], c["secs"]), "q": q.strip(),
             "quality": c["quality"] or {}, "pc": (dev.device_code[:9] if dev else ""), "rights": rights, "can_manage": roles.can_manage(admin),
             "can_delete": "delete" in rights and admin.role != "auditor", "pol_rec": pset.get("recording", "never"),
-            "pol_tr": bool(pset.get("transcript_upload", False)), "pol_form": bool(pset.get("form_upload", False)),
+            "pol_tr": bool(pset.get("transcript_upload", False)), "pol_mask": bool(pset.get("transcript_mask", False)), "pol_form": bool(pset.get("form_upload", False)),
             "pol_form_on": pset.get("call_form", "agent") != "off", "form": c.get("form"), "key": key,
             "can_fill": bool(dev and dev.status == "active" and c.get("call_id")) and admin.role != "auditor", "types": pol.FORM_TYPES,
             "can_srv": bool(c.get("call_id") and c["t"] and c["t"].segments) and admin.role != "auditor",

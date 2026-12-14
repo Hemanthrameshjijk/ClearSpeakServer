@@ -1345,7 +1345,7 @@ def register(app: FastAPI, h) -> None:
             f.legal_hold = not f.legal_hold
             db.commit()
             h.audit(db, request, admin, "recording_hold" if f.legal_hold else "recording_unhold", "agent_file", f.id)
-            return h.go(f"/recordings/{rec_id}", "Legal hold on: it will not be deleted." if f.legal_hold else "Legal hold off.")
+            return h.go(f"/recordings/{rec_id}", "Protected: this recording will not be deleted." if f.legal_hold else "No longer protected from deletion.")
         finally:
             db.close()
 
@@ -1360,7 +1360,7 @@ def register(app: FastAPI, h) -> None:
             if "delete" not in roles.rights(db, admin) or admin.role == "auditor":
                 return h.go(f"/recordings/{rec_id}", error="You do not have the right to delete recordings.")
             if f.legal_hold:
-                return h.go(f"/recordings/{rec_id}", error="This recording is on legal hold.")
+                return h.go(f"/recordings/{rec_id}", error="This recording is protected from deletion.")
             if f.path:  # an upload that never finished has no file yet (and "" would mean this folder)
                 Path(f.path).unlink(missing_ok=True)
                 wavmix.drop(f.path)

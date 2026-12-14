@@ -15,7 +15,7 @@
 <div><span>{{ label }}</span>{% if v is none %}<b class="zero" title="No data from the PC for this">-</b>{% elif not v and off.get(k) %}<b class="zero" style="font-size:14px;font-weight:500">{{ off[k] }}</b>{% else %}<b class="{{ 'zero' if v == 0 else ('low' if v < 80) }}">{{ v }}%</b>{% endif %}</div>{% endfor %}</div>
 <ul class="fxn">{% if voices %}<li><em>Accent voices</em> {% for v, t in voices %}<b>{{ v }}</b> ({{ t }}){{ ", " if not loop.last }}{% endfor %}</li>{% endif %}
 {% if apps %}<li><em>Call apps</em> {% for a, n in apps %}{{ a }} ({{ n }}){{ ", " if not loop.last }}{% endfor %}</li>{% endif %}
-<li><em>Pre-shift checks</em> {% if summary.preshift == "no check run" %}no check run{% else %}<b>{{ summary.preshift }}</b> passed{% endif %}</li>
+<li><em>Voice checks before shift</em> {% if summary.preshift == "no check run" %}no check run{% else %}<b>{{ summary.preshift }}</b> passed{% endif %}</li>
 {% if summary.dose is defined %}<li><em>Highest hearing dose</em> {% if summary.dose is none %}none sent by the PC{% else %}<b>{{ summary.dose }}%</b>{% endif %}</li>{% endif %}</ul>
 <h3 class="sec-title" style="margin:22px 0 4px">Speaker side (what {{ user.name }} hears)</h3>
 {% if summary.speaker %}<p class="muted small" style="margin:0">Share of talk time each caller-side feature was on.</p>

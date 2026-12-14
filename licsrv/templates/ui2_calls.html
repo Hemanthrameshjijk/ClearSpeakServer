@@ -21,6 +21,9 @@
 .card.flush>p{flex:none}
 /* ---- list card polish: flat full-width header, balanced columns, tighter rows ---- */
 .card.flush>.tbl{margin:0;padding:0;border-radius:0 0 16px 16px}
+/* the list sits in #calls-list (it updates itself): it takes the rest of the card and scrolls inside it */
+.card.flush>#calls-list{flex:1;min-height:0;display:flex;flex-direction:column}
+#calls-list>.tbl{flex:1;min-height:0;max-height:none;overflow:auto;margin:0;padding:0;border-radius:0 0 16px 16px}
 .calls-tbl{width:100%;border-collapse:collapse;table-layout:auto}
 .calls-tbl thead th{background:var(--soft);border-radius:0!important;padding:10px 10px;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted-strong);border-bottom:1px solid var(--line);white-space:nowrap}
 .calls-tbl thead tr{border-radius:0}
@@ -73,7 +76,7 @@
 
 <div class="card flush">
  <div class="list-head"><h3 class="sec-title">{% if f.q %}{{ total }} call{{ "s" if total != 1 }} mention &ldquo;{{ f.q }}&rdquo;{% else %}{{ total }} call{{ "s" if total != 1 }}{% endif %}</h3>
-  <span class="small">{% if shorts %}{{ shorts }} call{{ "s" if shorts != 1 }} under {{ short_s }} s (misdials) hidden: <a href="/calls?{{ request.url.include_query_params(short=1).query }}">Show short calls</a> &middot; {% elif short %}<a href="/calls?{{ request.url.remove_query_params('short').query }}">Hide calls under {{ short_s }} s</a> &middot; {% endif %}Card numbers and phone numbers are masked in transcripts</span></div>
+  <span class="small">{% if shorts %}{{ shorts }} call{{ "s" if shorts != 1 }} under {{ short_s }} s (misdials) hidden: <a href="/calls?{{ request.url.include_query_params(short=1).query }}">Show short calls</a> &middot; {% elif short %}<a href="/calls?{{ request.url.remove_query_params('short').query }}">Hide calls under {{ short_s }} s</a> {% endif %}</span></div>
  <div id="calls-list"{% if tx_busy %} data-live="5"{% endif %}>
  {% if rows %}<div class="tbl"><table class="calls-tbl stack" id="calls">
  <tr><th>When</th><th>Agent</th><th>Length</th><th>{{ "Where it was said" if f.q else "Call app and features" }}</th><th>Has</th></tr>
@@ -87,7 +90,7 @@
    {% if c.has_f %}<div class="feats">{% for k in ("nc", "bvc", "accent") %}<span class="chip feat{{ ' off' if c.f[k] < 1 }}" title="{{ k | feature }}: on {{ c.f[k] | round | int }}% of the call">{{ k | feature_short }}{{ (" " ~ (c.f[k] | round | int) ~ "%") if 0 < c.f[k] < 100 }}</span>{% endfor %}</div>{% endif %}</td>{% endif %}
   <td data-l="Has"><div class="has">{% if c.audio %}<span class="chip feat">Audio</span>{% elif c.uploading %}<span class="tag warn" title="Parts of the recording are still arriving">Audio arriving</span>{% endif %}
    {% if c.has_t %}<span class="chip feat">Transcript</span>{% endif %}
-   {% if c.hold %}<span class="tag warn">Legal hold</span>{% endif %}
+   {% if c.hold %}<span class="tag warn" title="Protected from deletion">Protected</span>{% endif %}
    {% if c.tx == "running" %}<span class="tag" title="This server is writing the transcript from the recording">Transcribing&hellip;</span>{% elif c.tx == "queued" %}<span class="tag">Waiting to transcribe</span>{% endif %}
    {% if not c.audio and not c.uploading and not c.has_t %}<span class="none">Summary only</span>{% endif %}</div></td>
  </tr>{% endfor %}</table></div>

@@ -33,7 +33,7 @@ VERBS = {
     "team_create": ("made the team", "people"), "team_delete": ("removed a team", "people"), "team_assign": ("moved", "people"),
     "listen_start": ("listened live to", "listen"), "listen_stop": ("stopped listening to", "listen"),
     "recording_play": ("played a recording of", "listen"), "recording_download": ("downloaded a recording of", "download"),
-    "recording_hold": ("changed the legal hold on a recording of", "listen"), "recording_delete": ("deleted a recording of", "delete"),
+    "recording_hold": ("changed the deletion protection of a recording of", "listen"), "recording_delete": ("deleted a recording of", "delete"),
     "log_download": ("downloaded a PC log of", "download"),
     "policy_save": ("changed the rules for", "rules"), "org_agent_settings": ("changed the settings for agents' PCs", "rules"),
     "command_refresh_policy_all": ("sent the rules to every PC again", "rules"),

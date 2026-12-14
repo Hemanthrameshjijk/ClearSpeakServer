@@ -90,7 +90,7 @@ def version_tuple(v: str) -> tuple:
     return (*nums, 0 if pre else 1, pre)
 
 
-# ---- masking (the PC masks first; this is the second pass) --------------------------------------------------------
+# ---- masking (when Policies > Recording hides numbers: the PC masks first; this is the second pass) --------------------------------------------------------
 _MASKS = [
     re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"),  # emails
     re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)"),  # card numbers, 12-digit ids, long numbers
@@ -810,13 +810,14 @@ def register(app: FastAPI, issue) -> None:
                 raise ValueError
         except (ValueError, KeyError, TypeError):
             raise HTTPException(422, "Bad transcript.") from None
+        hide = bool(data["settings"].get("transcript_mask", False))  # Policies > Recording: hide card and phone numbers
         segs = []
         for s in segs_in[:5000]:
             if not isinstance(s, dict):
                 continue
             try:
                 segs.append({"speaker": "caller" if s.get("speaker") == "caller" else "agent", "start_ms": int(s.get("start_ms", 0)),
-                             "end_ms": int(s.get("end_ms", 0)), "text": mask(str(s.get("text", ""))[:2000]),
+                             "end_ms": int(s.get("end_ms", 0)), "text": (mask if hide else str)(str(s.get("text", ""))[:2000]),
                              "conf": float(s.get("conf", 0) or 0)})
             except (TypeError, ValueError):
                 continue

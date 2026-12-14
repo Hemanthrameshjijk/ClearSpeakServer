@@ -1,25 +1,97 @@
 {% extends "base.html" %}{% block title %}Sign in - ClearSpeak{% endblock %}
 {% block page %}{% if onprem %}
-<main class="split">
- <aside class="brand">
-  <img src="/static/brand/wordmark-dark.png" alt="ClearSpeak by CitrusIQ">
-  <div class="tagline">
-   <div class="eyebrow">Admin Server</div>
-   <h1>Every agent's ClearSpeak, in one place.</h1>
-   <div class="facts"><div>Live agents, calls and recordings</div><div>Policies the PCs follow within seconds</div><div>Licences signed on this server</div></div>
-   <div class="net">Runs on your network, where your call data remains</div>
+<style>
+/* Admin Server sign-in: brand panel on the left (always deep blue), the form on the right (follows the theme). */
+.lg{display:grid;grid-template-columns:minmax(0,46%) minmax(0,1fr);min-height:100vh}
+.lg-brand{position:relative;overflow:hidden;color:#fff;padding:56px 64px;display:flex;flex-direction:column;
+ background:radial-gradient(120% 70% at 0% 100%,#2563EB 0%,rgba(37,99,235,0) 60%),linear-gradient(160deg,#0B1B4D 0%,#0A2A86 55%,#1D4ED8 100%)}
+.lg-brand .logo img{height:48px;width:auto;display:block}
+.lg-brand .copy{margin:auto 0;max-width:560px;position:relative;z-index:1}
+.lg-brand .eyebrow{font-size:12.5px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:#93C5FD;margin-bottom:14px}
+.lg-brand h1{font-size:clamp(30px,3.3vw,46px);line-height:1.06;letter-spacing:-.02em;font-weight:800;margin:0 0 16px;color:#fff;-webkit-text-fill-color:#fff;background:none}
+.lg-brand .lead{font-size:16px;line-height:1.6;color:#CBD5F5;margin:0 0 26px}
+.lg-feats{display:flex;flex-direction:column;gap:12px;margin:0;padding:0;list-style:none}
+.lg-feats li{display:flex;gap:14px;align-items:center;padding:13px 16px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(6px)}
+.lg-feats .ic{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:rgba(255,255,255,.12);color:#BFDBFE}
+.lg-feats .ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.lg-feats b{display:block;font-size:15px;font-weight:650;color:#fff} .lg-feats span{font-size:13.5px;color:#C7D2FE}
+.lg-wave{position:absolute;left:0;right:0;bottom:22%;height:90px;display:flex;align-items:center;gap:1.6%;padding:0 2%;opacity:.28;pointer-events:none}
+.lg-wave i{flex:1;background:#93C5FD;border-radius:4px;max-width:8px}
+.lg-net{position:relative;z-index:1;align-self:flex-start;display:inline-flex;align-items:center;gap:9px;padding:9px 16px;border-radius:99px;
+ background:rgba(16,185,129,.12);border:1px solid rgba(52,211,153,.35);color:#A7F3D0;font-size:13.5px}
+.lg-net i{width:8px;height:8px;border-radius:50%;background:#34D399;box-shadow:0 0 0 4px rgba(52,211,153,.18)}
+.lg-side{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px 32px 28px;background:var(--page)}
+.lg-card{width:100%;max-width:440px;background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:36px 38px;box-shadow:0 30px 70px -30px rgba(15,23,42,.35)}
+:root[data-theme=dark] .lg-card{background:linear-gradient(180deg,#0B1222,#070B14)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .lg-card{background:linear-gradient(180deg,#0B1222,#070B14)}}
+.lg-badge{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:8px;background:var(--primary-soft);color:var(--primary);font-size:12.5px;font-weight:600}
+.lg-badge svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.lg-card h2{font-size:30px;line-height:1.15;letter-spacing:-.02em;margin:14px 0 4px;color:var(--text)}
+.lg-card .sub{color:var(--muted);margin:0 0 22px}
+.lg-field{margin-bottom:16px} .lg-field label{display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:13.5px;margin-bottom:7px;color:var(--text)}
+.lg-field label a{font-weight:600;color:var(--primary);text-decoration:none} .lg-field label a:hover{text-decoration:underline}
+.lg-in{position:relative} .lg-in>svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:18px;height:18px;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.lg-in input{width:100%;min-height:48px;padding:10px 46px 10px 44px;border-radius:12px;border:1px solid var(--line-strong);background:var(--soft);color:var(--text);font:inherit;font-size:15px}
+.lg-in input:focus{outline:none;border-color:var(--primary);box-shadow:var(--focus)}
+.lg-eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);all:unset;cursor:pointer;width:32px;height:32px;display:grid;place-items:center;border-radius:8px;color:var(--muted)}
+.lg-eye{position:absolute;right:8px;top:50%;transform:translateY(-50%)} .lg-eye:hover{color:var(--text)}
+.lg-eye svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.lg-keep{display:flex;align-items:center;gap:10px;margin:6px 0 20px;font-weight:400;color:var(--text);cursor:pointer}
+.lg-keep input{width:18px;height:18px;margin:0;accent-color:#2563EB}
+.lg-go{width:100%;min-height:52px;border-radius:14px;font-size:16px;font-weight:700;background:linear-gradient(180deg,#3B82F6,#2563EB);box-shadow:0 14px 30px -12px rgba(37,99,235,.7)}
+.lg-go svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lg-hint{margin:10px 0 0;font-size:13px;color:var(--muted);background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+.lg-foot{border-top:1px solid var(--line);margin-top:22px;padding-top:16px;text-align:center;font-size:13.5px;color:var(--muted)}
+.lg-foot .sec{display:flex;align-items:center;justify-content:center;gap:7px;margin-bottom:4px}
+.lg-foot .sec svg{width:15px;height:15px;fill:none;stroke:var(--ok);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lg-copy{margin-top:auto;padding-top:28px;font-size:13px;color:var(--muted)}
+.lg-card .note{margin:0 0 16px}
+@media (max-width:980px){.lg{grid-template-columns:1fr}.lg-brand{padding:32px 28px}.lg-brand .copy{margin:28px 0}.lg-wave{display:none}.lg-net{margin-top:8px}}
+</style>
+<main class="lg">
+ <aside class="lg-brand">
+  <a class="logo" href="/login" aria-label="ClearSpeak by CitrusIQ"><img src="/static/brand/wordmark-dark.png" alt="ClearSpeak by CitrusIQ"></a>
+  <div class="copy">
+   <div class="eyebrow">Admin console</div>
+   <h1>Every agent, every call, managed from one place.</h1>
+   <p class="lead">Monitor live agents, push policies to every PC and manage licences, all from your own server.</p>
+   <ul class="lg-feats">
+    <li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/></svg></span><div><b>Live agents, calls and recordings</b><span>See who is on a call, and play back any recording</span></div></li>
+    <li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M9 10l2 2 4-4"/></svg></span><div><b>Policies reach every PC in seconds</b><span>Change a setting once, every agent desktop follows</span></div></li>
+    <li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></span><div><b>Licences signed on this server</b><span>No outside licence check needed to keep agents running</span></div></li>
+   </ul>
   </div>
+  <div class="lg-wave" aria-hidden="true">{% for h in [30,55,40,70,45,85,60,35,75,50,90,40,65,30,80,55,45,70,35,60,85,40,55,30,65,45] %}<i style="height:{{ h }}%"></i>{% endfor %}</div>
+  <div class="lg-net"><i></i>Runs on your network, keeping your call data private and secure.</div>
  </aside>
- <section class="form"><div class="card">
-  <h1 style="font-size:28px;margin-bottom:4px">Sign in</h1><p class="muted">{{ (org_name ~ " · ") if org_name }}Admin Server</p>
-  {% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
-  <form method="post" action="/login">
-   <div class="field"><label for="email">Work email</label><input id="email" name="email" type="email" required autofocus autocomplete="username"></div>
-   <div class="field"><label for="pw">Password</label><input id="pw" name="password" type="password" required autocomplete="current-password"></div>
-   <button class="block" style="min-height:46px">Sign in</button></form>
-  <p class="muted small" style="text-align:center;margin:18px 0 0">Forgot your password? Ask your organisation's owner.</p>
- </div></section>
+ <section class="lg-side">
+  <div class="lg-card">
+   <span class="lg-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/></svg>{{ (org_name ~ " · ") if org_name }}Admin server</span>
+   <h2>Welcome back</h2>
+   <p class="sub">Sign in to manage your organisation's agents.</p>
+   {% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+   <form method="post" action="/login">
+    <div class="lg-field"><label for="email">Work email</label>
+     <div class="lg-in"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6 8.5-6"/></svg><input id="email" name="email" type="email" required autofocus autocomplete="username" placeholder="you@company.com"></div></div>
+    <div class="lg-field"><label for="pw">Password <a href="#" id="forgot">Forgot password?</a></label>
+     <div class="lg-in"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><input id="pw" name="password" type="password" required autocomplete="current-password" placeholder="Enter your password">
+      <button type="button" class="lg-eye" id="eye" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+     <p class="lg-hint" id="forgot-hint" hidden>Ask your organisation's owner to reset your password. They can do it from this server in a minute.</p></div>
+    <label class="lg-keep"><input type="checkbox" name="remember" value="1"> Keep me signed in on this device</label>
+    <button class="lg-go">Sign in <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+   </form>
+   <div class="lg-foot"><div class="sec"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/></svg>Encrypted connection to your admin server</div>No account? Ask your organisation's owner for an invite.</div>
+  </div>
+  <div class="lg-copy">&copy; {{ year }} CitrusIQ &middot; ClearSpeak Admin</div>
+ </section>
 </main>
+<script>
+(function () {
+  var pw = document.getElementById('pw'), eye = document.getElementById('eye');
+  eye.addEventListener('click', function () { var show = pw.type === 'password'; pw.type = show ? 'text' : 'password'; eye.title = show ? 'Hide password' : 'Show password'; eye.setAttribute('aria-label', eye.title); pw.focus(); });
+  document.getElementById('forgot').addEventListener('click', function (e) { e.preventDefault(); var h = document.getElementById('forgot-hint'); h.hidden = !h.hidden; });
+})();
+</script>
 {% else %}{{ super() }}{% endif %}{% endblock %}
 {% block solo %}<div class="card" style="padding:28px">
 <h1 style="font-size:22px;margin-bottom:4px">Sign in</h1><p class="muted">Manage your team's ClearSpeak licenses.</p>

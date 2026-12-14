@@ -550,7 +550,7 @@ a[data-back-link]:hover,a.back:hover{background:var(--soft);color:var(--primary)
 {% endif %}
 {% block head %}{% endblock %}
 {% block body %}{% endblock %}
-<footer>{% if onprem %}ClearSpeak by CitrusIQ &mdash; Admin Server. Runs on your network, where your call data remains.{% else %}ClearSpeak by CitrusIQ. Each PC checks its license offline.{% endif %}</footer>
+<footer>{% if onprem %}<b>ClearSpeak by CitrusIQ &mdash; Admin Server</b><br>Runs on your network, keeping your call data private and secure.{% else %}ClearSpeak by CitrusIQ. Each PC checks its license offline.{% endif %}</footer>
 </main></div>
 {% else %}{% block page %}
 <main class="solo"><div class="solo-box">

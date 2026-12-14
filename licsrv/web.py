@@ -121,6 +121,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         ctx.setdefault("error", "")
         ctx.setdefault("msg", "")
         ctx["onprem"] = app.state.mode == "onprem"
+        ctx["year"] = datetime.now(timezone.utc).year
         ctx["org_name"] = ""
         if ctx["onprem"]:
             db = SessionLocal()
@@ -135,7 +136,7 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
         return templates.TemplateResponse(request, "login.html", login_ctx(msg=msg))
 
     @app.post("/login")
-    def login_submit(request: Request, email: str = Form(...), password: str = Form(...)):
+    def login_submit(request: Request, email: str = Form(...), password: str = Form(...), remember: str = Form("")):
         db = SessionLocal()
         try:
             admin = db.scalar(select(AdminUser).where(AdminUser.email == email.strip().lower()))
@@ -160,9 +161,10 @@ def register(app: FastAPI, issue, supersede, get_gateway) -> None:
                 return fail("This organisation is switched off. Contact ClearSpeak support.", 403)
             admin.failed_logins = 0
             db.commit()
-            cookie, _ = security.make_session(admin)
+            keep = bool(remember) and not admin.must_change_password
+            cookie, _ = security.make_session(admin, remember=keep)
             resp = RedirectResponse("/password" if admin.must_change_password else "/", status_code=303)
-            resp.set_cookie(security.COOKIE, cookie, httponly=True, samesite="strict", secure=settings.cookie_secure, max_age=settings.session_hours * 3600)
+            resp.set_cookie(security.COOKIE, cookie, httponly=True, samesite="strict", secure=settings.cookie_secure, max_age=security.session_seconds(keep))
             audit(db, request, admin, "login")
             return resp
         finally:

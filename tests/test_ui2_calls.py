@@ -230,8 +230,8 @@ def test_old_recording_links_land_on_the_call(srv, tmp_path):
     assert r.headers["location"] == "/calls?q=refund"
     assert "1 call mention" in owner.get("/recordings?q=refund").text
     held = owner.post(f"/recordings/{p['rec']}/hold", data={"csrf": csrf(owner, "/calls")}).text
-    assert "Legal hold on" in held and "Remove legal hold" in held and "Call by Priya S" in held
-    assert "Legal hold" in owner.get("/calls").text
+    assert "Protected: this recording will not be deleted" in held and "Stop protecting" in held and "Call by Priya S" in held
+    assert "Protected" in owner.get("/calls").text
 
 
 def test_supervisor_sees_only_own_teams_calls(srv, tmp_path):

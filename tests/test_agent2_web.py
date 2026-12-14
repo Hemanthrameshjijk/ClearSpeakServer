@@ -184,7 +184,7 @@ def test_recordings_rights_and_audit(setup):
     assert auditor.get(f"/recordings/{rid}/audio").status_code == 403, "no listen right"
     owner.post(f"/recordings/{rid}/hold", data={"csrf": csrf(owner, f"/recordings/{rid}")})
     r = owner.post(f"/recordings/{rid}/delete", data={"csrf": csrf(owner, f"/recordings/{rid}")}, follow_redirects=False)
-    assert "legal" in r.headers["location"].lower()
+    assert "protected" in r.headers["location"].lower()
     owner.post(f"/recordings/{rid}/hold", data={"csrf": csrf(owner, f"/recordings/{rid}")})
     owner.post(f"/recordings/{rid}/delete", data={"csrf": csrf(owner, f"/recordings/{rid}")})
     with SessionLocal() as db:

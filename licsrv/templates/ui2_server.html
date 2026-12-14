@@ -49,7 +49,7 @@
   <ul class="svc">
    <li><i></i><div><b>Web portal and agent API</b><span class="s">Agents and this portal use <span class="mono">{{ public_url }}</span></span></div><span class="tag ok">Running</span></li>
    <li><i></i><div><b>Database ({{ db.kind }})</b><span class="s">{{ human(db.size) ~ " · " if db.size is not none }}{{ db.where }}</span></div><span class="tag ok">Running</span></li>
-   <li><i class="{{ '' if cleanup else 'off' }}"></i><div><b>Clean-up worker</b><span class="s">Once an hour deletes data older than its retention (below); never a recording on legal hold</span></div>
+   <li><i class="{{ '' if cleanup else 'off' }}"></i><div><b>Clean-up worker</b><span class="s">Once an hour deletes data older than its retention (below); never a recording protected from deletion</span></div>
     {% if cleanup %}<span class="tag ok">Running</span>{% else %}<span class="tag">Not running in this process</span>{% endif %}</li>
    {% if link %}{% set bad = link.status in ("suspended", "expired", "revoked") %}
    <li><i class="{{ 'bad' if bad else ('warn' if link.last_error or link.status != 'active' else '') }}"></i><div><b>Cloud check-in</b>

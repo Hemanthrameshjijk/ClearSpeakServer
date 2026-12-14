@@ -52,10 +52,18 @@ def _serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(settings.session_secret, salt="licsrv-session")
 
 
-def make_session(admin: AdminUser) -> tuple[str, str]:
-    """(cookie value, csrf token). The cookie carries the admin's session counter, so raising it ends this session."""
+def make_session(admin: AdminUser, remember: bool = False) -> tuple[str, str]:
+    """(cookie value, csrf token). The cookie carries the admin's session counter, so raising it ends this session.
+    remember ("Keep me signed in on this device"): good for settings.remember_days instead of settings.session_hours."""
     csrf = secrets.token_urlsafe(24)
-    return _serializer().dumps({"a": admin.id, "c": csrf, "e": admin.session_epoch or 0}), csrf
+    data = {"a": admin.id, "c": csrf, "e": admin.session_epoch or 0}
+    if remember:
+        data["r"] = 1
+    return _serializer().dumps(data), csrf
+
+
+def session_seconds(remember: bool) -> int:
+    return settings.remember_days * 86400 if remember else settings.session_hours * 3600
 
 
 def session_valid(admin: AdminUser | None, data: dict) -> bool:
@@ -71,9 +79,13 @@ def read_session(cookie: str | None) -> dict | None:
     if not cookie:
         return None
     try:
-        return _serializer().loads(cookie, max_age=settings.session_hours * 3600)
+        data, made = _serializer().loads(cookie, max_age=session_seconds(True), return_timestamp=True)
     except (BadSignature, SignatureExpired):
         return None
+    if not isinstance(data, dict):
+        return None
+    age = datetime.now(timezone.utc).timestamp() - made.timestamp()
+    return data if age <= session_seconds(bool(data.get("r"))) else None
 
 
 # ---- sign-in attempts per network address (in memory; one server process) ----------------------------------
