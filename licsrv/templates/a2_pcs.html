@@ -10,7 +10,7 @@
  <span><span class="tag ok">{{ counts.ok + counts.good }}</span> meet it</span>
  <span><span class="tag">{{ counts.unknown }}</span> not reported yet (ClearSpeak older than 3.7.1)</span>
  <span><span class="tag warn">{{ counts.busy }}</span> busy or overloaded now</span></div></div>
-<div class="card flush"><div class="tbl"><table class="stack" id="pcs">
+<div class="card flush" id="pcs-box" data-live="15"><div class="tbl"><table class="stack" id="pcs">
 <tr><th>Agent</th><th>PC</th><th>Hardware</th><th>Now</th><th>Version</th><th>Last seen</th></tr>
 {% for r in rows %}<tr>
  <td data-l="Agent"><b><a href="/reports/person/{{ r.uid }}">{{ r.person }}</a></b><div class="muted small">{{ r.team or "No team" }}</div></td>
@@ -21,5 +21,5 @@
  <td data-l="Last seen" class="small">{% if r.last %}<time class="local" datetime="{{ r.last.isoformat() }}">{{ r.last.strftime("%d %b, %H:%M") }} UTC</time>{% else %}never{% endif %}</td>
 </tr>{% endfor %}</table></div>
 {% if not rows %}<div class="empty"><b>No PCs yet</b>PCs show up here once ClearSpeak on them connects to this server.</div>{% endif %}</div>
-<script>setTimeout(function () { location.reload(); }, 15000);</script>
+
 {% endblock %}

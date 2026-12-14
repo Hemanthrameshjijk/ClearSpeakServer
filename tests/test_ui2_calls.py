@@ -145,7 +145,7 @@ def test_call_detail_player_transcript_and_facts(srv, tmp_path):
     # The technical "About this call" facts are on Technical / PC logs > System quality; the call page keeps Call insights and both downloads.
     for gone in ("About this call", "Added delay", "Audio dropouts", "512 ms", "Jabra Evolve 20", "System quality"):
         assert gone not in page, gone
-    for kept in ('class="card cform"', "Ask about this call", "agent left, caller right"):
+    for kept in ('class="card cform"', "agent left, caller right"):  # no ask box without this server's model
         assert kept in page, kept
     assert page.count("Download Call") >= 1 and "Protect this call recording from deletion" in page
     # The WAV download is the mixed-down call (both sides, as a phone would play it): the link must carry a real &mix=1
@@ -360,9 +360,9 @@ def test_call_page_survives_a_form_job_ending_while_it_loads(srv, tmp_path, monk
     monkeypatch.setattr(settings, "show_call_form", True)  # the form (and its "Reading" note) is off unless switched on
     monkeypatch.setattr(askmodel, "JOBS", Ending())
     r = owner.get(f"/calls/{k}")
-    assert r.status_code == 200 and "Reading on this server" not in r.text
+    assert r.status_code == 200 and 'data-running="1"' not in r.text
     monkeypatch.setattr(askmodel, "JOBS", {k: {"started": time.time() - 7, "asked": 0}})
-    assert "Reading on this server" in owner.get(f"/calls/{k}").text
+    assert 'data-running="1"' in owner.get(f"/calls/{k}").text
 
 
 def test_system_quality_is_in_logs_for_admins_only_and_the_call_form_can_come_back(srv, tmp_path, monkeypatch):

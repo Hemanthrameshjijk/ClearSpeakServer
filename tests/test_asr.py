@@ -258,14 +258,15 @@ def test_the_calls_list_transcribes_one_call_or_all_without_a_full_transcript(sr
     owner = web(srv, "a@example.com")
     k = key(p["priya"], "call-1")
     page = owner.get("/calls?days=7").text
-    assert "Transcribe 1 call without a full transcript" in page and f'name="key" value="{k}"' in page
+    # The list has no transcribe buttons (rows open the call; the server transcribes by itself); the request still works.
+    assert "without a full transcript" not in page and "calls-transcribe" not in page and f'data-href="/calls/{k}"' in page
     r = owner.post("/calls-transcribe", data={"csrf": csrf(owner, "/calls"), "key": [k, "c.nope.x"], "back": "/calls?days=7"},
                    follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/calls?days=7&msg=1%20call%20queued")
     with SessionLocal() as db:
         assert db.query(Transcript).filter(Transcript.call_id == "call-1").one().segments[0]["src"] == "server"
     page = owner.get("/calls?days=7").text
-    assert "without a full transcript" not in page and "Transcribe again" in page
+    assert "without a full transcript" not in page and "Transcribe again" not in page
     r = owner.post("/calls-transcribe", data={"csrf": csrf(owner, "/calls"), "key": k, "back": "https://elsewhere.example/"},
                    follow_redirects=False)
     assert r.headers["location"].startswith(f"/calls/{k}?msg=")  # never sent off the server

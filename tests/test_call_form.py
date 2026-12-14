@@ -111,7 +111,7 @@ def test_the_call_page_shows_the_pc_form_and_asks_the_pc_to_fill_it(srv, tmp_pat
         pol.save(db, org, "org", org, {"settings": {"form_upload": True}}, None)
         db.commit()
     page = owner.get(f"/calls/{k}").text
-    assert "Read on the agent" in page
+    assert "Read on the agent" not in page, "the page reads on this server only; the PC's own forms still arrive"
     r = owner.post("/calls-form/fill", data={"csrf": csrf(owner, f"/calls/{k}"), "key": k}, follow_redirects=False)
     assert "Asked%20the%20agent" in r.headers["location"]
     with SessionLocal() as db:
@@ -124,7 +124,7 @@ def test_the_call_page_shows_the_pc_form_and_asks_the_pc_to_fill_it(srv, tmp_pat
                                 "fields": {"cb": "5635134659", "svc": ["tv", "internet"]}}))
         db.commit()
     page = owner.get(f"/calls/{k}").text
-    assert "5635134659" in page and "tv, internet" in page and "Read on the PC" in page and ">Read call again<" in page
+    assert "5635134659" in page and "tv, internet" in page and "Read on the PC &middot;" in page and "Read call again" not in page
     with SessionLocal() as db:
         db.add(AgentEvent(id="f2", org_id=org, device_id=priya["dev"], user_id=priya["uid"], type="call.form", ts=rec.start_ms + 2000,
                           body={"call_id": "call-1", "status": "done", "reviewed": True, "form": form, "fields": {"cb": "5635134000", "svc": []}}))
@@ -146,8 +146,8 @@ def test_questions_asked_about_one_call_go_to_the_pc(srv, tmp_path):
         pol.save(db, org, "org", org, {"settings": {"form_upload": True}}, None)
         db.commit()
     page = owner.get(f"/calls/{k}").text
-    assert "Ask about this call" in page and "Sent to the agent" in page
-    assert "id=\"chat-form\"" in page and "Call insights" in page, "chat-style ask box"
+    # Without this server's model there is no ask box (questions are answered on this server only); the request still works.
+    assert "id=\"chat-form\"" not in page and "Call insights" in page
     data = {"csrf": csrf(owner, f"/calls/{k}"), "key": k, "ask_label": ["Was the claim number given?", "Reference number", ""],
             "ask_type": ["choice", "text", "text"], "ask_options": ["yes, no", "", ""], "ask_description": ["", "", ""]}
     r = owner.post("/calls-form/fill", data=data, follow_redirects=False)
