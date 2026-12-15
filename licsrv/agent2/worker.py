@@ -39,6 +39,7 @@ def sweep(db, now: datetime | None = None) -> dict:
     out["files"] = files
     out["parts"] = _orphan_parts(db, now)
     out["mixes"] = wavmix.sweep(data_dir() / "recordings", now.timestamp())
+    out["joined"] = wavmix.sweep_joined(data_dir() / "cache" / "joined", now.timestamp())
     held = select(AgentFile.call_id).where(AgentFile.legal_hold.is_(True))
     out["transcripts"] = db.execute(delete(Transcript).where(Transcript.created_at < now - timedelta(days=settings.keep_transcripts_days),
                                                              Transcript.call_id.not_in(held))).rowcount

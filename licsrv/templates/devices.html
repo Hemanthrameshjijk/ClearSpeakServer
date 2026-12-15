@@ -22,7 +22,7 @@
 <td data-l="License ends">{{ d.license_end | day if d.license_end else "-" }}</td>
 <td data-l="Status">{% if d.status != "active" %}<span class="tag bad">Revoked</span>{% elif d.license_status not in ("active", "replaced") %}<span class="tag bad">License {{ d.license_status }}</span>{% elif d.online %}<span class="tag ok">Online</span>{% else %}<span class="tag warn">Offline</span>{% endif %}</td>
 <td class="actions">{% if d.status == "active" %}<details class="menu"><summary>Manage</summary><div class="menu-panel">
- <form method="post" action="/devices/{{ d.id }}/revoke" onsubmit="return confirm('Revoke this PC? ClearSpeak on it stops at its next check-in and the seat is freed now.')"><input type="hidden" name="csrf" value="{{ csrf }}"><h4>Revoke this PC</h4>
+ <form method="post" action="/devices/{{ d.id }}/revoke" data-confirm="Revoke this PC? ClearSpeak on it stops at its next check-in and the seat is freed now."><input type="hidden" name="csrf" value="{{ csrf }}"><h4>Revoke this PC</h4>
   <div class="row"><input name="reason" placeholder="Reason, e.g. left the company" style="flex:1;min-width:0"><button class="bad sm">Revoke</button></div></form>
 </div></details>{% endif %}</td></tr>{% endfor %}</table></div>
 {% else %}<div class="empty"><b>No PCs here yet</b><a href="/activate">Make an activation code</a> and send it to an agent.</div>{% endif %}

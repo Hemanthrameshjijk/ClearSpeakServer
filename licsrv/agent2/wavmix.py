@@ -9,6 +9,7 @@ from __future__ import annotations
 import array
 import os
 import struct
+import hashlib
 import threading
 import uuid
 import warnings
@@ -155,3 +156,130 @@ def sweep(root: Path, now: float) -> int:
             except OSError:
                 pass
     return n
+
+# ---- one call recorded in several files -----------------------------------------------------------------------------
+# ClearSpeak can record one call in several files (it stopped while the caller was quiet and started again when they
+# spoke). `joined()` lays the files on the call's time line, as the transcript is, in one WAV: silence where nothing
+# was recorded, and where a file starts before the previous one ended (its pre-roll) that overlap is played once.
+
+MAX_JOIN_S = 6 * 3600  # a time line longer than this is not a real call: the parts are shown one by one instead
+
+
+def _fmt(path: Path) -> tuple[int, int, int, int]:
+    """(channels, rate, data_offset, frames) of a 16-bit PCM WAV."""
+    with path.open("rb") as f:
+        ch, rate, _, off, size = _data_chunk(f)
+    rest = path.stat().st_size - off
+    return ch, rate, off, (size if 0 < size <= rest else rest) // (2 * ch)
+
+
+def join_files(parts: list[tuple[Path, int | None]], dst: Path) -> None:
+    """Writes the parts (path, start in ms on the call's time line, or None: right after the previous one) as one WAV
+    to `dst`. All parts must have the same channels and rate. Through a temporary file, as `mix_file`."""
+    info = [(_fmt(p), p, at) for p, at in parts]
+    ch, rate = info[0][0][0], info[0][0][1]
+    if any(i[0][0] != ch or i[0][1] != rate for i in info):
+        raise ValueError("the parts of this call were recorded in different formats")
+    frame = 2 * ch
+    placed, end = [], 0
+    for (_, _, off, frames), p, at in sorted(info, key=lambda i: (i[2] is None, i[2] or 0)):
+        start = end if at is None else max(0, at * rate // 1000)
+        skip = max(0, end - start)  # the overlap with what is already written
+        if frames > skip:
+            placed.append((p, off, start + skip, skip, frames - skip))
+            end = max(end, start + frames)
+    if end > MAX_JOIN_S * rate:
+        raise ValueError("the parts of this call are too far apart")
+    tmp = dst.with_name(f"{dst.name}.{uuid.uuid4().hex}.part")
+    try:
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        with tmp.open("wb") as out:
+            out.write(b"RIFF" + struct.pack("<I", 36 + end * frame) + b"WAVE" + b"fmt "
+                      + struct.pack("<IHHIIHH", 16, 1, ch, rate, rate * frame, frame, 16) + b"data" + struct.pack("<I", end * frame))
+            pos = 0
+            for p, off, at, skip, n in placed:
+                while pos < at:  # silence up to this part
+                    k = min(CHUNK_FRAMES, at - pos)
+                    out.write(bytes(k * frame))
+                    pos += k
+                with p.open("rb") as f:
+                    f.seek(off + skip * frame)
+                    while n > 0:
+                        raw = f.read(min(CHUNK_FRAMES, n) * frame)
+                        k = len(raw) // frame
+                        if k == 0:
+                            break
+                        out.write(raw[: k * frame])
+                        n -= k
+                        pos += k
+            while pos < end:  # a part shorter than its header said
+                k = min(CHUNK_FRAMES, end - pos)
+                out.write(bytes(k * frame))
+                pos += k
+        os.replace(tmp, dst)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def joined(parts: list[tuple[Path, int | None]], dst: Path) -> Path:
+    """The joined copy at `dst` (made now if missing or older than any part); one maker at a time, as `mixed`."""
+    def fresh() -> bool:
+        return dst.exists() and all(dst.stat().st_mtime >= p.stat().st_mtime for p, _ in parts)
+    if fresh():
+        return dst
+    with _LOCKS_GUARD:
+        lock = _LOCKS.setdefault(str(dst), threading.Lock())
+    with lock:
+        if not fresh():
+            try:
+                join_files(parts, dst)
+            except PermissionError:
+                if not dst.exists():
+                    raise
+    with _LOCKS_GUARD:
+        _LOCKS.pop(str(dst), None)
+    return dst
+
+
+def sweep_joined(root: Path, now: float) -> int:
+    """Removes joined copies (and their mixed copies) older than KEEP_S under `root`; returns how many."""
+    n = 0
+    if root.exists():
+        for p in root.glob("*"):
+            try:
+                if p.is_file() and now - p.stat().st_mtime > KEEP_S:
+                    p.unlink()
+                    n += 1
+            except OSError:
+                pass
+    return n
+
+
+def call_parts(recs: list) -> list[tuple[Path, int | None]] | None:
+    """The recordings of one call (AgentFile rows) as `join_files` parts, or None when they are not to be joined: one
+    file only, a part still arriving or gone, or not all WAV."""
+    recs = [r for r in recs if r is not None]
+    if len(recs) < 2 or any(not r.complete or r.fmt != "wav" or not r.path or not Path(r.path).exists() for r in recs):
+        return None
+    starts = [r.start_ms for r in recs if r.start_ms]
+    base = min(starts) if starts else 0
+    order = sorted(recs, key=lambda r: (r.start_ms or 0, r.id))
+    return [(Path(r.path), r.start_ms - base if r.start_ms and base else None) for r in order]
+
+
+def joined_prefix(device_id: str, call_id: str) -> str:
+    return hashlib.sha1(f"{device_id}/{call_id}".encode()).hexdigest()[:16]
+
+
+def joined_name(recs: list) -> str:
+    """The joined copy's file name: the call's, plus which files (and sizes) went into it."""
+    recs = [r for r in recs if r is not None]
+    which = hashlib.sha1("|".join(f"{r.id}:{r.size or 0}" for r in sorted(recs, key=lambda r: r.id)).encode()).hexdigest()[:10]
+    return f"{joined_prefix(recs[0].device_id, recs[0].call_id or '')}-{which}.wav"
+
+
+def drop_joined(root: Path, device_id: str, call_id: str) -> None:
+    """Removes a call's joined copies (a part was deleted)."""
+    if root.exists() and call_id:
+        for p in root.glob(joined_prefix(device_id, call_id) + "-*"):
+            p.unlink(missing_ok=True)

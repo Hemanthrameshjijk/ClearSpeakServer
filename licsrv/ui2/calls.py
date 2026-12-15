@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import csv
 import io
+import struct
 import time
+from types import SimpleNamespace
 from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 
@@ -17,7 +19,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import and_, or_, select
 
-from ..agent2 import api, askmodel, asr, policy as pol, roles
+from ..agent2 import api, askmodel, asr, policy as pol, roles, wavmix
 from ..agent2.models import AgentEvent, AgentFile, Team, Transcript, UserTeam
 from ..config import call_form_enabled, settings
 from ..models import Device, Org, User
@@ -452,13 +454,25 @@ def register(app, h) -> None:
         segs.sort(key=lambda g: g["ms"])  # transcripts stored before the server sorted them
         # Lines are on the whole call's time line; the player plays one file of it. A line jumps to its place in that
         # file, and lines of the call's other files are not links.
-        off, dur = play_window(c["rec"], recs_all)
+        # A call recorded in several files plays as one: the files joined on the call's time line (wavmix.joined),
+        # so every transcript line is a link into it. Parts still arriving, or not WAV, are listed one by one.
+        whole, bars = False, None
+        if parts := wavmix.call_parts(recs_all):
+            dst = api.data_dir() / "cache" / "joined" / wavmix.joined_name(recs_all)
+            try:
+                wavmix.joined(parts, dst)
+                whole = True
+                bars = audio_wave(SimpleNamespace(id=dst.stem, complete=True, path=str(dst), fmt="wav"))
+            except (OSError, ValueError, struct.error):
+                pass
+        off, dur = (0, 10**12) if whole else play_window(c["rec"], recs_all)
         for g in segs:
             p = g["ms"] - off
             g["play"] = round(p / 1000, 2) if c["rec"] and -1000 <= p <= dur else None
         return h.page(request, "ui2_call.html", {
             "_s": s, "c": c, "person": nm.get(c["user_id"], "?"), "pinit": initials(nm.get(c["user_id"], "?")),
-            "team": teams.get(tmap.get(c["user_id"], ""), ""), "segs": segs, "bars": audio_wave(c["rec"]) or wave(c["t"], c["secs"]), "q": q.strip(),
+            "team": teams.get(tmap.get(c["user_id"], ""), ""), "segs": segs, "whole": whole,
+            "bars": bars or audio_wave(c["rec"]) or wave(c["t"], c["secs"]), "q": q.strip(),
             "quality": c["quality"] or {}, "pc": (dev.device_code[:9] if dev else ""), "rights": rights, "can_manage": roles.can_manage(admin),
             "can_delete": "delete" in rights and admin.role != "auditor", "pol_rec": pset.get("recording", "never"),
             "pol_tr": bool(pset.get("transcript_upload", False)), "pol_mask": bool(pset.get("transcript_mask", False)), "pol_form": bool(pset.get("form_upload", False)),

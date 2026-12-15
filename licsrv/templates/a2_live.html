@@ -100,10 +100,10 @@
  <div class="btn-grid">
   <form method="post" action="/live/{{ r.id }}/command"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="refresh_policy">
    <button class="alt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg>Refresh rules now</button></form>
-  {% if can_manage %}<form method="post" action="/live/{{ r.id }}/command" onsubmit="return confirm('Ask this PC to upload its logs now?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="collect_logs">
+  {% if can_manage %}<form method="post" action="/live/{{ r.id }}/command" data-confirm="Collect {{ r.person }}'s logs now?" data-confirm-text="Their PC ({{ r.code }}) uploads its app logs to this server; they show under Technical. The agent is not interrupted." data-confirm-yes="Collect logs"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="collect_logs">
    <button class="alt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Collect logs</button></form>{% endif %}
   <a class="btn alt" href="/reports/person/{{ r.uid }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16V10M12 16V5M17 16v-4"/></svg>Report</a>
-  {% if can_manage %}<form method="post" action="/live/{{ r.id }}/command" onsubmit="return confirm('Sign this PC out of ClearSpeak?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="sign_out">
+  {% if can_manage %}<form method="post" action="/live/{{ r.id }}/command" data-confirm="Sign {{ r.person }}'s PC out of ClearSpeak?" data-confirm-text="ClearSpeak on their PC ({{ r.code }}) signs out at once, also in the middle of a call. They sign in again to go on." data-confirm-yes="Sign out PC" data-confirm-danger><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type" value="sign_out">
    <button class="danger-alt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l-4 4 4 4M6 12h10"/></svg>Sign out PC</button></form>{% endif %}
  </div>
  <div class="foot"><span>Every action is written to the audit log.</span><a href="/live/{{ r.id }}/commands">Sent actions</a></div>

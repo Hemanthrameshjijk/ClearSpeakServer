@@ -64,13 +64,13 @@
 <div class="acts">
 {# Download Call: the complete conversation (both sides). WAV recordings use the existing "both sides mixed" file; other formats use the existing as-recorded file, which also holds both sides. The agent-left/caller-right option still exists in the backend and can be shown again with show_channel_download. #}
 
-{% if "download" in rights %}{% if c.audio %}<a class="btn alt" id="dl-call" href="/recordings/{{ c.rec.id }}/audio?download=1{{ '&mix=1' if c.rec.fmt == 'wav' }}" download title="Download the whole conversation: both the agent and the caller"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span>Download Call</span></a>
+{% if "download" in rights %}{% if c.audio %}<a class="btn alt" id="dl-call" href="/recordings/{{ c.rec.id }}/audio?download=1{{ '&mix=1' if c.rec.fmt == 'wav' }}{{ '&whole=1' if whole }}" download title="Download the whole conversation: both the agent and the caller"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span>Download Call</span></a>
 {% elif c.uploading %}<button type="button" class="alt" disabled title="The recording is still arriving from the agent's PC. Try again in a minute."><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download Call</button>
 {% else %}<button type="button" class="alt" disabled title="There is no recording for this call, so there is nothing to download."><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download Call</button>{% endif %}{% endif %}
-{% set show_channel_download = true %}{% if show_channel_download and c.audio and "download" in rights %}<a class="btn alt" href="/recordings/{{ c.rec.id }}/audio?download=1" title="As recorded: agent on the left, caller on the right">Download (agent left, caller right)</a>{% endif %}
+{% set show_channel_download = true %}{% if show_channel_download and c.audio and "download" in rights %}<a class="btn alt" href="/recordings/{{ c.rec.id }}/audio?download=1{{ '&whole=1' if whole }}" title="As recorded: agent on the left, caller on the right">Download (agent left, caller right)</a>{% endif %}
 {% if c.rec and can_manage %}<form method="post" action="/recordings/{{ c.rec.id }}/hold" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt" title="{{ 'Protected: this recording is kept and cannot be deleted. Press to remove the hold.' if c.hold else 'Protect this call recording from deletion. While it is on hold it is kept past the normal retention period and cannot be deleted. You can remove the hold at any time.' }}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>{{ "Stop protecting" if c.hold else "Protect from deletion" }}</button></form>
 {% elif c.hold %}<span class="tag warn" title="This recording is protected from deletion.">Protected</span>{% endif %}
-{% if c.rec and can_delete and not c.hold %}<form method="post" action="/recordings/{{ c.rec.id }}/delete" class="inline" onsubmit="return confirm('Delete this recording for good? The summary and transcript stay.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt" style="color:var(--bad);border-color:var(--bad-bg)">Delete</button></form>{% endif %}
+{% if c.rec and can_delete and not c.hold %}<form method="post" action="/recordings/{{ c.rec.id }}/delete" class="inline" data-confirm="Delete the recording of this call by {{ person }}?" data-confirm-text="{{ ('All ' ~ (c.more_recs | length + 1) ~ ' files of this call are deleted. ') if c.more_recs }}The sound is deleted and cannot be brought back. The call's summary and transcript stay." data-confirm-yes="Delete" data-confirm-danger><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt" style="color:var(--bad);border-color:var(--bad-bg)">Delete</button></form>{% endif %}
 </div></div>{% endblock %}
 {% block body %}
 {% if msg %}<div class="note ok">{{ msg }}</div>{% endif %}{% if error %}<div class="note bad">{{ error }}</div>{% endif %}
@@ -78,7 +78,7 @@
 
 <div class="card">
 {% if c.audio and "listen" in rights %}
- <audio id="au" preload="metadata" src="/recordings/{{ c.rec.id }}/audio"></audio>
+ <audio id="au" preload="metadata" src="/recordings/{{ c.rec.id }}/audio{{ '?whole=1' if whole }}"></audio>
  <div class="player">
   <button class="play" id="pb" type="button" aria-label="Play"><svg viewBox="0 0 24 24" id="pi"><path d="M8 5v14l11-7z"/></svg></button>
   <div class="wave{{ ' flat' if not segs }}" id="wv" title="Click to jump; bars show who was speaking (from the transcript)">{% for b in bars %}<i class="{{ b.who }}" style="height:{{ b.h }}%"></i>{% endfor %}</div>
@@ -88,7 +88,7 @@
   <div class="seg" id="ch" role="group" aria-label="Channels"><button type="button" class="on" data-v="both">Both</button><button type="button" data-v="agent">Agent</button><button type="button" data-v="caller">Caller</button></div>
   <div class="seg" id="sp" role="group" aria-label="Speed">{% for v in ["0.75", "1", "1.25", "1.5"] %}<button type="button" data-v="{{ v }}" class="{{ 'on' if v == '1' }}">{{ v }}&times;</button>{% endfor %}</div>
  </div>
-{% if c.more_recs %}
+{% if c.more_recs and not whole %}
  <div class="small" style="margin-top:10px"><b>This call was recorded in {{ c.more_recs | length + 1 }} parts.</b> The longest plays above; the others:
   {% for r in c.more_recs %}<div style="display:flex;gap:10px;align-items:center;margin-top:6px">
    <span class="muted">Part {{ loop.index + 1 }}{% if r.duration_s %} · {{ r.duration_s | mmss }}{% endif %}</span>
@@ -297,7 +297,7 @@
       var doc = new DOMParser().parseFromString(t, 'text/html'), bad = doc.querySelector('.note.bad');
       if (bad) {  /* refused (for example a question without words): say why, nothing is running */
         var ty = c.querySelector('.msg.typing'); if (ty) ty.remove();
-        if (!bubble('bot', bad.textContent.trim())) alert(bad.textContent.trim());
+        if (!bubble('bot', bad.textContent.trim())) csAsk({title: 'Could not answer', text: bad.textContent.trim(), no: false});
         if (btn) btn.disabled = false; c.removeAttribute('data-busy'); return;
       }
       watch();

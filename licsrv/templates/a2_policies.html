@@ -50,8 +50,8 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--te
 /* ---- tidy cards, save box in the left column ---- */
 .pol>.card:first-child{display:flex;flex-direction:column}
 .sidesave{margin-top:auto;padding-top:14px;position:sticky;bottom:0;background:var(--surface)}
-.sidesave>span{display:block;font-size:12.5px;line-height:1.45;color:var(--muted-strong);background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
-.sidesave>span b{display:block;color:var(--text);font-size:13.5px;margin-bottom:2px}
+.sidesave>#dirty{display:block;font-size:12.5px;line-height:1.45;color:var(--muted-strong);background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.sidesave>#dirty>b{display:block;color:var(--text);font-size:13.5px;margin-bottom:2px}
 .sidesave-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .sidesave-btns button{width:100%}
 .pscroll>.card,.pscroll>.pgrid>.card{border:1px solid var(--line);box-shadow:var(--shadow);padding:18px 22px 10px}
@@ -103,7 +103,7 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--te
  <form method="get" action="/policies" class="inline"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="id" value="{{ sid if scope != 'org' else '' }}">
   <select name="preview" aria-label="Preview what a person gets" onchange="this.form.submit()"><option value="">Preview what a person gets...</option>{% for p in people %}<option value="{{ p.id }}" {{ "selected" if prev and prev.user and prev.user.id == p.id }}>{{ p.name }}</option>{% endfor %}</select>
   <noscript><button class="alt">Preview</button></noscript></form>
- <form method="post" action="/policies/refresh" class="inline" onsubmit="return confirm('Ask every PC to fetch its rules now?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt" title="PCs pick up saved rules by themselves within about 15 seconds while ClearSpeak runs; use this if a PC seems to have missed a change.">Refresh rules on all PCs now</button></form>
+ <form method="post" action="/policies/refresh" class="inline" data-confirm="Ask every PC to fetch its rules now?" data-confirm-text="PCs pick up saved rules by themselves within about 15 seconds while ClearSpeak runs. Use this if a PC seems to have missed a change." data-confirm-yes="Refresh rules"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt" title="PCs pick up saved rules by themselves within about 15 seconds while ClearSpeak runs; use this if a PC seems to have missed a change.">Refresh rules on all PCs now</button></form>
 </div></div>{% endblock %}
 {% block body %}
 {%- macro segr(name, options, current, disabled=false, label="") -%}
@@ -172,13 +172,13 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--te
   </ul>
  </div>
 {% if sid %}<div class="sidesave" role="region" aria-label="Save">
- <span id="dirty"><b>No unsaved changes</b> · saving reaches {{ affected }} {{ "person" if affected == 1 else "people" }} within about 15 seconds</span>
+ <div id="dirty" aria-live="polite"><b>No unsaved changes</b> · saving reaches {{ affected }} {{ "person" if affected == 1 else "people" }} within about 15 seconds</div>
  <div class="sidesave-btns"><button type="button" class="alt" id="discard">Discard</button><button type="submit" form="rules">Save rules</button></div></div>{% endif %}
 </div>
 
 <div class="rcol">
 {% if sid %}
-<form id="rules" method="post" action="/policies" onsubmit="return confirm('Save these rules? This change reaches {{ affected }} {{ "person" if affected == 1 else "people" }}.')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="sid" value="{{ sid }}">
+<form id="rules" method="post" action="/policies" data-confirm="Save these rules for {{ scope_name }}?" data-confirm-text="This reaches {{ affected }} {{ "person" if affected == 1 else "people" }} within about 15 seconds. What changes:" data-confirm-yes="Save rules" data-confirm-changes="csPolicyChanges"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="sid" value="{{ sid }}">
 <nav class="jump" aria-label="Jump to"><a href="#sec-features">Features</a><a href="#sec-recording">Recording</a><a href="#sec-speaker">Speaker</a><a href="#sec-calls">Calls</a><a href="#sec-app">App</a><a href="#sec-storage">Logs and storage</a></nav>
 <div class="pscroll">
 <div class="card" id="sec-features">
@@ -213,12 +213,64 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--te
 </div>
 <script>
 (function(){
- var f=document.getElementById("rules");if(!f)return;var out=document.getElementById("dirty");var tail=out.innerHTML.split("</b>")[1];
- function changed(el){if(el.type==="radio"||el.type==="checkbox")return el.checked!==el.defaultChecked;if(el.tagName==="SELECT")return [].some.call(el.options,function(o){return o.selected!==o.defaultSelected});return el.value!==el.defaultValue}
- function count(){var names={};[].forEach.call(f.elements,function(el){if(el.name&&el.type!=="hidden"&&changed(el))names[el.name]=1});var n=Object.keys(names).length;
-  out.innerHTML="<b>"+(n?n+" unsaved change"+(n===1?"":"s"):"No unsaved changes")+"</b>"+tail}
+ var f=document.getElementById("rules");if(!f)return;var out=document.getElementById("dirty");
+ var reach=" · saving reaches {{ affected }} {{ 'person' if affected == 1 else 'people' }} within about 15 seconds";
+ var INH={{ ('Default' if scope == 'org' else 'As above') | tojson }};
+ // What each choice does, in plain words (by the words shown on the page; an inherited choice by the rule above's words).
+ var L={"On, locked":"Always on; the agent cannot turn it off.","Off, locked":"Always off; the agent cannot turn it on.","Off":"Off for these people.","Agent chooses":"The agent turns it on or off in the app."};
+ var E={
+  s_call_recording:{"On, locked":"Every call is recorded on the PC; the agent cannot turn it off.","Off, locked":"Calls are not recorded on the PC, so no recordings can come to this server.","Agent chooses":"The agent turns call recording on or off in the app."},
+  s_transcription:{"On, locked":"The live transcript runs on every call.","Off, locked":"No transcript on the PC, so no transcripts can come to this server.","Agent chooses":"The agent turns the live transcript on or off."},
+  s_record_sides:{"Both sides":"Recordings keep the agent and the caller.","Agent only":"Recordings keep only the agent's voice; the caller is not saved.","Caller only":"Recordings keep only the caller's voice; the agent is not saved."},
+  s_record_method:{"Agent chooses":"The agent picks in the app how calls are found.","eyeBeam call":"A call starts and ends with the eyeBeam (X-Lite, Bria) call.","Caller's voice":"A call starts when the caller is heard and ends after a quiet minute.","VICIdial screen":"Calls are found from the VICIdial agent screen.","VICIdial API":"Calls are found through the VICIdial API."},
+  s_recording:{"No":"Recordings stay on the PC; none come to this server.","Yes":"Every recorded call is sent to this server.","Yes, when the agent records":"Only the calls the agent records are sent to this server."},
+  s_transcript_upload:{"Yes":"Transcripts come to this server: Calls shows the text and call insights can read it.","No":"Transcripts stay on the PC; new calls show no text here and call insights cannot run."},
+  s_transcript_mask:{"Yes":"Card and phone numbers show as [masked] in new transcripts; call insights cannot read a phone number.","No":"New transcripts keep numbers as they were said."},
+  s_form_upload:{"Yes":"Each call's filled insights are sent to this server.","No":"Call insights stay on the PC."},
+  s_call_form:{"On, locked":"Call insights are filled on every call.","Off, locked":"Call insights are not filled on the PC.","Agent chooses":"The agent turns call insights on or off."},
+  s_show_listen_notice:{"Yes":"The agent sees when a supervisor is listening.","No":"Supervisors listen without the agent being told."},
+  s_settings_password:{"Yes":"Opening the app's settings needs the admin password.","No":"Anyone at the PC can open the app's settings."},
+  s_can_quit:{"Yes":"The agent can close ClearSpeak.","No":"The agent cannot close ClearSpeak."},
+  s_preshift:{"Off":"No voice check before the shift.","Optional":"The agent is offered a voice check before the shift.","Required before work":"The agent must pass the voice check before working."},
+  s_update_ring:{"Pilot":"These PCs get new versions first.","Everyone":"These PCs update with everyone.","Only what I pick":"No automatic updates: you pick a version per PC on Updates."},
+  s_log_upload:{"Yes":"App logs are sent to this server (Technical and support use them).","No":"App logs stay on the PC."}
+ };
+ function esc(t){return String(t).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+ function txt(el){return el?el.textContent.replace(/\s+/g," ").trim():""}
+ function nameOf(row){var b=row.querySelector(".pname b");return txt(b)}
+ // The words for one control's value, now or as loaded (`was`).
+ function words(row,name,was){
+  var els=f.querySelectorAll('[name="'+name+'"]'),el=els[0];
+  if(el.type==="radio"){for(var i=0;i<els.length;i++){if(was?els[i].defaultChecked:els[i].checked)return {v:els[i].value,t:txt(els[i].parentNode)}}return {v:"",t:""}}
+  if(el.type==="checkbox"){var on=was?el.defaultChecked:el.checked;return {v:on?"true":"false",t:on?"Yes":"No"}}
+  if(el.tagName==="SELECT"){var o=el.options[was?first(el):el.selectedIndex]||el.options[0];return {v:o.value,t:txt(o)}}
+  var x=was?el.defaultValue:el.value;return x===""?{v:"inherit",t:INH}:{v:x,t:x}}
+ function above(row){return txt(row.querySelector(".pabove"))}
+ function shown(w,row){return w.v==="inherit"?w.t+" ("+above(row)+")":w.t}
+ function effect(name,w,row){
+  var t=w.v==="inherit"?above(row):w.t,pre=w.v==="inherit"?"Follows the rule above: ":"";
+  if(name==="s_keep_days"){var d=parseInt(t,10);return pre+(d>0?"Call files are deleted from the PC after "+d+" day"+(d===1?"":"s")+".":"The PC's own setting decides how long call files stay.")}
+  var m=(E[name]||{})[t]||L[t]||"";return m?pre+m:(pre?pre+t+".":"")}
+ function changed(el){if(el.type==="radio"||el.type==="checkbox")return el.checked!==el.defaultChecked;if(el.tagName==="SELECT")return el.selectedIndex!==first(el);return el.value!==el.defaultValue}
+ function first(sel){for(var i=0;i<sel.options.length;i++){if(sel.options[i].defaultSelected)return i}return 0}
+ function changes(){
+  var seen={},list=[];
+  [].forEach.call(f.elements,function(el){
+   if(!el.name||el.type==="hidden"||seen[el.name]||!changed(el))return;seen[el.name]=1;
+   var row=el.closest(".prow");if(!row)return;var nm=nameOf(row);
+   if(el.name==="app_password"){list.push({k:nm,v:"<b>a new password</b>",e:"The app asks for the new password next time."});return}
+   if(el.name==="app_password_builtin"){list.push({k:nm,v:el.checked?"<b>the built-in password</b>":"<b>not the built-in password</b>",e:""});return}
+   var a=words(row,el.name,true),b=words(row,el.name,false);
+   if(el.name.indexOf("d_")===0){list.push({k:nm+": on for a new PC",v:"<s>"+esc(a.t)+"</s> &rarr; <b>"+esc(b.t)+"</b>",e:b.v==="true"?"A newly installed PC starts with it on.":"A newly installed PC starts with it off."});return}
+   list.push({k:nm,v:"<s>"+esc(shown(a,row))+"</s> &rarr; <b>"+esc(shown(b,row))+"</b>",e:effect(el.name,b,row)})});
+  return list}
+ function html(list){return list.map(function(c){return '<li><span class="k">'+esc(c.k)+'</span><span class="v">'+c.v+'</span>'+(c.e?'<span class="e">'+esc(c.e)+'</span>':"")+"</li>"}).join("")}
+ function count(){var list=changes(),n=list.length;
+  out.innerHTML="<b>"+(n?n+" unsaved change"+(n===1?"":"s"):"No unsaved changes")+"</b>"+(n?'<ul class="chg">'+html(list)+"</ul>":reach)}
  f.addEventListener("input",count);f.addEventListener("change",count);
  document.getElementById("discard").addEventListener("click",function(){f.reset();count()});
+ window.csPolicyChanges=changes; /* the base page's confirm panel lists these (data-confirm-changes on the form) */
+ count();
 })();
 </script>
 {% endblock %}

@@ -195,14 +195,15 @@ def test_admin_role_opens_them(onprem):
 
 
 def test_names_in_confirm_prompts_cannot_break_out_of_the_script(onprem):
-    """A name with a quote must not end the confirm() text (it would run as script, or skip the question)."""
+    """A name with a quote must not break out of the confirm text (it would run as script, or skip the question): it sits
+    escaped in a data-confirm attribute that the panel shows as plain text."""
     with SessionLocal() as db:
         db.get(User, onprem["ids"]["Kavya T"]).name = "Kav'); alert(1); ('"
         db.add(Team(org_id=onprem["world"]["org_a"], name="Ops'); alert(2); ('"))
         db.commit()
     page = onprem["owner"].get("/agents").text
-    assert r"confirm(&#34;Switch Kav\u0027); alert(1); (\u0027 off and revoke their licenses?&#34;)" in page
-    assert "confirm('Switch" not in page
+    assert 'data-confirm="Switch Kav&#39;); alert(1); (&#39; off?"' in page
+    assert "confirm('Switch" not in page and "alert(1); ('" not in page
     teams = onprem["owner"].get("/teams").text
-    assert r"confirm(&#34;Remove team Ops\u0027); alert(2); (\u0027? Its people stay, in no team.&#34;)" in teams
-    assert "confirm('Remove team" not in teams
+    assert 'data-confirm="Remove team Ops&#39;); alert(2); (&#39;?"' in teams
+    assert "confirm('Remove team" not in teams and "alert(2); ('" not in teams

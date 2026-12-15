@@ -23,7 +23,7 @@
  <form method="post" action="/licenses/{{ l.id }}/replace-device"><input type="hidden" name="csrf" value="{{ csrf }}"><h4>Moved to a new PC</h4>
   <p class="muted small" style="margin:0 0 8px">Paste the Device Code from the new PC. The old PC stops being licensed; the days left carry over.</p>
   <div class="row"><input name="device_code" required placeholder="XXXX-XXXX-XXXX-..." autocomplete="off" spellcheck="false" style="flex:1;min-width:0;font-family:'Cascadia Mono',Consolas,monospace" aria-label="New Device Code"><button class="alt sm">Move</button></div></form>
- <form method="post" action="/licenses/{{ l.id }}/revoke" onsubmit="return confirm('Revoke this license? The seat is freed now.')"><input type="hidden" name="csrf" value="{{ csrf }}"><h4>Revoke</h4>
+ <form method="post" action="/licenses/{{ l.id }}/revoke" data-confirm="Revoke this license? The seat is freed now."><input type="hidden" name="csrf" value="{{ csrf }}"><h4>Revoke</h4>
   <div class="row"><input name="reason" placeholder="Reason, e.g. left the company" style="flex:1;min-width:0"><button class="bad sm">Revoke</button></div></form>
 </div></details>{% endif %}</td></tr>{% endfor %}</table></div>
 {% else %}<div class="empty"><b>{{ "No " ~ status ~ " licenses" if status else "No licenses yet" }}</b>{% if not status %}<a href="/licenses/new">Issue the first license</a> with a Device Code from someone's PC.{% endif %}</div>{% endif %}

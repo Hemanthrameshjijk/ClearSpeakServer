@@ -881,6 +881,21 @@ def register(app: FastAPI, issue) -> None:
             raise HTTPException(404, "No such release.")
         return FileResponse(r.path, filename=r.filename or f"ClearSpeak-{r.version}.exe", media_type="application/octet-stream")
 
+    @app.get("/v2/install/{sha256}")
+    def install_file(sha256: str, db: Session = Depends(get_db)):
+        """The installer the small web setup (ClearSpeak-WebSetup.exe, about 1 MB) downloads: an uploaded version, found
+        by its SHA-256, which is built into that setup. Public, as the setup runs before the PC is set up: whoever has
+        the setup file could have had the full installer, and the hash names one exact file. The setup checks the
+        hash again before it runs the file."""
+        sha256 = sha256.lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+            raise HTTPException(404, "No such installer.")
+        r = db.scalar(select(Release).where(Release.sha256 == sha256).order_by(Release.created_at.desc()).limit(1))
+        if not r or not r.path or not Path(r.path).exists():
+            raise HTTPException(404, "No such installer: upload this version on the Updates page.")
+        name = r.filename if (r.filename or "").lower().endswith(".msi") else f"ClearSpeak-{r.version}.msi"
+        return FileResponse(r.path, filename=name, media_type="application/octet-stream")
+
 
 def queue_command(db: Session, dev: Device, ctype: str, args: dict, admin: AdminUser | None, hours: int | None = 24) -> AgentCommand:
     """Sign-out never expires; others (a message, a log request) are dropped after `hours` if the PC never came online."""

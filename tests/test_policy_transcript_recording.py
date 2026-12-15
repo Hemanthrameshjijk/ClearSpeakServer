@@ -105,7 +105,7 @@ def test_policy_form_shows_words_sets_password_and_never_shows_it(setup):
     page = owner.get("/policies").text
     for words in ("Live transcript on the PC", "Record calls on the PC", "Send call recordings to this server", "Yes, when the agent records",
                   "Required before work", "On, locked", "Off, locked", "Set the app's admin password", "Use the built-in password",
-                  'autocomplete="new-password"', 'minlength="8"', "This change reaches", "Refresh rules on all PCs now"):
+                  'autocomplete="new-password"', 'minlength="8"', "This reaches 1 person", "Refresh rules on all PCs now"):
         assert words in page, words
     assert ">agent<" not in page and ">never<" not in page, "raw values are not shown in the selects"
     form = {"csrf": csrf(owner, "/policies"), "scope": "org", "s_transcription": "on", "s_call_recording": "off", "app_password": "Floor2-secret"}
@@ -163,8 +163,10 @@ def test_refresh_rules_now_per_pc_and_for_all(setup):
     agent.call("POST", "/v2/agent/heartbeat", {"state": "ok", "app_version": "1.4.0"})
     page = owner.get("/live").text
     assert "Refresh rules now" in page and 'value="refresh_policy"' in page
-    assert "return confirm('Ask this PC to upload its logs now?')" in page, "Collect logs asks first"
-    assert "return confirm('Sign this PC out of ClearSpeak?')" in page
+    assert "logs now?\" data-confirm-text=" in page and 'data-confirm-yes="Collect logs"' in page, "Collect logs asks first"
+    assert "PC out of ClearSpeak?\" data-confirm-text=" in page and 'data-confirm-yes="Sign out PC" data-confirm-danger' in page
+    assert "return confirm(" not in page, "no browser pop-ups: the site's own panel asks"
+
     assert 'name="text" required maxlength="500"' in page
     r = owner.post(f"/live/{agent.dev}/command", data={"csrf": csrf(owner, "/live"), "type": "refresh_policy"}, follow_redirects=False)
     assert "about 15 seconds" in r.headers["location"].replace("%20", " ")
@@ -239,7 +241,9 @@ def test_an_admin_cannot_change_their_own_or_another_admins_sign_in(setup):
         owner_id = db.query(AdminUser).filter(AdminUser.org_id == world["org_a"], AdminUser.role == "owner").first().id
     r = owner.post(f"/teams/staff/{owner_id}", data={"csrf": csrf(owner, "/teams"), "role": "auditor"}, follow_redirects=False)
     assert "cannot be changed" in r.headers["location"].replace("%20", " ")
-    assert "return confirm('Change the role or rights of this sign-in?')" in owner.get("/teams").text
+    teams = owner.get("/teams").text
+    assert "s sign-in?\" data-confirm-text=" in teams and 'data-confirm-changes="1"' in teams, "role changes list old -> new"
+    assert 'data-e="Sees and looks after only the teams ticked below."' in teams
 
 
 def test_team_pages_stay_owner_only(setup):
@@ -257,7 +261,7 @@ def test_confirm_dialogs_and_required_fields(setup):
     world, agent, owner = setup
     agent.call("POST", "/v2/agent/heartbeat", {"app_version": "1.4.0"})
     page = owner.get("/policies").text
-    assert "return confirm('Save these rules? This change reaches 1 person.')" in page
+    assert 'data-confirm-changes="csPolicyChanges"' in page and "Save these rules for" in page and "This reaches 1 person within about 15 seconds" in page
     teams = owner.get("/teams").text
     assert 'name="name" required maxlength="120"' in teams
     with SessionLocal() as db:
@@ -265,8 +269,8 @@ def test_confirm_dialogs_and_required_fields(setup):
         db.add(Release(org_id=world["org_a"], version="1.5.0", ring="pilot", path="x", filename="x.msi", sha256="0" * 64, size=1))
         db.commit()
     upd = owner.get("/updates").text
-    assert "Change who is offered this version?" in upd and 'data-was="pilot"' in upd
-    assert "return confirm('Change what the ticked PCs install?')" in upd
+    assert "csAsk({title: 'Offer '" in upd and 'data-was="pilot"' in upd
+    assert 'data-confirm="Change what the ticked PCs install?"' in upd and 'data-confirm-changes="csUpdChanges"' in upd
 
 
 # ---- 6. dashboard for supervisors and auditors -------------------------------------------------------------------------------------

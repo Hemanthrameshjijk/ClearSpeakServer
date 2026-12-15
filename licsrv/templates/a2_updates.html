@@ -62,7 +62,7 @@ tr:target td{background:var(--primary-soft)}
 </div>
 
 <div class="card"><div class="card-head"><h3 class="sec-title">PCs</h3><span class="aside">Pin a version (also an older one, to roll back) or hold a PC on what it has</span></div>
-{% if pcs %}<form method="post" action="/updates/pcs" id="pcs" onsubmit="return confirm('Change what the ticked PCs install?')"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% if pcs %}<form method="post" action="/updates/pcs" id="pcs" data-confirm="Change what the ticked PCs install?" data-confirm-yes="Apply" data-confirm-changes="csUpdChanges"><input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="row" style="gap:8px;align-items:flex-end;margin-bottom:12px">
  <div><label for="act">For the ticked PCs</label><select id="act" name="action" onchange="document.getElementById('ver').disabled=this.value!=='pin'">
   <option value="pin">Install this version</option><option value="ring">Follow their ring</option><option value="hold">Hold on their current version</option></select></div>
@@ -94,14 +94,33 @@ tr:target td{background:var(--primary-soft)}
 </form>
 </dialog>
 <script>
+/* The ticked PCs, what each runs and what it will install (the confirm panel's list). */
+function csUpdChanges(f) {
+  var ticked = [].filter.call(f.querySelectorAll('input[name=dev]'), function (c) { return c.checked; });
+  if (!ticked.length) { csAsk({title: 'No PC is ticked', text: 'Tick the PCs to change first.', no: false}); return null; }
+  var act = f.querySelector('#act').value, ver = f.querySelector('#ver').value;
+  var E = {pin: 'Installs ' + ver + ' when the agent is not on a call (also an older version, to roll back).', ring: 'Gets what its ring is offered.', hold: 'Gets no updates until you change it here.'};
+  return ticked.map(function (c) {
+    var row = c.closest('tr'), runs = (row.querySelector('[data-l=Running]') || {}).textContent || '?', code = (row.querySelector('.mono') || {}).textContent || '';
+    runs = runs.trim();
+    var to = act === 'pin' ? 'install ' + ver : act === 'ring' ? 'follow its ring' : 'hold on ' + runs;
+    return {k: c.getAttribute('aria-label') + (code ? ' (' + code.trim() + ')' : ''), v: 'runs <s>' + csEsc(runs) + '</s> &rarr; <b>' + csEsc(to) + '</b>',
+            e: act === 'pin' && runs === ver ? 'Already runs ' + ver + ': it stays on it and skips newer ring versions.' : E[act]};
+  });
+}
 document.querySelectorAll('time.local').forEach(function (t) {
   var d = new Date(t.getAttribute('datetime')); if (isNaN(d)) return;
   t.textContent = d.toLocaleString(undefined, {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'});
 });
 document.querySelectorAll('.rel .segr').forEach(function (g) {
   g.addEventListener('change', function (e) {
-    if (confirm('Change who is offered this version?')) { g.closest('form').submit(); }
-    else { g.querySelectorAll('input').forEach(function (i) { i.checked = i.value === g.dataset.was; }); }
+    var now = g.querySelector('input:checked'), was = g.querySelector('input[value="' + g.dataset.was + '"]');
+    var name = function (i) { return i ? i.closest('label').textContent.trim() : '?'; };
+    var ver = (g.getAttribute('aria-label') || '').replace(/^Offer /, '').replace(/ to$/, '');
+    var E = {off: 'No ring is offered it: only PCs you pin to it (below) install it.', pilot: 'PCs in the Pilot ring install it when the agent is not on a call.',
+             everyone: 'Every PC that follows a ring installs it when the agent is not on a call.'};
+    csAsk({title: 'Offer ' + ver + ' to ' + name(now) + '?', list: [{k: 'Offered to', v: '<s>' + csEsc(name(was)) + '</s> &rarr; <b>' + csEsc(name(now)) + '</b>', e: E[now.value] || ''}], yes: 'Change'})
+      .then(function (y) { if (y) { g.closest('form').submit(); } else { g.querySelectorAll('input').forEach(function (i) { i.checked = i.value === g.dataset.was; }); } });
   });
 });
 </script>{% endblock %}

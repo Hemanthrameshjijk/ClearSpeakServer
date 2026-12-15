@@ -162,6 +162,20 @@ dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:
 dialog.drawer{position:fixed;inset:0 0 0 auto;margin:0;width:100%;max-width:600px;height:100dvh;max-height:none;border:0;border-left:1px solid var(--line);padding:0;background:var(--surface);color:var(--text);box-shadow:-16px 0 48px rgba(15,25,50,.18)}
 dialog.drawer[open]{display:flex;flex-direction:column;animation:drawer-in .22s ease-out}
 dialog.drawer::backdrop{background:rgba(12,18,34,.46)}
+/* The confirm panel (csAsk): every "are you sure" on the site, with what changes when there is something to list. */
+dialog.confirm{border:1px solid var(--line);border-radius:16px;padding:0;width:min(560px,94vw);background:var(--surface);color:var(--text);box-shadow:0 24px 60px rgba(15,25,50,.3)}
+dialog.confirm::backdrop{background:rgba(12,18,34,.46)}
+dialog.confirm .in{padding:22px 24px 18px}
+dialog.confirm h3{margin:0 0 6px;font-size:18px;line-height:1.3} dialog.confirm p{margin:0;color:var(--muted-strong);font-size:14px;line-height:1.5;white-space:pre-line}
+dialog.confirm .btns{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+dialog.confirm.danger h3{color:var(--bad)}
+.chg{list-style:none;margin:8px 0 0;padding:0;max-height:min(46vh,420px);overflow:auto;scrollbar-width:thin}
+.chg li{padding:8px 0;border-top:1px solid var(--line)} .chg li:first-child{border-top:0;padding-top:2px}
+.chg .k{display:block;font-weight:600;color:var(--text);font-size:13px}
+.chg .v{display:block;font-size:12.5px;color:var(--muted-strong)} .chg .v s{color:var(--muted)} .chg .v b{display:inline;color:var(--primary);font-size:inherit;margin:0}
+.chg .e{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
+dialog.confirm .chg{max-height:55vh;margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
+dialog.confirm .chg .k{font-size:14px} dialog.confirm .chg .v,dialog.confirm .chg .e{font-size:13.5px}
 @keyframes drawer-in{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}
 dialog.drawer>form{display:flex;flex-direction:column;height:100%;min-height:0}
 .drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px 16px;border-bottom:1px solid var(--line)}
@@ -568,7 +582,6 @@ document.addEventListener("click",function(e){var b=e.target.closest("[data-copy
 /* Forms with data-confirm ask first; data-disable-form blocks a second click while the first is sent. */
 document.addEventListener("submit",function(e){var f=e.target;if(!f.matches||!f.matches("form[data-disable-form]"))return;
  if(f.dataset.sent){e.preventDefault();return}
- var m=f.getAttribute("data-confirm");if(m&&!confirm(m)){e.preventDefault();return}
  f.dataset.sent="1";var b=f.querySelector("button");if(b){b.setAttribute("aria-busy","true");b.textContent=b.getAttribute("data-busy-text")||b.textContent;setTimeout(function(){b.disabled=true},0)}});
 /* Quick-pick buttons: <button data-set="#id" data-value="90"> */
 document.addEventListener("click",function(e){var b=e.target.closest("[data-set]");if(!b)return;e.preventDefault();var el=document.querySelector(b.dataset.set);if(el){el.value=b.dataset.value;el.dispatchEvent(new Event("input",{bubbles:true}))}});
@@ -580,7 +593,7 @@ document.addEventListener("keydown",function(e){if(e.key==="Escape")document.que
    Closing a form that has unsaved typing asks first. */
 (function(){
  function dirty(d){var f=d.querySelector("form");return f&&f.dataset.dirty==="1"}
- function close(d){if(dirty(d)&&!confirm("Close without saving? What you typed will be lost."))return;d.close()}
+ function close(d){if(!dirty(d)){d.close();return}csAsk({title:"Close without saving?",text:"What you typed will be lost.",yes:"Close without saving",noText:"Keep editing",danger:true}).then(function(y){if(y){var f=d.querySelector("form");if(f)f.dataset.dirty="";d.close()}})}
  function open(d){var sc=d.querySelector(".drawer-body fieldset.step:not([hidden])")||d.querySelector(".drawer-body");
   var f=sc&&sc.querySelector("input:not([type=hidden]):not([type=checkbox]),select,textarea");
   d.querySelectorAll("[autofocus]").forEach(function(x){x.removeAttribute("autofocus")});if(f)f.setAttribute("autofocus","");d.showModal();if(f)f.focus()}
@@ -786,6 +799,75 @@ document.querySelectorAll('dialog.drawer[data-autoopen="1"]').forEach(function(d
  label();
  var row=document.querySelector('.who-row');
  if(row){row.insertBefore(b,row.querySelector('form'))}else{b.classList.add('float');document.body.appendChild(b)}
+})();
+</script>
+<dialog class="confirm" id="cs-ask" aria-labelledby="cs-ask-t" aria-describedby="cs-ask-p"><div class="in">
+ <h3 id="cs-ask-t"></h3><p id="cs-ask-p"></p><ul class="chg" id="cs-ask-l" hidden></ul>
+ <div class="btns"><button type="button" class="alt" id="cs-ask-no">Cancel</button><button type="button" id="cs-ask-yes">OK</button></div>
+</div></dialog>
+<script>
+/* csAsk({title, text, list:[{k, v (html), e}], yes, danger, no:false}) -> Promise<bool>: the site's own confirm panel.
+   A form (or its submit button) with data-confirm="Title" asks before it is sent: data-confirm-text (more words),
+   data-confirm-yes (the button), data-confirm-danger (red), data-confirm-changes ("1": list what changed in the
+   form, old -> new; or the name of a function(form) that returns that list). */
+(function(){
+ var d=document.getElementById("cs-ask"),T=document.getElementById("cs-ask-t"),P=document.getElementById("cs-ask-p"),L=document.getElementById("cs-ask-l"),
+  Y=document.getElementById("cs-ask-yes"),N=document.getElementById("cs-ask-no"),done=null;
+ function esc(t){return String(t==null?"":t).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+ function txt(el){return el?el.textContent.replace(/\s+/g," ").trim():""}
+ window.csEsc=esc;
+ window.csList=function(list){return list.map(function(c){return '<li><span class="k">'+esc(c.k)+'</span>'+(c.v?'<span class="v">'+c.v+'</span>':"")+(c.e?'<span class="e">'+esc(c.e)+'</span>':"")+"</li>"}).join("")};
+ function finish(v){if(done){var f=done;done=null;f(v)}}
+ window.csAsk=function(o){return new Promise(function(res){
+  finish(false);done=res;
+  T.textContent=o.title||"Are you sure?";P.textContent=o.text||"";P.hidden=!o.text;
+  var list=o.list||[];L.innerHTML=csList(list);L.hidden=!list.length;
+  Y.textContent=o.yes||"OK";Y.className=o.danger?"bad":"";N.hidden=o.no===false;N.textContent=o.noText||"Cancel";
+  d.classList.toggle("danger",!!o.danger);
+  if(d.showModal){if(!d.open)d.showModal();(o.danger&&o.no!==false?N:Y).focus()}else{res(o.no===false||confirm((o.title||"")+"\n\n"+(o.text||"")));done=null}})};
+ Y.addEventListener("click",function(){d.close();finish(true)});
+ N.addEventListener("click",function(){d.close();finish(false)});
+ d.addEventListener("close",function(){finish(false)});
+ d.addEventListener("click",function(e){if(e.target===d){d.close()}});
+ /* What changed in a form since the page loaded: one line per setting, old -> new. */
+ function lbl(el){
+  if(el.dataset.label)return el.dataset.label;
+  var g=el.closest("[data-label]");if(g)return g.dataset.label;
+  var rg=el.closest("[role=radiogroup]");if(rg&&rg.getAttribute("aria-label"))return rg.getAttribute("aria-label");
+  if(el.labels&&el.labels.length&&el.type!=="checkbox"&&el.type!=="radio")return txt(el.labels[0]);
+  return el.getAttribute("aria-label")||el.name}
+ function first(s){for(var i=0;i<s.options.length;i++){if(s.options[i].defaultSelected)return i}return 0}
+ function changed(el){if(el.type==="radio"||el.type==="checkbox")return el.checked!==el.defaultChecked;if(el.tagName==="SELECT")return el.selectedIndex!==first(el);return el.value!==el.defaultValue}
+ window.csChanges=function(f){
+  var out=[],seen={},groups={};
+  [].forEach.call(f.elements,function(el){
+   if(!el.name||el.type==="hidden"||el.type==="submit"||el.type==="button"||el.disabled||!changed(el))return;
+   if(el.type==="checkbox"){var fld=el.closest(".field,fieldset,[data-label]"),gk=fld?(fld.dataset.label||txt(fld.querySelector("label,legend"))):lbl(el);
+    var g=groups[gk]||(groups[gk]={add:[],rm:[]});(el.checked?g.add:g.rm).push(txt(el.closest("label"))||el.getAttribute("aria-label")||el.value);return}
+   if(seen[el.name])return;seen[el.name]=1;
+   var a,b,e="";
+   if(el.type==="radio"){var rs=f.querySelectorAll('input[type=radio][name="'+el.name+'"]');[].forEach.call(rs,function(r){if(r.defaultChecked)a=r;if(r.checked)b=r});
+    a=a?txt(a.closest("label")):"(none)";e=b&&b.dataset.e||"";b=b?txt(b.closest("label")):"(none)"}
+   else if(el.tagName==="SELECT"){var oa=el.options[first(el)],ob=el.options[el.selectedIndex];a=txt(oa);b=txt(ob);e=ob&&ob.dataset.e||""}
+   else if(el.type==="password"){out.push({k:lbl(el),v:"<b>a new password</b>",e:""});return}
+   else{a=el.defaultValue||"(empty)";b=el.value||"(empty)"}
+   out.push({k:lbl(el),v:"<s>"+esc(a)+"</s> &rarr; <b>"+esc(b)+"</b>",e:e})});
+  Object.keys(groups).forEach(function(k){var g=groups[k];var v=[];if(g.add.length)v.push("<b>Added:</b> "+esc(g.add.join(", ")));if(g.rm.length)v.push("<s>Removed: "+esc(g.rm.join(", "))+"</s>");out.push({k:k,v:v.join("<br>")})});
+  return out};
+ document.addEventListener("submit",function(e){
+  var f=e.target,s=e.submitter;if(!f.matches)return;
+  var src=s&&s.hasAttribute("data-confirm")?s:(f.hasAttribute("data-confirm")?f:null);
+  if(!src||(s&&s.hasAttribute("data-no-confirm")))return;
+  if(f._csOk){f._csOk=false;return}
+  e.preventDefault();e.stopImmediatePropagation();
+  if(!f.noValidate&&!(s&&s.formNoValidate)&&!f.checkValidity()){f.reportValidity();return}
+  var o={title:src.dataset.confirm,text:src.dataset.confirmText||"",yes:src.dataset.confirmYes||"OK",danger:src.hasAttribute("data-confirm-danger")};
+  var fn=src.dataset.confirmChanges;
+  if(fn){var list=fn==="1"?csChanges(f):(window[fn]?window[fn](f):[]);
+   if(list===null)return;
+   if(!list.length){csAsk({title:"Nothing to save",text:"Nothing was changed, so there is nothing to save.",yes:"OK",no:false});return}o.list=list}
+  csAsk(o).then(function(y){if(!y)return;f._csOk=true;if(f.requestSubmit){f.requestSubmit(s&&s.form===f?s:undefined)}else{f.submit()}})
+ },true);
 })();
 </script>
 </body></html>

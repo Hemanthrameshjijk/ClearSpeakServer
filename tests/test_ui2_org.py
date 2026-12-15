@@ -110,7 +110,7 @@ def test_admins_and_teams_actions_and_rules(onprem):
     assert r.status_code == 200 and "Temporary password" in r.text and 'href="/teams"' in r.text
     sup = add_signin(onprem, "supervisor", teams=[tid], rights=["listen"])
     page = owner.get("/teams").text
-    assert "No supervisor" not in page and "Listen" in page and "return confirm('Change the role or rights of this sign-in?')" in page
+    assert "No supervisor" not in page and "Listen" in page and 'data-confirm-changes="1"' in page
     with SessionLocal() as db:
         imran = db.query(AdminUser).filter(AdminUser.email == "imran@example.com").one().id
     # Reset password and switch off (owner only), back on Admins and teams.

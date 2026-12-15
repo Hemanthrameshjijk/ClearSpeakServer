@@ -2,6 +2,8 @@
 sent (summary, recording, masked transcript), filters and search, Supervisors only their teams, Auditors read-only,
 calls without a recording or transcript shown as such, and the old /recordings links still landing on the call."""
 
+import io
+import re
 import time
 from datetime import datetime, timezone
 
@@ -399,3 +401,57 @@ def test_technical_lists_agents_and_shows_full_history_in_tabs(srv, tmp_path):
     hist = rep.split('id="history"')[1].split('<div class="card flush">')[0]
     assert "dayfold" in hist and "Errors and problems" not in hist and "Checks and hearing" not in hist
 
+
+
+def test_a_call_recorded_in_wav_parts_plays_as_one_file(srv, tmp_path):
+    """Two WAV files of one call (the app stopped while the caller was quiet): one player, one file, laid on the call's
+    time line with silence between, the overlap (pre-roll) played once; protect and delete cover both files."""
+    import struct
+    import wave as wavmod
+    p = seed(srv, tmp_path)
+
+    def wav(path, secs, level):
+        with wavmod.open(str(path), "wb") as w:
+            w.setnchannels(2), w.setsampwidth(2), w.setframerate(1000)
+            w.writeframes(struct.pack("<hh", level, level) * (secs * 1000))
+        return path
+
+    a, b = wav(tmp_path / "pa.wav", 10, 1000), wav(tmp_path / "pb.wav", 5, 2000)
+    with SessionLocal() as db:
+        first = db.get(AgentFile, p["rec"])
+        first.path, first.size, first.duration_s = str(a), a.stat().st_size, 10
+        more = AgentFile(org_id=first.org_id, device_id=first.device_id, user_id=first.user_id, kind="recording", call_id="call-1",
+                         fmt="wav", path=str(b), size=b.stat().st_size, complete=True, start_ms=first.start_ms + 20_000,
+                         duration_s=5, name="call-1-2.wav")
+        db.add(more)
+        db.commit()
+        more_id = more.id
+    owner = web(srv, "a@example.com")
+    page = owner.get(f"/calls/{key(p['priya'], 'call-1')}").text
+    assert f'src="/recordings/{p["rec"]}/audio?whole=1"' in page and "recorded in 2 parts" not in page
+    body = owner.get(f"/recordings/{p['rec']}/audio?whole=1").content
+    with wavmod.open(io.BytesIO(body), "rb") as w:
+        assert (w.getnchannels(), w.getframerate(), w.getnframes()) == (2, 1000, 25_000)
+        frames = w.readframes(25_000)
+    at = lambda s: struct.unpack_from("<h", frames, int(s * 1000) * 4)[0]  # noqa: E731
+    assert (at(5), at(15), at(22)) == (1000, 0, 2000), "part 1, the silence between, part 2"
+    # A part starting inside the previous one (its pre-roll): the overlap is played once.
+    with SessionLocal() as db:
+        db.get(AgentFile, more_id).start_ms = db.get(AgentFile, p["rec"]).start_ms + 8_000
+        db.commit()
+    from licsrv.agent2 import wavmix
+    with SessionLocal() as db:
+        recs = [db.get(AgentFile, p["rec"]), db.get(AgentFile, more_id)]
+        out = wavmix.joined(wavmix.call_parts(recs), tmp_path / "j" / wavmix.joined_name(recs))
+    with wavmod.open(str(out), "rb") as w:
+        assert w.getnframes() == 13_000
+    page = owner.get(f"/calls/{key(p['priya'], 'call-1')}").text
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    owner.post(f"/recordings/{p['rec']}/hold", data={"csrf": csrf})
+    with SessionLocal() as db:
+        assert db.get(AgentFile, more_id).legal_hold, "protecting the call protects every file of it"
+    owner.post(f"/recordings/{p['rec']}/hold", data={"csrf": csrf})
+    owner.post(f"/recordings/{p['rec']}/delete", data={"csrf": csrf})
+    with SessionLocal() as db:
+        assert db.get(AgentFile, more_id) is None and db.get(AgentFile, p["rec"]) is None
+    assert not a.exists() and not b.exists()

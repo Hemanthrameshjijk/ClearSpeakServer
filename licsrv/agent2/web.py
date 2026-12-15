@@ -1298,10 +1298,19 @@ def register(app: FastAPI, h) -> None:
                 out[e.type] = e.body
         return out or None
 
+    def call_recordings(db, f: AgentFile) -> list[AgentFile]:
+        """Every recording file of `f`'s call (just `f` when it has no call id)."""
+        if not f.call_id:
+            return [f]
+        return list(db.scalars(select(AgentFile).where(AgentFile.org_id == f.org_id, AgentFile.device_id == f.device_id,
+                                                       AgentFile.kind == "recording", AgentFile.call_id == f.call_id)
+                               .order_by(AgentFile.start_ms, AgentFile.created_at)))
+
     @app.get("/recordings/{rec_id}/audio")
-    def recording_audio(rec_id: str, request: Request, download: int = 0, mix: int = 0):
+    def recording_audio(rec_id: str, request: Request, download: int = 0, mix: int = 0, whole: int = 0):
         """The recording as stored (agent left, caller right), or with `mix=1` both sides in both ears (a mono copy,
-        made once and kept two days), to play or (`download=1`) to save."""
+        made once and kept two days), to play or (`download=1`) to save. With `whole=1`, a call recorded in several
+        files is one file: the parts on the call's time line (wavmix.joined)."""
         s, r = org_session(request)
         if r:
             return r
@@ -1314,6 +1323,11 @@ def register(app: FastAPI, h) -> None:
             if not f.path or not Path(f.path).exists():
                 h.deny(db, "This recording's file is no longer on the server (deleted by the retention rule, or moved).")
             path, fmt = Path(f.path), f.fmt
+            if whole and (parts := wavmix.call_parts(recs := call_recordings(db, f))):
+                try:
+                    path = wavmix.joined(parts, api.data_dir() / "cache" / "joined" / wavmix.joined_name(recs))
+                except (OSError, ValueError, struct.error) as e:
+                    h.deny(db, f"Could not join the parts of this call ({e}). Play or download the parts one by one.")
             if mix and fmt == "wav":
                 try:
                     path = wavmix.mixed(path)
@@ -1342,7 +1356,9 @@ def register(app: FastAPI, h) -> None:
         db, admin, _ = s
         try:
             f = recording(db, admin, rec_id)
-            f.legal_hold = not f.legal_hold
+            on = not f.legal_hold
+            for g in call_recordings(db, f):  # a call recorded in several files is protected (or not) as a whole
+                g.legal_hold = on
             db.commit()
             h.audit(db, request, admin, "recording_hold" if f.legal_hold else "recording_unhold", "agent_file", f.id)
             return h.go(f"/recordings/{rec_id}", "Protected: this recording will not be deleted." if f.legal_hold else "No longer protected from deletion.")
@@ -1359,14 +1375,17 @@ def register(app: FastAPI, h) -> None:
             f = recording(db, admin, rec_id)
             if "delete" not in roles.rights(db, admin) or admin.role == "auditor":
                 return h.go(f"/recordings/{rec_id}", error="You do not have the right to delete recordings.")
-            if f.legal_hold:
+            recs = call_recordings(db, f)  # the whole call: every file it was recorded in
+            if any(g.legal_hold for g in recs):
                 return h.go(f"/recordings/{rec_id}", error="This recording is protected from deletion.")
-            if f.path:  # an upload that never finished has no file yet (and "" would mean this folder)
-                Path(f.path).unlink(missing_ok=True)
-                wavmix.drop(f.path)
-            shutil.rmtree(api.data_dir() / "parts" / f.id, ignore_errors=True)  # pieces of an unfinished upload
-            # The call's summary and transcript stay (the confirm text says so): only the sound is deleted.
-            db.delete(f)
+            for g in recs:
+                if g.path:  # an upload that never finished has no file yet (and "" would mean this folder)
+                    Path(g.path).unlink(missing_ok=True)
+                    wavmix.drop(g.path)
+                shutil.rmtree(api.data_dir() / "parts" / g.id, ignore_errors=True)  # pieces of an unfinished upload
+                # The call's summary and transcript stay (the confirm text says so): only the sound is deleted.
+                db.delete(g)
+            wavmix.drop_joined(api.data_dir() / "cache" / "joined", f.device_id, f.call_id or "")
             db.commit()
             h.audit(db, request, admin, "recording_delete", "agent_file", rec_id)
             return h.go("/recordings", "Recording deleted. The call's summary and transcript stay.")

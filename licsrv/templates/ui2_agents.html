@@ -126,12 +126,12 @@
       <p class="muted small" style="margin:0 0 8px">Paste the Device Code from the new PC. The old PC stops being licensed; the days left carry over.</p>
       <div class="row"><input name="device_code" required placeholder="XXXX-XXXX-XXXX-..." autocomplete="off" spellcheck="false" class="mono" style="flex:1;min-width:0" aria-label="New Device Code"><button class="alt sm">Move</button></div></form></details>
     {% if x.dev %}<details><summary>ClearSpeak was uninstalled</summary>
-     <form method="post" action="/devices/{{ x.dev.id }}/uninstalled" onsubmit="return confirm('Move to Deactivated? The seat is freed now and all calls, reports and logs are kept. Installing ClearSpeak again with the installer brings them back.')"><input type="hidden" name="csrf" value="{{ csrf }}">
+     <form method="post" action="/devices/{{ x.dev.id }}/uninstalled" data-confirm="Move {{ p.name }} to Deactivated?" data-confirm-text="The seat is freed now and all their calls, reports and logs are kept. Installing ClearSpeak again with the installer brings them back." data-confirm-yes="Move to Deactivated"><input type="hidden" name="csrf" value="{{ csrf }}">
       <p class="muted small" style="margin:0 0 8px">For a PC ClearSpeak was removed from before version 3.7.2 (newer versions tell the server by themselves). Unlike Revoke, installing again with the installer's token brings the person back.</p>
       <button class="alt sm">Move to Deactivated</button></form></details>{% endif %}
     <details><summary>Revoke</summary>
-     {% if x.dev %}<form method="post" action="/devices/{{ x.dev.id }}/revoke" class="row" onsubmit="return confirm('Revoke this PC? ClearSpeak on it stops at its next check-in and the seat is freed now.')">
-     {% else %}<form method="post" action="/licenses/{{ l.id }}/revoke" class="row" onsubmit="return confirm('Revoke this license? The seat is freed now.')">{% endif %}
+     {% if x.dev %}<form method="post" action="/devices/{{ x.dev.id }}/revoke" class="row" data-confirm="Revoke {{ p.name }}'s PC ({{ l.device_code[:9] }}…)?" data-confirm-text="ClearSpeak on it stops at its next check-in and the seat is freed now. Their calls and reports stay." data-confirm-yes="Revoke" data-confirm-danger>
+     {% else %}<form method="post" action="/licenses/{{ l.id }}/revoke" class="row" data-confirm="Revoke {{ p.name }}'s license ({{ l.device_code[:9] }}…)?" data-confirm-text="ClearSpeak on that PC stops when it next checks the license, and the seat is freed now. Their calls and reports stay." data-confirm-yes="Revoke" data-confirm-danger>{% endif %}
       <input type="hidden" name="csrf" value="{{ csrf }}"><input name="reason" placeholder="Reason, e.g. left the company" style="flex:1;min-width:0" aria-label="Reason"><button class="bad sm">Revoke</button></form></details>
    </div>
   {% else %}
@@ -142,7 +142,7 @@
 
   {% if p.active %}<div class="mg-sec"><h3>Switch off</h3>
    <p class="muted small">Revokes all their licenses and frees the seats. Their history stays.</p>
-   <form method="post" action="/users/{{ p.id }}/deactivate" onsubmit="return confirm({{ ('Switch ' ~ p.name ~ ' off and revoke their licenses?') | tojson | forceescape }})"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger-alt">Switch off {{ p.name }}</button></form></div>{% endif %}
+   <form method="post" action="/users/{{ p.id }}/deactivate" data-confirm="Switch {{ p.name }} off?" data-confirm-text="All their licenses are revoked and the seats freed. Their calls, reports and logs stay." data-confirm-yes="Switch off" data-confirm-danger><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger-alt">Switch off {{ p.name }}</button></form></div>{% endif %}
  </div>
  <div class="drawer-foot"><span class="grow"></span><button type="button" class="alt" data-close>Close</button></div>
 </dialog>

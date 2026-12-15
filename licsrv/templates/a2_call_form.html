@@ -69,7 +69,7 @@
 </div>
 
 <div class="rcol">
-<form id="cform" method="post" action="/call-form" onsubmit="return (event.submitter &amp;&amp; event.submitter.value === 'inherit') || confirm('Save this form? It reaches {{ affected }} {{ "person" if affected == 1 else "people" }}.')">
+<form id="cform" method="post" action="/call-form" data-confirm="Save the call insights form for {{ scope_name }}?" data-confirm-text="It reaches {{ affected }} {{ "person" if affected == 1 else "people" }} within about 15 seconds. Calls already filled keep the questions they had. What changes:" data-confirm-yes="Save form" data-confirm-changes="csFormChanges">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="sid" value="{{ sid if scope == 'team' else '' }}">
 <div class="pscroll">
 <div class="card">
@@ -103,7 +103,7 @@
 </div>
 </div>
 <div class="savebar" role="region" aria-label="Save"><span class="grow"><b>Saving reaches {{ affected }} {{ "person" if affected == 1 else "people" }}</b> · PCs pick it up within about 15 seconds; calls already filled keep the questions they had</span>
- {% if own %}<button type="submit" class="alt" name="action" value="inherit" formnovalidate onclick="return confirm('{{ "Use the organisation form for this team?" if scope == "team" else "Go back to the built-in form?" }}')">{{ "Use the organisation's form" if scope == "team" else "Back to the built-in form" }}</button>{% endif %}
+ {% if own %}<button type="submit" class="alt" name="action" value="inherit" formnovalidate data-confirm="{{ "Use the organisation's form for " ~ scope_name ~ "?" if scope == "team" else "Go back to the built-in form?" }}" data-confirm-text="{{ "This team's own " ~ (fields | length) ~ " questions are removed; it gets the organisation's form" ~ (" (or the app's built-in one if the organisation has none)" if not org_has else "") ~ "." if scope == "team" else "The organisation's own " ~ (fields | length) ~ " questions are removed; PCs without a team form use the app's built-in form." }} It reaches {{ affected }} {{ "person" if affected == 1 else "people" }}." data-confirm-yes="{{ "Use the organisation's form" if scope == "team" else "Use the built-in form" }}">{{ "Use the organisation's form" if scope == "team" else "Back to the built-in form" }}</button>{% endif %}
  <button type="submit" name="action" value="save">Save form</button></div>
 </form>
 </div>
@@ -115,17 +115,36 @@
  function lists(r){var t=r.querySelector("select[name=type]").value,o=r.querySelector("input[name=options]");var on=t==="choice"||t==="multi";o.classList.toggle("opt-off",!on);o.required=on;o.placeholder=on?"billing, outage, new service":"Only for the list types"}
  rows.addEventListener("change",function(e){if(e.target.name==="type")lists(e.target.closest(".qrow"))});
  rows.addEventListener("click",function(e){if(!e.target.classList.contains("rm"))return;var r=e.target.closest(".qrow");r.querySelector("input[name=label]").value="";var o=r.querySelector("input[name=options]");o.required=false;r.style.display="none";number()});
- document.getElementById("add").addEventListener("click",function(){if(rows.querySelectorAll(".qrow:not([style*='none'])").length>=max){alert("At most "+max+" questions.");return}
+ document.getElementById("add").addEventListener("click",function(){if(rows.querySelectorAll(".qrow:not([style*='none'])").length>=max){csAsk({title:"At most "+max+" questions",text:"Remove a question to add another one.",no:false});return}
   var r=blank.content.firstElementChild.cloneNode(true);rows.appendChild(r);lists(r);number();r.querySelector("input[name=label]").focus()});
  document.getElementById("crm").addEventListener("click",function(){
-  if(!confirm("Replace these questions with the CRM form? Nothing is saved until you press Save form."))return;
+  csAsk({title:"Replace these questions with the CRM form?",text:"The questions below are replaced by the sales CRM's form. Nothing is saved until you press Save form.",yes:"Replace questions"}).then(function(y){if(!y)return;
   [].forEach.call(rows.querySelectorAll(".qrow"),function(r){r.remove()});
   CRM.forEach(function(f){var r=blank.content.firstElementChild.cloneNode(true);
    r.querySelector("input[name=key]").value=f.key;r.querySelector("input[name=label]").value=f.label;
    r.querySelector("select[name=type]").value=f.type;r.querySelector("input[name=options]").value=(f.options||[]).join(", ");
    r.querySelector("input[name=description]").value=f.description||"";rows.appendChild(r);lists(r)});
-  number()});
+  number()})});
  [].forEach.call(rows.querySelectorAll(".qrow"),lists);
+ /* What saving changes: the mode, and each question added, removed or changed (the confirm panel's list). */
+ function q(r,was){var g=function(n){var el=r.querySelector("[name="+n+"]");if(!el)return "";if(el.tagName==="SELECT"){var o=was?([].filter.call(el.options,function(o){return o.defaultSelected})[0]||el.options[0]):el.options[el.selectedIndex];return o?o.textContent.trim():""}return (was?el.defaultValue:el.value).trim()};
+  return {key:g("key"),label:g("label"),type:g("type"),options:g("options"),description:g("description")}}
+ var before=[].map.call(rows.querySelectorAll(".qrow"),function(r){return q(r,true)});
+ window.csFormChanges=function(f){var out=[],E=csEsc;
+  var m0=f.querySelector("input[name=mode]:checked"),m1=[].filter.call(f.querySelectorAll("input[name=mode]"),function(i){return i.defaultChecked})[0];
+  if(m0&&m1&&m0!==m1)out.push({k:"Fill the call insights",v:"<s>"+E(m1.parentNode.textContent.trim())+"</s> &rarr; <b>"+E(m0.parentNode.textContent.trim())+"</b>",e:{agent:"The agent turns call insights on or off in the app.",on:"Call insights are filled on every call.",off:"Call insights are not filled on the PCs."}[m0.value]||""});
+  var now=[].filter.call(rows.querySelectorAll(".qrow"),function(r){return r.style.display!=="none"&&r.querySelector("input[name=label]").value.trim()}).map(function(r){return q(r,false)});
+  var byKey={};before.forEach(function(b){if(b.key)byKey[b.key]=b});var kept={};
+  now.forEach(function(n){var b=n.key&&byKey[n.key];
+   if(!b){out.push({k:"Added: "+n.label,v:"<b>"+E(n.type)+"</b>"+(n.options?" · "+E(n.options):""),e:n.description});return}
+   kept[n.key]=1;var d=[];
+   if(b.label!==n.label)d.push("question <s>"+E(b.label)+"</s> &rarr; <b>"+E(n.label)+"</b>");
+   if(b.type!==n.type)d.push("answer type <s>"+E(b.type)+"</s> &rarr; <b>"+E(n.type)+"</b>");
+   if(b.options!==n.options)d.push("answers <s>"+E(b.options||"none")+"</s> &rarr; <b>"+E(n.options||"none")+"</b>");
+   if(b.description!==n.description)d.push("what to look for <s>"+E(b.description||"(empty)")+"</s> &rarr; <b>"+E(n.description||"(empty)")+"</b>");
+   if(d.length)out.push({k:"Changed: "+b.label,v:d.join("<br>")})});
+  before.forEach(function(b){if(b.key&&!kept[b.key]&&b.label)out.push({k:"Removed: "+b.label,v:"",e:"New calls no longer ask it; calls already filled keep their answer."})});
+  return out};
 })();
 </script>
 {% endblock %}

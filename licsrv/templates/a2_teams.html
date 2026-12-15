@@ -45,7 +45,7 @@
   <div class="sups">{% for a in sups if t.id in (scopes[a.id].team_ids or []) %}{% set ns.n = ns.n + 1 %}<span class="avatar" title="{{ a.name or a.email }} (supervisor)">{{ ini(a.name or a.email) }}</span>{% endfor %}
    {% if ns.n == 0 %}<span class="nosup">No supervisor</span>{% endif %}</div>
   <div class="foot"><span>{{ "Own rules" if t.id in own_rules else "Organisation rules" }}</span>
-   <span><form class="inline" method="post" action="/teams/{{ t.id }}/delete" onsubmit="return confirm({{ ('Remove team ' ~ t.name ~ '? Its people stay, in no team.') | tojson | forceescape }})"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost sm" style="color:var(--muted)">Remove</button></form>
+   <span><form class="inline" method="post" action="/teams/{{ t.id }}/delete" data-confirm="Remove team {{ t.name }}?" data-confirm-text="Its people stay, in no team, and follow the organisation's rules from then on." data-confirm-yes="Remove team" data-confirm-danger><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost sm" style="color:var(--muted)">Remove</button></form>
    <a href="/policies?scope=team&id={{ t.id }}">Policy</a></span></div></div>
 {% endfor %}</div>
 {% else %}<div class="card"><div class="empty"><b>No teams yet</b>Put agents in teams so policies, supervisors and reports can follow them.<p style="margin-top:12px"><button type="button" data-open="#new-team">New team</button></p></div></div>{% endif %}
@@ -86,7 +86,7 @@
   <div class="field"><label for="sr">Role</label><select id="sr" name="role">{% if is_owner %}<option value="admin">Admin</option>{% endif %}<option value="supervisor">Supervisor</option><option value="auditor">Auditor</option></select>
    <p class="muted small" style="margin:6px 0 0">Admin: everything except the plan and admins. Supervisor: live agents, listening and reports of their teams. Auditor: reads logs and reports.</p></div>
   <div class="field"><label>Teams they supervise</label><div class="checks">{% for t in teams %}<label><input type="checkbox" name="team_ids" value="{{ t.id }}"> {{ t.name }}</label>{% else %}<span class="muted small">No teams yet</span>{% endfor %}</div></div>
-  <div class="field"><label>Recording rights</label><div class="checks">{% for x in rights %}<label><input type="checkbox" name="rights" value="{{ x }}"> {{ x | capitalize }}</label>{% endfor %}</div></div>
+  <div class="field" data-label="Recording rights"><label>Recording rights</label><div class="checks">{% for x in rights %}<label><input type="checkbox" name="rights" value="{{ x }}"> {{ x | capitalize }}</label>{% endfor %}</div></div>
  </div>
  <div class="drawer-foot"><span class="grow"></span><button type="button" class="alt" data-close>Cancel</button><button type="submit" data-busy="Adding...">Invite</button></div>
 </form></dialog>
@@ -99,16 +99,16 @@
   {% if a.role == "owner" %}<p class="muted">The owner can do everything, including listen, download and delete. The owner's sign-in is not changed here.</p>
   {% elif a.id == admin.id %}<p class="muted">Your own sign-in: only the owner can change it.</p>
   {% elif a.role == "admin" and not is_owner %}<p class="muted">Only the owner can change an admin.</p>
-  {% else %}<form method="post" action="/teams/staff/{{ a.id }}" onsubmit="return confirm('Change the role or rights of this sign-in?')"><input type="hidden" name="csrf" value="{{ csrf }}">
-   <div class="field"><label for="r-{{ a.id }}">Role</label><select id="r-{{ a.id }}" name="role">{% for r in (["admin", "supervisor", "auditor"] if is_owner else ["supervisor", "auditor"]) %}<option value="{{ r }}" {{ "selected" if a.role == r }}>{{ role_names[r] }}</option>{% endfor %}</select></div>
+  {% else %}<form method="post" action="/teams/staff/{{ a.id }}" data-confirm="Change {{ a.name or a.email }}'s sign-in?" data-confirm-text="They see the change the next time they open a page." data-confirm-yes="Save" data-confirm-changes="1"><input type="hidden" name="csrf" value="{{ csrf }}">
+   <div class="field"><label for="r-{{ a.id }}">Role</label><select id="r-{{ a.id }}" name="role">{% for r in (["admin", "supervisor", "auditor"] if is_owner else ["supervisor", "auditor"]) %}<option value="{{ r }}" {{ "selected" if a.role == r }} data-e="{{ {"admin": "Can manage everything on this server except the owner.", "supervisor": "Sees and looks after only the teams ticked below.", "auditor": "Can look at calls, reports and logs but cannot change anything."}[r] }}">{{ role_names[r] }}</option>{% endfor %}</select></div>
    <div class="field"><label>Teams they supervise</label><div class="checks">{% for t in teams %}<label><input type="checkbox" name="team_ids" value="{{ t.id }}" {{ "checked" if t.id in (sc.team_ids or []) }}> {{ t.name }}</label>{% else %}<span class="muted small">No teams yet</span>{% endfor %}</div></div>
-   <div class="field"><label>Recording rights</label><div class="checks">{% for x in rights %}<label><input type="checkbox" name="rights" value="{{ x }}" {{ "checked" if x in (sc.rights or []) }}> {{ x | capitalize }}</label>{% endfor %}</div></div>
+   <div class="field" data-label="Recording rights"><label>Recording rights</label><div class="checks">{% for x in rights %}<label><input type="checkbox" name="rights" value="{{ x }}" {{ "checked" if x in (sc.rights or []) }}> {{ x | capitalize }}</label>{% endfor %}</div></div>
    <button>Save</button></form>{% endif %}</div>
   {% if is_owner and a.id != admin.id %}
   <div class="manage-sec"><h3 class="sec-title">Password</h3><p class="muted small">Makes a new temporary password to send them. Their old password stops working.</p>
-   <form method="post" action="/team/{{ a.id }}/reset" onsubmit="return confirm({{ ('Make a new temporary password for ' ~ a.email ~ '? Their old password stops working.') | tojson | forceescape }})"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt">Reset password</button></form></div>
+   <form method="post" action="/team/{{ a.id }}/reset" data-confirm="Make a new temporary password for {{ a.email }}?" data-confirm-text="Their old password stops working at once. You get the new one to send them; they choose their own when they sign in." data-confirm-yes="Make new password"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="alt">Reset password</button></form></div>
   {% if a.role != "owner" %}<div class="manage-sec"><h3 class="sec-title">Sign-in</h3><p class="muted small">{{ "A switched-off sign-in cannot be used, and the person is signed out at once." if a.active else "Switched off. Switch on to let them sign in again." }}</p>
-   <form method="post" action="/team/{{ a.id }}/toggle"{% if a.active %} onsubmit="return confirm({{ ('Switch off ' ~ a.email ~ '? They can no longer sign in.') | tojson | forceescape }})"{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}"><button class="{{ 'danger-alt' if a.active else 'alt' }}">{{ "Switch off" if a.active else "Switch on" }}</button></form></div>{% endif %}
+   <form method="post" action="/team/{{ a.id }}/toggle"{% if a.active %} data-confirm="Switch off {{ a.email }}?" data-confirm-text="They can no longer sign in and are signed out at once. You can switch them on again here." data-confirm-yes="Switch off" data-confirm-danger{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}"><button class="{{ 'danger-alt' if a.active else 'alt' }}">{{ "Switch off" if a.active else "Switch on" }}</button></form></div>{% endif %}
   {% elif not is_owner and a.id != admin.id %}<div class="manage-sec"><p class="muted small">Only the owner resets passwords and switches sign-ins off.</p></div>{% endif %}
  </div>
  <div class="drawer-foot"><span class="grow"></span><button type="button" class="alt" data-close>Close</button></div>
